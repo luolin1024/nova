@@ -1,3 +1,5 @@
+docs/02b-arch-sec-review.md
+  7be64e580a4ab224 74-82
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -15,6 +17,19 @@
       "total_additions": 112,
       "total_deletions": 0,
       "accepted_lines": 112,
+      "overriden_lines": 0
+    },
+    "7be64e580a4ab224": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 9,
+      "total_deletions": 0,
+      "accepted_lines": 9,
       "overriden_lines": 0
     }
   }
