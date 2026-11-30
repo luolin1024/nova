@@ -1,29 +1,35 @@
-app/src/lib/links.ts
-  be1c3bac915bf8a7 80,97,105-112
 app/src-tauri/src/graph.rs
   be1c3bac915bf8a7 6,17-18,54,66,82,97-114
+  0420e0aaeca56a95 41,55-65
 app/src-tauri/src/index.rs
   be1c3bac915bf8a7 552-569
-app/src/lib/store.ts
-  be1c3bac915bf8a7 636-648
-app/src/components/DocPanel.tsx
-  be1c3bac915bf8a7 15-16,181,220
-app/src/components/LocalGraph.tsx
-  be1c3bac915bf8a7 19-20,31-32,55,132,210-220,255,266-268,295
 app/src-tauri/src/lib.rs
   be1c3bac915bf8a7 37
-app/src-tauri/src/vault.rs
-  be1c3bac915bf8a7 529-627
-app/src-tauri/src/versions.rs
-  be1c3bac915bf8a7 15-16
 app/src-tauri/src/search.rs
   be1c3bac915bf8a7 21-22,93,112,114,117-122,209-213
-app/src/components/FileTree.tsx
-  be1c3bac915bf8a7 156-157
+  0420e0aaeca56a95 6
+app/src-tauri/src/vault.rs
+  be1c3bac915bf8a7 529-627
+  0420e0aaeca56a95 15,245-259,313,315,364-380,421-425,700-701,706-707
+app/src-tauri/src/versions.rs
+  be1c3bac915bf8a7 15-16
 app/src/App.tsx
   be1c3bac915bf8a7 40,141-143,155-160,163,430-431,620,681,745,752
+app/src/components/DocPanel.tsx
+  be1c3bac915bf8a7 15-16,181,220
+app/src/components/FileTree.tsx
+  be1c3bac915bf8a7 156-157
+  0420e0aaeca56a95 177-192,368-372
 app/src/components/GraphView.tsx
   be1c3bac915bf8a7 25-26,37-38,62,78-79,182,299-306,423-427,436,438-439
+app/src/components/LocalGraph.tsx
+  be1c3bac915bf8a7 19-20,31-32,55,132,210-220,255,266-268,295
+app/src/lib/backend.ts
+  0420e0aaeca56a95 24-25,55-56,342-350,525,532-543
+app/src/lib/links.ts
+  be1c3bac915bf8a7 80,97,105-112
+app/src/lib/store.ts
+  be1c3bac915bf8a7 636-648
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -42,6 +48,19 @@ app/src/components/GraphView.tsx
       "total_deletions": 55,
       "accepted_lines": 4330,
       "overriden_lines": 11
+    },
+    "0420e0aaeca56a95": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22bd6-ecf8-7309-896c-c60a20b98bc2",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 104,
+      "total_deletions": 0,
+      "accepted_lines": 104,
+      "overriden_lines": 0
     }
   }
 }
