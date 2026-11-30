@@ -1,9 +1,11 @@
 app/src/lib/formatExt.test.ts
   add3ff55e35d1afc 1-83
-app/tests/stale-editor.html
-  add3ff55e35d1afc 268-289
 app/src/lib/formatExt.ts
   add3ff55e35d1afc 16-19,27-43,56,60,62-63,67-69,74-75,86-119,122,132,136,145
+  1d8b512906745c18 154,158,167,178,182,191,218
+app/tests/stale-editor.html
+  add3ff55e35d1afc 268-289
+  1d8b512906745c18 38-42
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -22,6 +24,19 @@ app/src/lib/formatExt.ts
       "total_deletions": 49,
       "accepted_lines": 343,
       "overriden_lines": 7
+    },
+    "1d8b512906745c18": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22bdc-4d60-721e-a987-70baa634f456",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 12,
+      "total_deletions": 0,
+      "accepted_lines": 12,
+      "overriden_lines": 0
     }
   }
 }
