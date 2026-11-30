@@ -1,7 +1,11 @@
+docs/01-market-brief.md
+  204bd5ba643f5631 1-174
 docs/02-product-spec.md
   0a266d884e93a0a0 1-301
 docs/02b-arch-sec-review.md
   195760b18cfda0c6 1-417
+docs/03-analytics-spec.md
+  204bd5ba643f5631 1-132
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -46,6 +50,19 @@ docs/02b-arch-sec-review.md
       "total_deletions": 11,
       "accepted_lines": 0,
       "overriden_lines": 10
+    },
+    "204bd5ba643f5631": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 306,
+      "total_deletions": 0,
+      "accepted_lines": 306,
+      "overriden_lines": 0
     }
   }
 }
