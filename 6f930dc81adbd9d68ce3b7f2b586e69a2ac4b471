@@ -1,7 +1,8 @@
-app/src-tauri/src/index.rs
-  9f9594cc88e4c1da 734-745,747-752,754-763
 app/src-tauri/src/db.rs
   9f9594cc88e4c1da 58,138-140,163,165,321-323,341-381
+app/src-tauri/src/index.rs
+  9f9594cc88e4c1da 734-745,747-752,754-763
+  97420ecd64df4784 746,753,764
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -20,6 +21,19 @@ app/src-tauri/src/db.rs
       "total_deletions": 0,
       "accepted_lines": 987,
       "overriden_lines": 75
+    },
+    "97420ecd64df4784": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_unknown",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 3,
+      "total_deletions": 0,
+      "accepted_lines": 3,
+      "overriden_lines": 0
     }
   }
 }
