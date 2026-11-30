@@ -1,0 +1,25 @@
+app/src-tauri/src/index.rs
+  9f9594cc88e4c1da 734-745,747-752,754-763
+app/src-tauri/src/db.rs
+  9f9594cc88e4c1da 58,138-140,163,165,321-323,341-381
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "6f930dc81adbd9d68ce3b7f2b586e69a2ac4b471",
+  "prompts": {
+    "9f9594cc88e4c1da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9885f933-4f24-4067-a6c7-8c50bd383eff",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 987,
+      "overriden_lines": 75
+    }
+  }
+}
