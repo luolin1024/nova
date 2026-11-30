@@ -1,0 +1,29 @@
+app/src-tauri/src/telemetry.rs
+  dd674eab473b5227 7,26-42,183-185,187,189-191,196,199-200,216-219,228,241,255,262,266,310,314-316,320-323,327-328,332,334-336,354,370,378,381-382,387-395
+app/src/lib/store.ts
+  dd674eab473b5227 10,444-445,473-475
+app/src/lib/telemetry.test.ts
+  dd674eab473b5227 136,139-141,389
+app/src/lib/telemetry.ts
+  dd674eab473b5227 6-9,204-205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "f94afde19e60d9f6fa597dd578a4f2fbb09b6e7e",
+  "prompts": {
+    "dd674eab473b5227": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22b73-1942-7495-a580-fe4acffbab86",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 82,
+      "total_deletions": 0,
+      "accepted_lines": 82,
+      "overriden_lines": 0
+    }
+  }
+}
