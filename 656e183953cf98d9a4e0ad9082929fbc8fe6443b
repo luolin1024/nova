@@ -1,0 +1,33 @@
+app/src/App.tsx
+  d5bb990a62e9bdd5 69,245-287,331,343-346,790,813-814,827-835
+app/src/components/CommandPalette.tsx
+  d5bb990a62e9bdd5 23-24,34,164,204-205
+app/src/components/SettingsDialog.tsx
+  d5bb990a62e9bdd5 4,38,149,158,539-566
+app/src/lib/store.ts
+  d5bb990a62e9bdd5 10-13,295,469-471,508
+app/src/lib/telemetry.test.ts
+  d5bb990a62e9bdd5 1-274
+app/src/lib/telemetry.ts
+  d5bb990a62e9bdd5 1-472
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "656e183953cf98d9a4e0ad9082929fbc8fe6443b",
+  "prompts": {
+    "d5bb990a62e9bdd5": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22b73-1942-7495-a580-fe4acffbab86",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 854,
+      "total_deletions": 0,
+      "accepted_lines": 854,
+      "overriden_lines": 0
+    }
+  }
+}
