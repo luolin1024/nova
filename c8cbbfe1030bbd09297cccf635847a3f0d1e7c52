@@ -1,3 +1,5 @@
+app/README.md
+  8e42564ca6515350 17-25
 app/tests/stale-editor.html
   6c5a0d4ceb3d038b 285
 ---
@@ -17,6 +19,19 @@ app/tests/stale-editor.html
       "total_additions": 1,
       "total_deletions": 1,
       "accepted_lines": 320,
+      "overriden_lines": 0
+    },
+    "8e42564ca6515350": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22bdc-4d60-721e-a987-70baa634f456",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 9,
+      "total_deletions": 0,
+      "accepted_lines": 9,
       "overriden_lines": 0
     }
   }
