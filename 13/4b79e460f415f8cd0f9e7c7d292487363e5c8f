@@ -1,5 +1,11 @@
+"b/docs/product-architecture/31-ADR/346/236/266/346/236/204/345/206/263/347/255/226/350/256/260/345/275/225.md"
+  ea4b6057351036c4 145,938-949
 HANDOFF.md
   6c5a0d4ceb3d038b 32
+reports/qa-report-B1B2B3-M1a-final-20261201.md
+  ea4b6057351036c4 74-78
+reports/test-cases-B1B2B3-M1a-v1.md
+  ea4b6057351036c4 4
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -17,6 +23,19 @@ HANDOFF.md
       "total_additions": 1,
       "total_deletions": 1,
       "accepted_lines": 437,
+      "overriden_lines": 0
+    },
+    "ea4b6057351036c4": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 19,
+      "total_deletions": 0,
+      "accepted_lines": 19,
       "overriden_lines": 0
     }
   }
