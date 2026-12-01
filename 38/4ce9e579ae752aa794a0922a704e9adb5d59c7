@@ -1,0 +1,25 @@
+app/src-tauri/src/util.rs
+  2b6f189efb592aad 238-241
+app/src-tauri/tauri.conf.json
+  2b6f189efb592aad 23-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "384ce9e579ae752aa794a0922a704e9adb5d59c7",
+  "prompts": {
+    "2b6f189efb592aad": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22b72-d1a9-73be-ad7d-2d0065a33872",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 6,
+      "total_deletions": 2,
+      "accepted_lines": 6,
+      "overriden_lines": 0
+    }
+  }
+}
