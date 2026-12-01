@@ -1,0 +1,23 @@
+HANDOFF.md
+  6c5a0d4ceb3d038b 21-23,30-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "bc27984db53ae41e9e5ec5af14f38a8c196f611b",
+  "prompts": {
+    "6c5a0d4ceb3d038b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9c2305a-e6dc-4cd6-b99e-169e4d6e4bab",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 5,
+      "total_deletions": 5,
+      "accepted_lines": 437,
+      "overriden_lines": 0
+    }
+  }
+}
