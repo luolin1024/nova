@@ -1,5 +1,6 @@
 docs/02b-arch-sec-review.md
   2b6f189efb592aad 156-157,160-163
+  abae8286919e8ccd 158-159
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -16,6 +17,19 @@ docs/02b-arch-sec-review.md
       "messages": [],
       "total_additions": 87,
       "total_deletions": 6,
+      "accepted_lines": 2,
+      "overriden_lines": 0
+    },
+    "abae8286919e8ccd": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22b72-d1a9-73be-ad7d-2d0065a33872",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 0,
       "accepted_lines": 2,
       "overriden_lines": 0
     }
