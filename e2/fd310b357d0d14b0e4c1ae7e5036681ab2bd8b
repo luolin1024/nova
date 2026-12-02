@@ -1,0 +1,79 @@
+"b/docs/review/2026-12-02-W1/346/217/222/344/273/266/347/263/273/347/273/237v0/344/270/216WebDAV/346/217/222/344/273/266/351/252/214/346/224/266.md"
+  51cdbafeb3ac4f6b 1-61
+app/src-tauri/Cargo.lock
+  51cdbafeb3ac4f6b 91,109,123-131,1038-1048,6508-6522,6535-6546
+app/src-tauri/Cargo.toml
+  51cdbafeb3ac4f6b 50-53
+app/src-tauri/resources/official-plugins/webdav/entry.js
+  51cdbafeb3ac4f6b 1-102
+app/src-tauri/resources/official-plugins/webdav/manifest.json
+  51cdbafeb3ac4f6b 1-6
+app/src-tauri/resources/official-plugins/webdav/style.css
+  51cdbafeb3ac4f6b 1-16
+app/src-tauri/src/lib.rs
+  51cdbafeb3ac4f6b 12,21,80-106,152-166
+app/src-tauri/src/plugin.rs
+  51cdbafeb3ac4f6b 1-841
+app/src-tauri/src/webdav.rs
+  51cdbafeb3ac4f6b 1-438
+app/src-tauri/tauri.conf.json
+  51cdbafeb3ac4f6b 23-24,37
+app/src/App.tsx
+  51cdbafeb3ac4f6b 53,69,81,513-518,520,633-634,795-797
+app/src/components/LeftSidebar.tsx
+  51cdbafeb3ac4f6b 3,26-28,144,163-164,233-251
+app/src/components/PluginPanel.tsx
+  51cdbafeb3ac4f6b 1-124
+app/src/components/PluginSettings.tsx
+  51cdbafeb3ac4f6b 1-235
+app/src/components/SettingsDialog.tsx
+  51cdbafeb3ac4f6b 4,616
+app/src/lib/backend.ts
+  51cdbafeb3ac4f6b 5,228-263,565-626
+app/src/lib/plugins/bridge.test.ts
+  51cdbafeb3ac4f6b 1-147
+app/src/lib/plugins/bridge.ts
+  51cdbafeb3ac4f6b 1-208
+app/src/lib/plugins/manifest.test.ts
+  51cdbafeb3ac4f6b 1-41
+app/src/lib/plugins/manifest.ts
+  51cdbafeb3ac4f6b 1-60
+app/src/lib/store.ts
+  51cdbafeb3ac4f6b 14-15,69-74,122-124,147-151,557-558,826-914
+app/src/lib/sync/engine.test.ts
+  51cdbafeb3ac4f6b 1-143
+app/src/lib/sync/engine.ts
+  51cdbafeb3ac4f6b 1-210
+app/src/lib/sync/planner.test.ts
+  51cdbafeb3ac4f6b 1-193
+app/src/lib/sync/planner.ts
+  51cdbafeb3ac4f6b 1-169
+app/src/lib/sync/prodIo.ts
+  51cdbafeb3ac4f6b 1-34
+HANDOFF.md
+  51cdbafeb3ac4f6b 26
+verify/plugin-sandbox-check.mjs
+  51cdbafeb3ac4f6b 1-136
+verify/tauri.verify.json
+  51cdbafeb3ac4f6b 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "e2fd310b357d0d14b0e4c1ae7e5036681ab2bd8b",
+  "prompts": {
+    "51cdbafeb3ac4f6b": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 3528,
+      "total_deletions": 0,
+      "accepted_lines": 3528,
+      "overriden_lines": 0
+    }
+  }
+}
