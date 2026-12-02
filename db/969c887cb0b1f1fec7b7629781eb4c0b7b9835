@@ -1,37 +1,39 @@
-app/src-tauri/src/vault.rs
-  92bf08b8fdf7f5ac 70-74
-app/src/lib/store.ts
-  92bf08b8fdf7f5ac 747-750,778-788
 .gitignore
   92bf08b8fdf7f5ac 26
-app/src-tauri/src/notes.rs
-  92bf08b8fdf7f5ac 116-146,359-389
+"b/docs/review/2026-12-02-/346/211/223/347/243/250/350/275/2561/346/263/242A/346/241/243/351/252/214/346/224/266.md"
+  c74fdbb8294eb6dc 1-23
 app/README.md
   92bf08b8fdf7f5ac 7
-app/src/lib/backend.ts
-  92bf08b8fdf7f5ac 511,513
-app/src/components/SettingsDialog.tsx
-  92bf08b8fdf7f5ac 1094
 app/src-tauri/Cargo.toml
   92bf08b8fdf7f5ac 61-62
-app/src/components/VersionsDialog.tsx
-  92bf08b8fdf7f5ac 3,138-141
-app/src/lib/store.test.ts
-  92bf08b8fdf7f5ac 1-103
-app/src/App.tsx
-  92bf08b8fdf7f5ac 50,845,880-888
-app/src-tauri/src/versions.rs
-  92bf08b8fdf7f5ac 108-114,119,137,139,214,218-241
-app/src/lib/sync/cloud.ts
-  92bf08b8fdf7f5ac 318-319
-HANDOFF.md
-  92bf08b8fdf7f5ac 33-38
-app/src/components/EmbedPrompt.tsx
-  92bf08b8fdf7f5ac 66-68
-app/src/lib/sync/cloudIo.ts
-  92bf08b8fdf7f5ac 8,33,39-40
 app/src-tauri/src/ai/mod.rs
   92bf08b8fdf7f5ac 322-349,668,958-985
+app/src-tauri/src/notes.rs
+  92bf08b8fdf7f5ac 116-146,359-389
+app/src-tauri/src/vault.rs
+  92bf08b8fdf7f5ac 70-74
+app/src-tauri/src/versions.rs
+  92bf08b8fdf7f5ac 108-114,119,137,139,214,218-241
+app/src/App.tsx
+  92bf08b8fdf7f5ac 50,845,880-888
+app/src/components/EmbedPrompt.tsx
+  92bf08b8fdf7f5ac 66-68
+app/src/components/SettingsDialog.tsx
+  92bf08b8fdf7f5ac 1094
+app/src/components/VersionsDialog.tsx
+  92bf08b8fdf7f5ac 3,138-141
+app/src/lib/backend.ts
+  92bf08b8fdf7f5ac 511,513
+app/src/lib/store.test.ts
+  92bf08b8fdf7f5ac 1-103
+app/src/lib/store.ts
+  92bf08b8fdf7f5ac 747-750,778-788
+app/src/lib/sync/cloud.ts
+  92bf08b8fdf7f5ac 318-319
+app/src/lib/sync/cloudIo.ts
+  92bf08b8fdf7f5ac 8,33,39-40
+HANDOFF.md
+  92bf08b8fdf7f5ac 33-38
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -49,6 +51,19 @@ app/src-tauri/src/ai/mod.rs
       "total_additions": 327,
       "total_deletions": 44,
       "accepted_lines": 6572,
+      "overriden_lines": 0
+    },
+    "c74fdbb8294eb6dc": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 23,
+      "total_deletions": 0,
+      "accepted_lines": 23,
       "overriden_lines": 0
     }
   }
