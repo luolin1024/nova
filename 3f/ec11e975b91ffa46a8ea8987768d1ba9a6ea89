@@ -1,76 +1,70 @@
-"b/docs/prd/2026-12-01-/345/271/263/345/217/260/345/214/226/344/270/216/344/275/223/351/252/214/345/215/207/347/272/247-PRD.md"
-  e47dfa24819ecf1e 1-74
-"b/docs/product-architecture/31-ADR/346/236/266/346/236/204/345/206/263/347/255/226/350/256/260/345/275/225.md"
-  e47dfa24819ecf1e 144,146-147,897,1004-1005
-"b/docs/review/2026-12-01-P0/351/200/237/344/277/256/346/211/271/351/252/214/346/224/266.md"
-  e47dfa24819ecf1e 1-36
-app/src-tauri/build.rs
-  e47dfa24819ecf1e 1,6,12-14
-app/src-tauri/Cargo.lock
-  e47dfa24819ecf1e 37,96,102,105,336-341,592-600,702-716,830-848,928-937,944-959,975-985,992,1002-1004,1026-1056,1248-1253,1328-1333,1366-1376,2293-2301,2686-2695,2749-2764,2787-2796,2818-2823,2856-2877,2899-2913,2959-2968,3325-3343,3398-3409,3847-3883,4113-4118,4402,4568-4579,4586-4591,5113-5145,5402-5410,5417-5422
-app/src-tauri/Cargo.toml
-  e47dfa24819ecf1e 42-47,57-64
-app/src-tauri/src/ai/local.rs
-  e47dfa24819ecf1e 1-387
 app/src-tauri/src/ai/mod.rs
-  e47dfa24819ecf1e 6,60-62,302-303,330-335,371-386,454-455,463-465,471,475,481-509,520-529,531,534-539,543-547,553,561,563,568,573,587-601,626,628-631,713-759,763-769,772,784,795-796,888,893-907
-app/src-tauri/src/lib.rs
-  e47dfa24819ecf1e 114-115
-app/src-tauri/src/state.rs
-  e47dfa24819ecf1e 19,33,179
-app/src-tauri/tauri.conf.json
-  e47dfa24819ecf1e 36-37
+  92bf08b8fdf7f5ac 6,60-62,302-303,330-335,371-386,454-455,463-465,471,475,481-509,520-529,531,534-539,543-547,553,561,563,568,573,587-601,626,628-631,713-759,763-769,772,784,795-796,888,893-907
 app/src/App.tsx
-  e47dfa24819ecf1e 30,39,53,63,76,355,466-474,515-520,523,525-528,597,695-701,851,871-873
-app/src/components/AIPanel.tsx
-  e47dfa24819ecf1e 3,45-46,90,112,147-150,161-162,323
-app/src/components/CommandPalette.tsx
-  e47dfa24819ecf1e 30-31,80,89-90
-app/src/components/DocFind.tsx
-  e47dfa24819ecf1e 1-78
-app/src/components/editorFind.ts
-  e47dfa24819ecf1e 1-131
-app/src/components/EmbedPrompt.tsx
-  e47dfa24819ecf1e 1-108
-app/src/components/MarkdownEditor.tsx
-  e47dfa24819ecf1e 12-13,76-77,235-237,244-247,558,629-630,746
+  92bf08b8fdf7f5ac 30,39,53,63,76,355,466-474,515-520,523,525-528,597,695-701,851,871-873
 app/src/components/SettingsDialog.tsx
-  e47dfa24819ecf1e 2-3,126-128,148-155,173,213-227,477,488-513
-app/src/lib/backend.ts
-  e47dfa24819ecf1e 124,132-137,201-202,205,211-220,451,509-528
-app/src/lib/findMatch.test.ts
-  e47dfa24819ecf1e 1-38
-app/src/lib/findMatch.ts
-  e47dfa24819ecf1e 1-20
-app/src/lib/shortcuts.test.ts
-  e47dfa24819ecf1e 1-34
-app/src/lib/shortcuts.ts
-  e47dfa24819ecf1e 1-16
-app/src/lib/store.ts
-  e47dfa24819ecf1e 4,63-64,110,203-204,208-212,763-808
-app/src/styles/editor.css
-  e47dfa24819ecf1e 285-296
-CONTEXT.md
-  e47dfa24819ecf1e 11,17
+  92bf08b8fdf7f5ac 2-3,126-128,148-155,173,189-210,213-227,477,488-513
 HANDOFF.md
-  e47dfa24819ecf1e 9-15
+  92bf08b8fdf7f5ac 9-15
+app/src-tauri/src/ai/local.rs
+  92bf08b8fdf7f5ac 1-387
+app/src-tauri/src/lib.rs
+  92bf08b8fdf7f5ac 114-115
+app/src/lib/findMatch.ts
+  92bf08b8fdf7f5ac 1-20
+docs/product-architecture/31-ADR架构决策记录.md
+  92bf08b8fdf7f5ac 144,146-147,897,952-992,1004-1005
+app/src/lib/shortcuts.ts
+  92bf08b8fdf7f5ac 1-16
+app/src/components/MarkdownEditor.tsx
+  92bf08b8fdf7f5ac 12-13,76-77,235-237,244-247,558,629-630,746
+app/src/components/AIPanel.tsx
+  92bf08b8fdf7f5ac 3,45-46,90,102-108,112,147-150,161-162,323
+app/src/lib/store.ts
+  92bf08b8fdf7f5ac 4,63-64,110,203-204,208-212,763-808
+CONTEXT.md
+  92bf08b8fdf7f5ac 11,17,41,50-65
+app/src-tauri/Cargo.toml
+  92bf08b8fdf7f5ac 42-47,57-64
+app/src/lib/shortcuts.test.ts
+  92bf08b8fdf7f5ac 1-34
+app/src-tauri/tauri.conf.json
+  92bf08b8fdf7f5ac 36-37
+app/src/lib/backend.ts
+  92bf08b8fdf7f5ac 124,132-137,201-202,205,211-220,451,509-528
+app/src/components/CommandPalette.tsx
+  92bf08b8fdf7f5ac 30-31,80,89-90,94
+app/src-tauri/src/state.rs
+  92bf08b8fdf7f5ac 19,27-28,33,179
+app/src/styles/editor.css
+  92bf08b8fdf7f5ac 285-296
+app/src/lib/findMatch.test.ts
+  92bf08b8fdf7f5ac 1-38
+app/src/components/DocFind.tsx
+  92bf08b8fdf7f5ac 1-78
+app/src/components/editorFind.ts
+  92bf08b8fdf7f5ac 1-131
+app/src/components/EmbedPrompt.tsx
+  92bf08b8fdf7f5ac 1-108
+app/src-tauri/build.rs
+  92bf08b8fdf7f5ac 1,6,12-14,23-44
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "3fec11e975b91ffa46a8ea8987768d1ba9a6ea89",
   "prompts": {
-    "e47dfa24819ecf1e": {
+    "92bf08b8fdf7f5ac": {
       "agent_id": {
-        "tool": "pi",
-        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
-        "model": "unknown"
+        "tool": "claude",
+        "id": "b11d14ef-acb7-4d44-ae61-ed7a8e1f2d8f",
+        "model": "glm-5.3-flash"
       },
       "human_author": "luolin1024",
       "messages": [],
-      "total_additions": 1771,
-      "total_deletions": 0,
-      "accepted_lines": 1771,
+      "total_additions": 1499,
+      "total_deletions": 162,
+      "accepted_lines": 7288,
       "overriden_lines": 0
     }
   }
