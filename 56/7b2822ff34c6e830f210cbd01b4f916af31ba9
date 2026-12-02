@@ -1,0 +1,119 @@
+"b/docs/review/2026-12-02-/346/211/223/347/243/250/350/275/2562/346/263/242B/346/241/243/351/252/214/346/224/266.md"
+  cfabb97980e6c142 1-25
+app/src-tauri/Cargo.lock
+  cfabb97980e6c142 108-110,3023-3031,4518-4526,4726-4731,5130-5138,5397-5409,5428-5453,5619-5624
+app/src-tauri/Cargo.toml
+  cfabb97980e6c142 54-57
+app/src-tauri/src/ai/mod.rs
+  cfabb97980e6c142 380-381,385-387,396,446-447,459-461,465-466,483-490,591,629,744-745,1077-1115
+app/src-tauri/src/ai/provider.rs
+  cfabb97980e6c142 48-59,77,176-179,196-202,214-217,442-452,561-562,565-566,598-601,609-632
+app/src-tauri/src/index.rs
+  cfabb97980e6c142 56-57,74,656,663-664,680,714,866-903
+app/src-tauri/src/lib.rs
+  cfabb97980e6c142 13,81-84,125-128
+app/src-tauri/src/logging.rs
+  cfabb97980e6c142 1-112
+app/src-tauri/src/notes.rs
+  cfabb97980e6c142 12,38-41,197,199,241,249,407-416
+app/src-tauri/src/settings.rs
+  cfabb97980e6c142 150
+app/src-tauri/src/state.rs
+  cfabb97980e6c142 5,58-59,110,165,196-212,387-388,391
+app/src-tauri/src/telemetry.rs
+  cfabb97980e6c142 66-74,121-145,339-406
+app/src-tauri/src/vault.rs
+  cfabb97980e6c142 14,73,80,262-263,356,375-480,556-581,1036-1095
+app/src-tauri/src/watch.rs
+  cfabb97980e6c142 27
+app/src/App.tsx
+  cfabb97980e6c142 8,13-15,82,367-368,484-498,532,563,586-587,593,597,600-606,627-628,639-642,646-649,651-652,676,892,900-902,951-952,977
+app/src/components/AIPanel.tsx
+  cfabb97980e6c142 3-4,51-52,67-73,85-86,88-90,168-169,180,191,195-196,220-264
+app/src/components/CommandPalette.tsx
+  cfabb97980e6c142 3,89-91,135-137,139,141,143-147,153
+app/src/components/DiffView.tsx
+  cfabb97980e6c142 13-14,19-22,67,87,96,104,152-189,191-218
+app/src/components/DocBar.tsx
+  cfabb97980e6c142 12-16,20,24,30-36,38-41,44-45,48-56
+app/src/components/DocPanel.tsx
+  cfabb97980e6c142 1,180-192,196,201-202,206,233-282,307-308
+app/src/components/settings/AccountSection.tsx
+  cfabb97980e6c142 1-272
+app/src/components/settings/AiSection.tsx
+  cfabb97980e6c142 1-154
+app/src/components/settings/CloudSyncSection.tsx
+  cfabb97980e6c142 1-245
+app/src/components/settings/EditorSection.tsx
+  cfabb97980e6c142 1-26
+app/src/components/settings/shared.tsx
+  cfabb97980e6c142 1-89
+app/src/components/settings/ShortcutsSection.tsx
+  cfabb97980e6c142 1-31
+app/src/components/SettingsDialog.tsx
+  cfabb97980e6c142 1-2,4,6-11,20-21,40,59-64,73,84,87-88,155-159,185,187-189,192,236,347,354-367,374,416,430
+app/src/components/StatusBar.tsx
+  cfabb97980e6c142 2,13-16,36-45,47,52,85-107
+app/src/components/TrashSection.tsx
+  cfabb97980e6c142 1-148
+app/src/lib/backend.ts
+  cfabb97980e6c142 103-105,457-458,761-792,889-924
+app/src/lib/cloudStatus.test.ts
+  cfabb97980e6c142 1-39
+app/src/lib/cloudStatus.ts
+  cfabb97980e6c142 1-60
+app/src/lib/embedConsent.test.ts
+  cfabb97980e6c142 1-64
+app/src/lib/embedConsent.ts
+  cfabb97980e6c142 1-55
+app/src/lib/semantic.test.ts
+  cfabb97980e6c142 1-106
+app/src/lib/semantic.ts
+  cfabb97980e6c142 1-39
+app/src/lib/store.ts
+  cfabb97980e6c142 12,954-956,960-961
+app/src/lib/sync/cloud.test.ts
+  cfabb97980e6c142 225-228
+app/src/lib/sync/cloud.ts
+  cfabb97980e6c142 10,335,394
+app/src/lib/sync/cloudIo.ts
+  cfabb97980e6c142 8,51-55,57-60,63-67
+app/src/lib/sync/engine.test.ts
+  cfabb97980e6c142 20-21,48-51,53,137-153
+app/src/lib/sync/engine.ts
+  cfabb97980e6c142 9,34,62-63
+app/src/lib/sync/planner.test.ts
+  cfabb97980e6c142 9,14,135-146
+app/src/lib/sync/planner.ts
+  cfabb97980e6c142 15-32
+app/src/lib/sync/resolve.test.ts
+  cfabb97980e6c142 1-95
+app/src/lib/sync/resolve.ts
+  cfabb97980e6c142 1-66
+app/src/lib/telemetry.test.ts
+  cfabb97980e6c142 11-12,250-379,519-546,570-577,583,589-595,607
+app/src/lib/telemetry.ts
+  cfabb97980e6c142 9,20-28,178-179,185-188,209-212,307-324,332,343-344,354,428-429,437-440,453,455,458,604-665
+docs/02b-arch-sec-review.md
+  cfabb97980e6c142 227-228
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "567b2822ff34c6e830f210cbd01b4f916af31ba9",
+  "prompts": {
+    "cfabb97980e6c142": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 3103,
+      "total_deletions": 0,
+      "accepted_lines": 3103,
+      "overriden_lines": 0
+    }
+  }
+}
