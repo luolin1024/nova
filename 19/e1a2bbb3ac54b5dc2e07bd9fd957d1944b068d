@@ -1,26 +1,35 @@
-docs/ARCHITECTURE.md
-  6befeac1334fb27c 1-127
-docs/FEATURES.md
-  6befeac1334fb27c 1-183
 README.md
-  6befeac1334fb27c 1-98
+  e7cf65d4837409fd 1-98
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "19e1a2bbb3ac54b5dc2e07bd9fd957d1944b068d",
   "prompts": {
-    "6befeac1334fb27c": {
+    "92bf08b8fdf7f5ac": {
       "agent_id": {
-        "tool": "pi",
-        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
-        "model": "unknown"
+        "tool": "claude",
+        "id": "b11d14ef-acb7-4d44-ae61-ed7a8e1f2d8f",
+        "model": "glm-5.3-flash"
       },
       "human_author": "luolin1024",
       "messages": [],
-      "total_additions": 408,
+      "total_additions": 1613,
+      "total_deletions": 101,
+      "accepted_lines": 7855,
+      "overriden_lines": 11
+    },
+    "e7cf65d4837409fd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "82983493-f6f9-4bee-b127-26268bdf6121",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 98,
       "total_deletions": 0,
-      "accepted_lines": 408,
+      "accepted_lines": 98,
       "overriden_lines": 0
     }
   }
