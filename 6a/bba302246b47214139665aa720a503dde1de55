@@ -1,0 +1,59 @@
+server/migrations/0004_shares.sql
+  92bf08b8fdf7f5ac 1-15
+server/tests/share_flow.rs
+  92bf08b8fdf7f5ac 1-377
+app/src/components/SharePanel.tsx
+  92bf08b8fdf7f5ac 1-221
+HANDOFF.md
+  92bf08b8fdf7f5ac 31-32
+server/README.md
+  92bf08b8fdf7f5ac 24-33,101-104,112-113,116
+server/Cargo.toml
+  92bf08b8fdf7f5ac 36-38
+server/src/routes/mod.rs
+  92bf08b8fdf7f5ac 3
+app/src/lib/share.test.ts
+  92bf08b8fdf7f5ac 1-54
+app/src/lib/backend.ts
+  92bf08b8fdf7f5ac 7,739-756
+app/src/components/DocBar.tsx
+  92bf08b8fdf7f5ac 7-9,12-13,36-47
+app/src/lib/share.ts
+  92bf08b8fdf7f5ac 1-55
+app/src-tauri/src/lib.rs
+  92bf08b8fdf7f5ac 16,189-192
+app/src/App.tsx
+  92bf08b8fdf7f5ac 70,83,450-477,692-698,851-855
+server/src/state.rs
+  92bf08b8fdf7f5ac 18,70-73
+server/src/routes/share.rs
+  92bf08b8fdf7f5ac 1-397
+server/src/rate_limit.rs
+  92bf08b8fdf7f5ac 16-17
+server/src/middleware.rs
+  92bf08b8fdf7f5ac 13,126-129,152-164
+app/src-tauri/src/cloud_sync.rs
+  92bf08b8fdf7f5ac 43,169
+app/src-tauri/src/share.rs
+  92bf08b8fdf7f5ac 1-254
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "6abba302246b47214139665aa720a503dde1de55",
+  "prompts": {
+    "92bf08b8fdf7f5ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b11d14ef-acb7-4d44-ae61-ed7a8e1f2d8f",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1530,
+      "total_deletions": 30,
+      "accepted_lines": 4141,
+      "overriden_lines": 0
+    }
+  }
+}
