@@ -1,0 +1,47 @@
+server/src/blob_store.rs
+  92bf08b8fdf7f5ac 1-98
+server/migrations/0003_sync.sql
+  92bf08b8fdf7f5ac 1-50
+server/src/error.rs
+  92bf08b8fdf7f5ac 165-209,211-213
+server/tests/sync_flow.rs
+  92bf08b8fdf7f5ac 1-691,693-705,707-716,718-728,730-740,742-790
+server/src/routes/mod.rs
+  92bf08b8fdf7f5ac 3
+server/README.md
+  92bf08b8fdf7f5ac 3,13-23,49,65-67,86-90,96-97,111,115-118
+server/src/config.rs
+  92bf08b8fdf7f5ac 19-24,43-47,49-52,58-62,64-78
+server/tests/account_flow.rs
+  92bf08b8fdf7f5ac 30-32
+server/.env.example
+  92bf08b8fdf7f5ac 9-14
+server/Cargo.toml
+  92bf08b8fdf7f5ac 20,22-23
+server/src/routes/sync.rs
+  92bf08b8fdf7f5ac 1-807
+server/src/state.rs
+  92bf08b8fdf7f5ac 3,7-8,12,18,26-27,34,37,43,54-57,60-69
+server/src/lib.rs
+  92bf08b8fdf7f5ac 1,3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "6c72d0add4a8de04350f57d93ee75672b1514de3",
+  "prompts": {
+    "92bf08b8fdf7f5ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b11d14ef-acb7-4d44-ae61-ed7a8e1f2d8f",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 3697,
+      "total_deletions": 262,
+      "accepted_lines": 6068,
+      "overriden_lines": 6
+    }
+  }
+}
