@@ -1,15 +1,29 @@
-HANDOFF.md
-  92bf08b8fdf7f5ac 41-49
-app/src/components/editorFind.ts
-  92bf08b8fdf7f5ac 5,10-11,30,33-36,39-46,51,64-75,78-101,119-127,131-133,136-137,149
-app/src/lib/sync/cloud.ts
-  92bf08b8fdf7f5ac 120-137
-app/src/components/settings/CloudSyncSection.tsx
-  92bf08b8fdf7f5ac 4,51-52,55,58-64
+"b/docs/review/2026-12-03-/347/213/227/347/262/256/345/233/233/347/274/272/351/231/267/344/277/256/345/244/215/351/252/214/346/224/266.md"
+  4583de35c962d6fb 1-22
+app/src/App.tsx
+  4583de35c962d6fb 16,512-536
 app/src/components/editorFind.test.ts
   92bf08b8fdf7f5ac 1-199
+app/src/components/editorFind.ts
+  92bf08b8fdf7f5ac 5,10-11,30,33-36,39-46,51,64-75,78-101,119-127,131-133,136-137,149
 app/src/components/MarkdownEditor.tsx
   92bf08b8fdf7f5ac 12,636-637,644,646
+app/src/components/settings/CloudSyncSection.tsx
+  92bf08b8fdf7f5ac 4,51-52,55,58-64
+app/src/lib/escapeChain.test.ts
+  4583de35c962d6fb 1-37
+app/src/lib/escapeChain.ts
+  4583de35c962d6fb 1-33
+app/src/lib/frontmatter.test.ts
+  4583de35c962d6fb 62-80
+app/src/lib/frontmatter.ts
+  4583de35c962d6fb 118-141,167-168,186-189
+app/src/lib/sync/cloud.test.ts
+  4583de35c962d6fb 15,612-656
+app/src/lib/sync/cloud.ts
+  92bf08b8fdf7f5ac 120-137
+HANDOFF.md
+  92bf08b8fdf7f5ac 41-49
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -27,6 +41,19 @@ app/src/components/MarkdownEditor.tsx
       "total_additions": 312,
       "total_deletions": 35,
       "accepted_lines": 1632,
+      "overriden_lines": 0
+    },
+    "4583de35c962d6fb": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 213,
+      "total_deletions": 0,
+      "accepted_lines": 213,
       "overriden_lines": 0
     }
   }
