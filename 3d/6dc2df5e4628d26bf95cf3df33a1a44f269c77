@@ -1,0 +1,65 @@
+server/.env.example
+  352386774d5ff079 1-15
+server/.gitignore
+  352386774d5ff079 1-2
+server/Cargo.lock
+  352386774d5ff079 1-2447
+server/Cargo.toml
+  352386774d5ff079 1-37
+server/docker-compose.dev.yml
+  352386774d5ff079 1-14
+server/migrations/0001_init.sql
+  352386774d5ff079 1-48
+server/migrations/0002_password_resets.sql
+  352386774d5ff079 1-8
+server/README.md
+  352386774d5ff079 1-95
+server/src/config.rs
+  352386774d5ff079 1-66
+server/src/error.rs
+  352386774d5ff079 1-159
+server/src/lib.rs
+  352386774d5ff079 1-13
+server/src/mail.rs
+  352386774d5ff079 1-33
+server/src/main.rs
+  352386774d5ff079 1-38
+server/src/middleware.rs
+  352386774d5ff079 1-147
+server/src/password.rs
+  352386774d5ff079 1-72
+server/src/rate_limit.rs
+  352386774d5ff079 1-91
+server/src/routes/account.rs
+  352386774d5ff079 1-78
+server/src/routes/auth.rs
+  352386774d5ff079 1-580
+server/src/routes/mod.rs
+  352386774d5ff079 1-2
+server/src/state.rs
+  352386774d5ff079 1-70
+server/src/token.rs
+  352386774d5ff079 1-147
+server/tests/account_flow.rs
+  352386774d5ff079 1-416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "3d6dc2df5e4628d26bf95cf3df33a1a44f269c77",
+  "prompts": {
+    "352386774d5ff079": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 4578,
+      "total_deletions": 0,
+      "accepted_lines": 4578,
+      "overriden_lines": 0
+    }
+  }
+}
