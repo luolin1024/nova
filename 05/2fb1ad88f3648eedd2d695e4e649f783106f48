@@ -1,0 +1,43 @@
+app/src/lib/sync/cloud.ts
+  92bf08b8fdf7f5ac 1-591
+app/src/lib/sync/cloud.test.ts
+  92bf08b8fdf7f5ac 1-576
+app/src-tauri/src/lib.rs
+  92bf08b8fdf7f5ac 9,180-187
+app/src/lib/sync/cloudIo.ts
+  92bf08b8fdf7f5ac 1-61
+app/src/lib/store.ts
+  92bf08b8fdf7f5ac 25,350
+app/src/components/SettingsDialog.tsx
+  92bf08b8fdf7f5ac 13-14,16-17,93-98,200-203,221-222,276-292,306-309,313,332-338,364-402,868-945
+app/src/lib/backend.ts
+  92bf08b8fdf7f5ac 6,705-737
+HANDOFF.md
+  92bf08b8fdf7f5ac 30
+app/src-tauri/src/account.rs
+  92bf08b8fdf7f5ac 35-36,61-63,93,99,111,137,145,307,322,340,369,374,383,388,406,413,419,425,431,458,469,558-572,610,614
+app/src-tauri/src/state.rs
+  92bf08b8fdf7f5ac 345,367-368,370
+app/src-tauri/src/cloud_sync.rs
+  92bf08b8fdf7f5ac 1-502
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "052fb1ad88f3648eedd2d695e4e649f783106f48",
+  "prompts": {
+    "92bf08b8fdf7f5ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b11d14ef-acb7-4d44-ae61-ed7a8e1f2d8f",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2226,
+      "total_deletions": 272,
+      "accepted_lines": 4916,
+      "overriden_lines": 0
+    }
+  }
+}
