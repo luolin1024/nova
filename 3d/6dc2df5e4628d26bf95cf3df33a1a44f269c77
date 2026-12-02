@@ -1,43 +1,47 @@
-server/README.md
-  92bf08b8fdf7f5ac 1-95
-server/Cargo.toml
-  92bf08b8fdf7f5ac 1-37
-server/src/main.rs
-  92bf08b8fdf7f5ac 1-38
-server/src/password.rs
-  92bf08b8fdf7f5ac 1-72
-server/src/routes/auth.rs
-  92bf08b8fdf7f5ac 1-580
-server/src/middleware.rs
-  92bf08b8fdf7f5ac 1-147
-server/src/config.rs
-  92bf08b8fdf7f5ac 1-66
+server/.env.example
+  92bf08b8fdf7f5ac 1-15
 server/.gitignore
   92bf08b8fdf7f5ac 1-2
+server/Cargo.lock
+  352386774d5ff079 1-2447
+server/Cargo.toml
+  92bf08b8fdf7f5ac 1-37
+server/docker-compose.dev.yml
+  92bf08b8fdf7f5ac 1-14
+server/migrations/0001_init.sql
+  352386774d5ff079 1-48
+server/migrations/0002_password_resets.sql
+  92bf08b8fdf7f5ac 1-8
+server/README.md
+  92bf08b8fdf7f5ac 1-95
+server/src/config.rs
+  92bf08b8fdf7f5ac 1-66
+server/src/error.rs
+  92bf08b8fdf7f5ac 1-159
+server/src/lib.rs
+  92bf08b8fdf7f5ac 1-13
+server/src/mail.rs
+  92bf08b8fdf7f5ac 1-33
+server/src/main.rs
+  92bf08b8fdf7f5ac 1-38
+server/src/middleware.rs
+  92bf08b8fdf7f5ac 1-147
+server/src/password.rs
+  92bf08b8fdf7f5ac 1-72
+server/src/rate_limit.rs
+  92bf08b8fdf7f5ac 1-91
+server/src/routes/account.rs
+  92bf08b8fdf7f5ac 1-78
+server/src/routes/auth.rs
+  92bf08b8fdf7f5ac 1-580
+server/src/routes/mod.rs
+  92bf08b8fdf7f5ac 1-2
+server/src/state.rs
+  92bf08b8fdf7f5ac 1-70
 server/src/token.rs
   92bf08b8fdf7f5ac 1-147
 server/tests/account_flow.rs
   92bf08b8fdf7f5ac 1-416
-server/src/lib.rs
-  92bf08b8fdf7f5ac 1-13
-server/migrations/0002_password_resets.sql
-  92bf08b8fdf7f5ac 1-8
-server/src/mail.rs
-  92bf08b8fdf7f5ac 1-33
-server/src/error.rs
-  92bf08b8fdf7f5ac 1-159
-server/docker-compose.dev.yml
-  92bf08b8fdf7f5ac 1-14
-server/.env.example
-  92bf08b8fdf7f5ac 1-15
-server/src/routes/account.rs
-  92bf08b8fdf7f5ac 1-78
-server/src/rate_limit.rs
-  92bf08b8fdf7f5ac 1-91
-server/src/state.rs
-  92bf08b8fdf7f5ac 1-70
-server/src/routes/mod.rs
-  92bf08b8fdf7f5ac 1-2
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -55,6 +59,19 @@ server/src/routes/mod.rs
       "total_additions": 1810,
       "total_deletions": 532,
       "accepted_lines": 8588,
+      "overriden_lines": 0
+    },
+    "352386774d5ff079": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2495,
+      "total_deletions": 0,
+      "accepted_lines": 2495,
       "overriden_lines": 0
     }
   }
