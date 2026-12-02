@@ -1,35 +1,53 @@
-app/src-tauri/src/lib.rs
-  92bf08b8fdf7f5ac 140
-app/src/lib/store.ts
-  92bf08b8fdf7f5ac 60-61,124,338,341,452,718
-app/src-tauri/src/index.rs
-  92bf08b8fdf7f5ac 147-152,154,156,183-185,467,490,529-530,536-537,544-545,549,553,567-568,570-573,577-583,586-591,593,595-603,605-611,614-615,625,638-640,642-643,735,743,778-782,790,792,802,804-805,807,814,816-817,822-823,832-834,836-871,873-884
+"b/docs/review/2026-12-02-/346/211/223/347/243/250/350/275/256C/346/241/243/346/236/266/346/236/204/351/252/214/346/224/266.md"
+  96f66c6c668070e7 1-26
 app/src-tauri/src/ai/chunk.rs
   92bf08b8fdf7f5ac 281-285,289-290,380-381,384-391
-app/src/lib/sync/cloud.ts
-  92bf08b8fdf7f5ac 569-572,581,583-592,599
-app/src/lib/sync/cloud.test.ts
-  92bf08b8fdf7f5ac 184,229-243,338-356
-app/src-tauri/src/versions.rs
-  92bf08b8fdf7f5ac 90-104,112,126
 app/src-tauri/src/ai/mod.rs
   92bf08b8fdf7f5ac 294-306,830,880,885,1205-1206,1232-1247
-app/src-tauri/src/graph.rs
-  92bf08b8fdf7f5ac 3,55-122,124-151,160-170,172-175,218-275
+  96f66c6c668070e7 307,591,1248
 app/src-tauri/src/ai/store.rs
   92bf08b8fdf7f5ac 81-82,84-87,93-164,174-175,185-198,213-214,218-219,226,293-294,303-307,386,393-422,437-438,445-457
-app/src/lib/backend.ts
-  92bf08b8fdf7f5ac 74-80,469-473,476-481,489,499-510,899-944
-app/src-tauri/src/notes.rs
-  92bf08b8fdf7f5ac 8,44,260-274,281,284,451-477
-app/src-tauri/src/vault.rs
-  92bf08b8fdf7f5ac 247,301-302,306-308,310-312,855-932,1034-1066
-app/src-tauri/src/state.rs
-  92bf08b8fdf7f5ac 387-388,391-408
+  96f66c6c668070e7 458-459
 app/src-tauri/src/db.rs
   92bf08b8fdf7f5ac 3,160-209,220-221,223,230-235,237-240,247,249,258-268,270-277,335-339,496,499-674
+  96f66c6c668070e7 269
+app/src-tauri/src/graph.rs
+  92bf08b8fdf7f5ac 3,55-122,124-151,160-170,172-175,218-275
+  96f66c6c668070e7 54,171
+app/src-tauri/src/index.rs
+  92bf08b8fdf7f5ac 147-152,154,156,183-185,467,490,529-530,536-537,544-545,549,553,567-568,570-573,577-583,586-591,593,595-603,605-611,614-615,625,638-640,642-643,735,743,778-782,790,792,802,804-805,807,814,816-817,822-823,832-834,836-871,873-884
+  96f66c6c668070e7 569,835,872
+app/src-tauri/src/lib.rs
+  92bf08b8fdf7f5ac 140
+app/src-tauri/src/notes.rs
+  92bf08b8fdf7f5ac 8,44,260-274,281,284,451-477
+app/src-tauri/src/search.rs
+  96f66c6c668070e7 78,101,139,147
+app/src-tauri/src/state.rs
+  92bf08b8fdf7f5ac 387-388,391-408
+app/src-tauri/src/vault.rs
+  92bf08b8fdf7f5ac 247,301-302,306-308,310-312,855-932,1034-1066
+  96f66c6c668070e7 7
+app/src-tauri/src/versions.rs
+  92bf08b8fdf7f5ac 90-104,112,126
 app/src/components/LocalGraph.tsx
   92bf08b8fdf7f5ac 2,14,22,38-39,41,45,50,53
+app/src/components/settings/CloudSyncSection.tsx
+  96f66c6c668070e7 122
+app/src/lib/backend.ts
+  92bf08b8fdf7f5ac 74-80,469-473,476-481,489,499-510,899-944
+app/src/lib/store.ts
+  92bf08b8fdf7f5ac 60-61,124,338,341,452,718
+app/src/lib/sync/cloud.test.ts
+  92bf08b8fdf7f5ac 184,229-243,338-356
+app/src/lib/sync/cloud.ts
+  92bf08b8fdf7f5ac 569-572,581,583-592,599
+app/src/lib/sync/cloudIo.ts
+  96f66c6c668070e7 18
+app/src/lib/sync/prodIo.ts
+  96f66c6c668070e7 27
+HANDOFF.md
+  96f66c6c668070e7 469-478
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -48,6 +66,19 @@ app/src/components/LocalGraph.tsx
       "total_deletions": 334,
       "accepted_lines": 5476,
       "overriden_lines": 206
+    },
+    "96f66c6c668070e7": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 55,
+      "total_deletions": 0,
+      "accepted_lines": 55,
+      "overriden_lines": 0
     }
   }
 }
