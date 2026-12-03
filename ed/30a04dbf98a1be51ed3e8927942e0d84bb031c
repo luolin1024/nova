@@ -1,0 +1,53 @@
+app/src-tauri/src/lib.rs
+  92bf08b8fdf7f5ac 20,58-59,62,95-96,224-229
+app/src/lib/aiPanel.test.ts
+  92bf08b8fdf7f5ac 93-106
+verify/n3b-check.mjs
+  92bf08b8fdf7f5ac 1-303
+app/src-tauri/src/skills.rs
+  92bf08b8fdf7f5ac 1-580
+app/src/lib/backend.ts
+  92bf08b8fdf7f5ac 7,289-291,620-623,638-639,871-895
+app/src/App.tsx
+  92bf08b8fdf7f5ac 986
+app/src/components/AIPanel.tsx
+  92bf08b8fdf7f5ac 2,5,7,20,23-24,50-52,54,71-75,146-152,309-310,327-351,355-374,379,662,685-746
+app/src-tauri/src/ai/mod.rs
+  92bf08b8fdf7f5ac 355-356,358,362-364,395,405,424-431,744-745,755-756,770,786-801,805-808,810,822,986-987,990,1123,1134,1139,1153,1167,1169,1200,1205-1335
+app/src/components/settings/SkillsSection.tsx
+  92bf08b8fdf7f5ac 1-148
+app/src/lib/noteMatch.ts
+  92bf08b8fdf7f5ac 1-82
+app/src/components/SettingsDialog.tsx
+  92bf08b8fdf7f5ac 7,449-450
+app/src/components/MarkdownEditor.tsx
+  92bf08b8fdf7f5ac 18,90-91
+app/src/lib/skills.ts
+  92bf08b8fdf7f5ac 1-28
+app/src/lib/noteMatch.test.ts
+  92bf08b8fdf7f5ac 1-57
+app/src/lib/skills.test.ts
+  92bf08b8fdf7f5ac 1-24
+HANDOFF.md
+  92bf08b8fdf7f5ac 50-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "ed30a04dbf98a1be51ed3e8927942e0d84bb031c",
+  "prompts": {
+    "92bf08b8fdf7f5ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b11d14ef-acb7-4d44-ae61-ed7a8e1f2d8f",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1722,
+      "total_deletions": 178,
+      "accepted_lines": 6198,
+      "overriden_lines": 0
+    }
+  }
+}
