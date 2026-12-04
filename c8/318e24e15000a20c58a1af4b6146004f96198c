@@ -1,7 +1,23 @@
+HANDOFF.md
+  a1545e79e589ad95 88
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "c8318e24e15000a20c58a1af4b6146004f96198c",
-  "prompts": {}
+  "prompts": {
+    "a1545e79e589ad95": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 0,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    }
+  }
 }
