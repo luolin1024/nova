@@ -1,7 +1,71 @@
+"b/docs/review/2026-12-05-W2-/345/206/205/347/275/256/346/212/200/350/203/275/346/211/271/351/252/214/346/224/266.md"
+  d635145cb58f0c47 1-15
+app/src-tauri/resources/skills/knowledge-link/manifest.json
+  d635145cb58f0c47 1-8
+app/src-tauri/resources/skills/knowledge-link/prompts/main.md
+  d635145cb58f0c47 1-8
+app/src-tauri/resources/skills/knowledge-link/SKILL.md
+  d635145cb58f0c47 1-10
+app/src-tauri/resources/skills/knowledge-organize/manifest.json
+  d635145cb58f0c47 1-8
+app/src-tauri/resources/skills/knowledge-organize/prompts/main.md
+  d635145cb58f0c47 1-9
+app/src-tauri/resources/skills/knowledge-organize/SKILL.md
+  d635145cb58f0c47 1-11
+app/src-tauri/resources/skills/knowledge-research/manifest.json
+  d635145cb58f0c47 1-8
+app/src-tauri/resources/skills/knowledge-research/prompts/main.md
+  d635145cb58f0c47 1
+app/src-tauri/resources/skills/knowledge-research/SKILL.md
+  d635145cb58f0c47 1-11
+app/src-tauri/resources/skills/knowledge-review/manifest.json
+  d635145cb58f0c47 1-8
+app/src-tauri/resources/skills/knowledge-review/prompts/main.md
+  d635145cb58f0c47 1-9
+app/src-tauri/resources/skills/knowledge-review/SKILL.md
+  d635145cb58f0c47 1-11
+app/src-tauri/resources/skills/knowledge-summary/manifest.json
+  d635145cb58f0c47 1-8
+app/src-tauri/resources/skills/knowledge-summary/prompts/main.md
+  d635145cb58f0c47 1-9
+app/src-tauri/resources/skills/knowledge-summary/SKILL.md
+  d635145cb58f0c47 1-11
+app/src-tauri/resources/skills/knowledge-writing/manifest.json
+  d635145cb58f0c47 1-8
+app/src-tauri/resources/skills/knowledge-writing/prompts/main.md
+  d635145cb58f0c47 1-9
+app/src-tauri/resources/skills/knowledge-writing/SKILL.md
+  d635145cb58f0c47 1-11
+app/src-tauri/src/skills.rs
+  d635145cb58f0c47 5-7,264-326,368-372,376-380,401-408,633-723
+app/src-tauri/tauri.conf.json
+  d635145cb58f0c47 40
+app/src/components/AIPanel.tsx
+  d635145cb58f0c47 11,336-351,577,957,960,964-967,977,1041,1050,1070,1074
+app/src/lib/skills.test.ts
+  d635145cb58f0c47 2,27-50
+app/src/lib/skills.ts
+  d635145cb58f0c47 29-40
+HANDOFF.md
+  d635145cb58f0c47 81-86
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "4b2946354f057a94063b2caf1b88dc14280455c1",
-  "prompts": {}
+  "prompts": {
+    "d635145cb58f0c47": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 421,
+      "total_deletions": 0,
+      "accepted_lines": 421,
+      "overriden_lines": 0
+    }
+  }
 }
