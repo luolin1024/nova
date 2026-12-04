@@ -1,7 +1,25 @@
+"b/docs/review/2026-12-05-W4-/345/212/240/345/233/272/346/211/271/351/252/214/346/224/266.md"
+  bebf3d1c834a53c8 1-17
+verify/w4-check.mjs
+  bebf3d1c834a53c8 5
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "485f1f40ccae9823eca07d2a107cccde56819e7e",
-  "prompts": {}
+  "prompts": {
+    "bebf3d1c834a53c8": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 18,
+      "total_deletions": 0,
+      "accepted_lines": 18,
+      "overriden_lines": 0
+    }
+  }
 }
