@@ -1,7 +1,23 @@
+HANDOFF.md
+  dc01e7b4642d52d1 81-87
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "3f94e2642fd065f62207c86f23032e656123f658",
-  "prompts": {}
+  "prompts": {
+    "dc01e7b4642d52d1": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 7,
+      "total_deletions": 0,
+      "accepted_lines": 7,
+      "overriden_lines": 0
+    }
+  }
 }
