@@ -1,7 +1,23 @@
+verify/e2e/s2-editing.spec.ts
+  004e46e0e0f74eb7 69
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "3562ef84f7af82284806ec630cd21b86752695bf",
-  "prompts": {}
+  "prompts": {
+    "004e46e0e0f74eb7": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 0,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    }
+  }
 }
