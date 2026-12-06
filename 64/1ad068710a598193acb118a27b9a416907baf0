@@ -1,7 +1,23 @@
+app/src-tauri/Cargo.toml
+  d0ea0bd567f1de65 7-8
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "641ad068710a598193acb118a27b9a416907baf0",
-  "prompts": {}
+  "prompts": {
+    "d0ea0bd567f1de65": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 0,
+      "accepted_lines": 2,
+      "overriden_lines": 0
+    }
+  }
 }
