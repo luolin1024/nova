@@ -1,7 +1,57 @@
+"b/docs/review/2026-12-07-Automation/346/211/271/351/252/214/346/224/266.md"
+  591a5d7add8ff27e 1-17
+app/src-tauri/src/ai/research.rs
+  591a5d7add8ff27e 437-447,449-450
+app/src-tauri/src/automation.rs
+  591a5d7add8ff27e 1-1536
+app/src-tauri/src/db.rs
+  591a5d7add8ff27e 354-411,428,430,1071-1129
+app/src-tauri/src/lib.rs
+  591a5d7add8ff27e 9,345-357
+app/src-tauri/src/notes.rs
+  591a5d7add8ff27e 263,275-279
+app/src-tauri/src/orchestrator.rs
+  591a5d7add8ff27e 713-721,1133-1139,1147-1167
+app/src-tauri/src/projects.rs
+  591a5d7add8ff27e 445-453,559-567,828-831,858-864
+app/src-tauri/src/state.rs
+  591a5d7add8ff27e 375,404-405
+app/src/App.tsx
+  591a5d7add8ff27e 110,680-681,840,854,912-913
+app/src/components/AutomationView.tsx
+  591a5d7add8ff27e 1-407
+app/src/components/Ribbon.tsx
+  591a5d7add8ff27e 9-10,13,46,81-85
+app/src/components/TitleBar.tsx
+  591a5d7add8ff27e 29-30
+app/src/lib/automation.test.ts
+  591a5d7add8ff27e 1-56
+app/src/lib/automation.ts
+  591a5d7add8ff27e 1-82
+app/src/lib/backend.ts
+  591a5d7add8ff27e 601-675,1283-1322,1650-1655
+app/src/lib/store.ts
+  591a5d7add8ff27e 113-114,1144-1145
+verify/e2e/s12-automation.spec.ts
+  591a5d7add8ff27e 1-229
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "aee97749b42dd956a536ef922f1042cff029d0b3",
-  "prompts": {}
+  "prompts": {
+    "591a5d7add8ff27e": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2691,
+      "total_deletions": 0,
+      "accepted_lines": 2691,
+      "overriden_lines": 0
+    }
+  }
 }
