@@ -1,7 +1,51 @@
+"b/docs/review/2026-12-07-AgentGateway/346/211/271/351/252/214/346/224/266.md"
+  b66b4ae2c307a544 1-19
+app/src-tauri/src/agent_gateway.rs
+  b66b4ae2c307a544 1-676
+app/src-tauri/src/db.rs
+  b66b4ae2c307a544 350-353,369,371
+app/src-tauri/src/lib.rs
+  b66b4ae2c307a544 8,336
+app/src-tauri/src/orchestrator.rs
+  b66b4ae2c307a544 446-449,454-456,472-473,480-488,490-491,520-534,567,642-644,717-869,1075,1079-1081,1127-1150,1156-1166,1236,1326-1328,1333,1354-1514
+app/src-tauri/src/projects.rs
+  b66b4ae2c307a544 90-91,107,113,126-128,148,307-308,328-334,346,357,1270-1290
+app/src-tauri/src/state.rs
+  b66b4ae2c307a544 397
+app/src-tauri/tests/fixtures/fake-claude.mjs
+  b66b4ae2c307a544 1-30
+app/src/components/ProjectsView.tsx
+  b66b4ae2c307a544 444-471,496
+app/src/components/RunPanel.tsx
+  b66b4ae2c307a544 3,9-11,15-16,36,75-77,86-103,215,220,251-266,268,273,296-305,315-319,327,343,396,403-407,436,441-451,471,476-492
+app/src/lib/backend.ts
+  b66b4ae2c307a544 422-423,465-466,1153-1155,1178-1181
+docs/architecture/IMPLEMENTATION-PROGRESS.md
+  b66b4ae2c307a544 20
+docs/prd/2026-12-06-AgentGateway-PRD.md
+  b66b4ae2c307a544 1-48
+verify/e2e/helpers.ts
+  b66b4ae2c307a544 61-63,68
+verify/e2e/s11-agent-gateway.spec.ts
+  b66b4ae2c307a544 1-254
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "c5dfa952591fddc6739dd8e8619d21f0c87d32ef",
-  "prompts": {}
+  "prompts": {
+    "b66b4ae2c307a544": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1619,
+      "total_deletions": 0,
+      "accepted_lines": 1619,
+      "overriden_lines": 0
+    }
+  }
 }
