@@ -1,7 +1,25 @@
+docs/architecture/IMPLEMENTATION-PROGRESS.md
+  aea1eafdc07ee6b8 15,27-34
+HANDOFF.md
+  aea1eafdc07ee6b8 100-107
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "dacaed8528687c336c2f30f7b68a9718f0ac06fe",
-  "prompts": {}
+  "prompts": {
+    "aea1eafdc07ee6b8": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 17,
+      "total_deletions": 0,
+      "accepted_lines": 17,
+      "overriden_lines": 0
+    }
+  }
 }
