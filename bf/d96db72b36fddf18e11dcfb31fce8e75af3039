@@ -1,7 +1,87 @@
+"b/docs/prd/2026-12-06-/345/205/255/351/241/271/346/211/223/347/243/250-PRD.md"
+  34426cf5e1b25b52 1-82
+"b/docs/review/2026-12-06-/345/205/255/351/241/271/346/211/223/347/243/250/346/211/271/351/252/214/346/224/266.md"
+  34426cf5e1b25b52 1-36
+app/package.json
+  34426cf5e1b25b52 18,20,23-24
+app/pnpm-lock.yaml
+  34426cf5e1b25b52 26-28,32-34,44-46,474-548,1009-1016,1025-1027,1046-1049,1060-1063,1072-1079,1113-1115,1119-1121,1163-1166,1203-1208,1213-1215,1227-1229,1244-1246,1330-1332,1339-1343,1530-1532,1540-1542,1546-1549,1576-1578,1660-1662,1693-1695,1702-1704,1709-1715,1719-1721,1750-1752,1774-1776,1841-1848,1861-1869,2820-2867,3247-3250,3255-3258,3271-3275,3290-3291,3296-3299,3322-3323,3328-3331,3364-3365,3425-3428,3431-3432,3444-3450,3470-3473,3529-3534,3543-3553,3910-3911,3919-3920,3923-3926,3945-3946,4062-4071,4148-4149,4154-4155,4158-4163,4170-4173,4193-4194,4231-4232,4269-4272,4275-4286
+app/src-tauri/src/ai/relay.rs
+  34426cf5e1b25b52 219-222
+app/src-tauri/src/ai/research.rs
+  34426cf5e1b25b52 9,11,28-66,70-73,82,89-96,310-312,331,334,522-706,724-725,823-825,832,852-854,870-874,906-907,912-914,1177-1183,1188-1299
+app/src-tauri/src/lib.rs
+  34426cf5e1b25b52 182-183
+app/src-tauri/src/settings.rs
+  34426cf5e1b25b52 59-65,112-114,119-121,131-140,345-360
+app/src-tauri/src/state.rs
+  34426cf5e1b25b52 387-388,394
+app/src-tauri/src/vault.rs
+  34426cf5e1b25b52 106-107,112,115-160,162,176,178,432-479,640-644,671-688,1079,1083,1088-1182,1489
+app/src/App.tsx
+  34426cf5e1b25b52 35,42-43,46,48,72,86,93,120,125-127,562,572,610-613,630-647,861,940-945,1216-1249
+app/src/components/AIPanel.tsx
+  34426cf5e1b25b52 10,312,319-325,328,364,368,370,714-716,1093,1101,1213
+app/src/components/DeleteDialog.tsx
+  34426cf5e1b25b52 1-91
+app/src/components/FilePreview.tsx
+  34426cf5e1b25b52 1-188
+app/src/components/FileTree.tsx
+  34426cf5e1b25b52 3-4,19-20,356,374-375,394-418,479-484,486,547-548,663,748-757
+app/src/components/LeftSidebar.tsx
+  34426cf5e1b25b52 4,28-29,210,254-275,297
+app/src/components/MarkdownEditor.tsx
+  34426cf5e1b25b52 217-226
+app/src/components/settings/AiSection.tsx
+  34426cf5e1b25b52 169,173-175,182-190,222-223,226-227,232-245,277-309,311-324,370-371
+app/src/components/settings/ShortcutsSection.tsx
+  34426cf5e1b25b52 59-60
+app/src/components/SettingsDialog.tsx
+  34426cf5e1b25b52 4,11,73-74,84,103-104,368-405,414-416,484-524
+app/src/components/TitleBar.tsx
+  34426cf5e1b25b52 26-27
+app/src/lib/backend.ts
+  34426cf5e1b25b52 156-161,190-193,200-208,211-212,426-428,594-606,730,855-856,858,866,1153-1161
+app/src/lib/escapeChain.ts
+  34426cf5e1b25b52 8,14-15,28
+app/src/lib/fileTypes.test.ts
+  34426cf5e1b25b52 1-44
+app/src/lib/fileTypes.ts
+  34426cf5e1b25b52 1-64
+app/src/lib/research.test.ts
+  34426cf5e1b25b52 15-16,103-110
+app/src/lib/research.ts
+  34426cf5e1b25b52 72-100
+app/src/lib/settingsGroups.test.ts
+  34426cf5e1b25b52 6,25-29
+app/src/lib/settingsGroups.ts
+  34426cf5e1b25b52 4,21-30
+app/src/lib/shortcuts.ts
+  34426cf5e1b25b52 35-40
+app/src/lib/store.test.ts
+  34426cf5e1b25b52 508-560
+app/src/lib/store.ts
+  34426cf5e1b25b52 30,107-108,138-140,179,299-300,304-358,435-436,593-597,824,893-917,997-1007,1016-1029,1031,1151-1155,1171-1175,1209-1212
+HANDOFF.md
+  34426cf5e1b25b52 88-94
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "bfd96db72b36fddf18e11dcfb31fce8e75af3039",
-  "prompts": {}
+  "prompts": {
+    "34426cf5e1b25b52": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2194,
+      "total_deletions": 0,
+      "accepted_lines": 2194,
+      "overriden_lines": 0
+    }
+  }
 }
