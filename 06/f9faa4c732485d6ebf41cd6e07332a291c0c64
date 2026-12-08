@@ -1,0 +1,62 @@
+docs/marketing/功能现状与话术-v1.md
+  982e1cb5577d70ab 3-170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "06f9faa4c732485d6ebf41cd6e07332a291c0c64",
+  "prompts": {
+    "541f1fac8dd9b9ab": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a250ea-02e1-7321-9370-89cfab97102c",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 56,
+      "total_deletions": 42,
+      "accepted_lines": 50,
+      "overriden_lines": 4
+    },
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 128,
+      "total_deletions": 77,
+      "accepted_lines": 127,
+      "overriden_lines": 0
+    },
+    "63bf7895d66380e4": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2552a-c9b8-70ff-85ec-6e4e9f0b9a1a",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 74,
+      "accepted_lines": 0,
+      "overriden_lines": 0
+    },
+    "982e1cb5577d70ab": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2552a-92f6-74b8-84c5-7a7bafec5fef",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 12,
+      "total_deletions": 4,
+      "accepted_lines": 12,
+      "overriden_lines": 0
+    }
+  }
+}
