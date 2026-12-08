@@ -1,4 +1,10 @@
-docs/review/2026-12-08-工作模式重构批验收.md
+"b/docs/prd/2026-12-08-/345/267/245/344/275/234/346/250/241/345/274/217/351/207/215/346/236/204-PRD.md"
+  9d1463998c42045c 100
+"b/docs/review/2026-12-08-/345/267/245/344/275/234/346/250/241/345/274/217/351/207/215/346/236/204/346/211/271/351/252/214/346/224/266.md"
+  9d1463998c42045c 151-162
+app/index.html
+  9d1463998c42045c 5
+docs/review/2026-12-08-宸ヤ綔妯″紡閲嶆瀯鎵归獙鏀?md
   5d19844614e24c45 151-162
 ---
 {
@@ -17,6 +23,19 @@ docs/review/2026-12-08-工作模式重构批验收.md
       "total_additions": 13,
       "total_deletions": 1,
       "accepted_lines": 13,
+      "overriden_lines": 0
+    },
+    "9d1463998c42045c": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 14,
+      "total_deletions": 0,
+      "accepted_lines": 14,
       "overriden_lines": 0
     }
   }
