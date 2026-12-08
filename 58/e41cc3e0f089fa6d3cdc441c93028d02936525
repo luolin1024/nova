@@ -1,0 +1,38 @@
+docs/product-architecture/33-插件规范.md
+  5d19844614e24c45 1,3-5,7,9-17,19,21-23,25,27-30,32-34,38-43,45-46,50-52,54,56,58-59,61,63,65,67-69,71,73-76
+docs/product-architecture/31-ADR架构决策记录.md
+  5d19844614e24c45 1200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "58e41cc3e0f089fa6d3cdc441c93028d02936525",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 122,
+      "total_deletions": 45,
+      "accepted_lines": 54,
+      "overriden_lines": 0
+    },
+    "c0b678e088b5acc7": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25559-39ca-76e7-8367-e6c415a37a9b",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 40,
+      "total_deletions": 7,
+      "accepted_lines": 717,
+      "overriden_lines": 0
+    }
+  }
+}
