@@ -1,0 +1,69 @@
+.gitignore
+  8d9e325b16ec5277 30
+"b/app/public//347/237/245/350/257/206/345/272/223.svg"
+  8d9e325b16ec5277 1
+"b/docs//345/217/202/350/200/203//345/216/237/345/236/213-/345/217/263/346/240/217/346/226/271/346/241/210.html"
+  8d9e325b16ec5277 5,16,19-21,27-40,43-46,51-67,73,76,80-104,106,108-111,113,115-135,140,142-148,150-157
+"b/docs//345/217/202/350/200/203//345/270/203/345/261/200/345/205/250/345/214/272/345/237/237/346/240/207/346/263/250/347/224/273/345/270/203.html"
+  8d9e325b16ec5277 1-157
+"b/docs/prd/2026-12-08-/345/267/245/344/275/234/346/250/241/345/274/217/351/207/215/346/236/204-PRD.md"
+  8d9e325b16ec5277 100-113
+"b/docs/review/2026-12-08-/345/267/245/344/275/234/346/250/241/345/274/217/351/207/215/346/236/204/346/211/271/351/252/214/346/224/266.md"
+  8d9e325b16ec5277 115-150
+app/public/TODO.svg
+  8d9e325b16ec5277 1
+app/src/App.tsx
+  8d9e325b16ec5277 111-112,148-165,439,698,720-721,986-1005,1007-1008,1013-1016,1091,1098,1160-1170,1184,1193-1194,1208-1358,1360,1365-1366,1370,1374-1384
+app/src/components/AIPanel.tsx
+  8d9e325b16ec5277 16,1060-1065,1076
+app/src/components/DocBar.tsx
+  8d9e325b16ec5277 7-11,19,30-53
+app/src/components/DocPanel.tsx
+  8d9e325b16ec5277 5-8,24,26-27,302
+app/src/components/HoverPreview.tsx
+  8d9e325b16ec5277 38-42,50-53,56,60,62,64-66,74,95,101
+app/src/components/LeftSidebar.tsx
+  8d9e325b16ec5277 226-227
+app/src/components/TodosView.tsx
+  8d9e325b16ec5277 5,119-120
+app/src/components/WindowChrome.tsx
+  8d9e325b16ec5277 8,32-35
+app/src/lib/store.test.ts
+  8d9e325b16ec5277 58,61-62,66-67,72
+app/src/lib/store.ts
+  8d9e325b16ec5277 139-141,256,1267-1268,1379
+app/src/plugins/official.automation/AutomationView.tsx
+  8d9e325b16ec5277 12,267-268
+CONTEXT.md
+  8d9e325b16ec5277 47
+verify/e2e/s14-plugins.spec.ts
+  8d9e325b16ec5277 12
+verify/e2e/s20-chat-destination.spec.ts
+  8d9e325b16ec5277 46-54
+verify/e2e/s22-knowledge-columns.spec.ts
+  8d9e325b16ec5277 7,91-100,161,172,177-179,182,185,206-208,210-211,232-236,263-265,267,269-276,278-282,285,289,291-293,297-332
+verify/e2e/s23-work-modes.spec.ts
+  8d9e325b16ec5277 2,71-75,99
+verify/e2e/s9-projects.spec.ts
+  8d9e325b16ec5277 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "5fa28df9ebbf69bc8438b7c4d7fdeeba6682dc00",
+  "prompts": {
+    "8d9e325b16ec5277": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2552a-c9b8-70ff-85ec-6e4e9f0b9a1a",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 747,
+      "total_deletions": 0,
+      "accepted_lines": 747,
+      "overriden_lines": 0
+    }
+  }
+}
