@@ -1,0 +1,58 @@
+"b/docs/product-architecture/04-/344/272/247/345/223/201/345/212/237/350/203/275/345/234/260/345/233/276.md"
+  d3f013780ad0459e 97-98
+app/src-tauri/src/lib.rs
+  54f0d56bf708b3b9 884-931,988-989
+app/src/App.tsx
+  54f0d56bf708b3b9 36-57,211-212,309-341,413,419,425-430
+  d3f013780ad0459e 385
+app/src/components/MarkdownEditor.tsx
+  54f0d56bf708b3b9 9-10,29,151
+app/src/components/RightPanel.tsx
+  54f0d56bf708b3b9 2,4,9,15-16,20,130-143,146-148,155,159-175,239,242,244-245,248,253,261,289-329,345,348-352,356,360-364
+app/src/index.css
+  54f0d56bf708b3b9 129-141
+app/src/lib/backend.ts
+  54f0d56bf708b3b9 69-76,103-117
+  d3f013780ad0459e 118
+app/src/lib/demo.ts
+  54f0d56bf708b3b9 29
+  d3f013780ad0459e 23
+app/src/lib/organize.ts
+  54f0d56bf708b3b9 15-57
+  d3f013780ad0459e 1-14,58-59
+docs/product-architecture/04-浜у搧鍔熻兘鍦板浘.md
+  54f0d56bf708b3b9 97-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "88ded3e8212deef52a61fdb9e1e57c076b258737",
+  "prompts": {
+    "54f0d56bf708b3b9": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a20cc7-4b07-7520-957d-c65ba351a44f",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 339,
+      "total_deletions": 52,
+      "accepted_lines": 1679,
+      "overriden_lines": 2
+    },
+    "d3f013780ad0459e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_unknown",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 21,
+      "total_deletions": 0,
+      "accepted_lines": 21,
+      "overriden_lines": 0
+    }
+  }
+}

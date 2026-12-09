@@ -1,0 +1,23 @@
+docs/02b-arch-sec-review.md
+  2b6f189efb592aad 150-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "7fbe8e1a8933626b34a49f2d382aeef3726a7abe",
+  "prompts": {
+    "2b6f189efb592aad": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22b72-d1a9-73be-ad7d-2d0065a33872",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 87,
+      "total_deletions": 6,
+      "accepted_lines": 1447,
+      "overriden_lines": 2
+    }
+  }
+}

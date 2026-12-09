@@ -1,0 +1,58 @@
+app/src-tauri/src/vault.rs
+  0420e0aaeca56a95 15,247-261,319,321,370-386,483-484,486-488,786-787,792-793,619
+  be1c3bac915bf8a7 608-617,621-636,639,645-646,649-713,640,644
+  6c5a0d4ceb3d038b 618,620,637-638,641-643,647-648
+app/src/components/GraphView.tsx
+  be1c3bac915bf8a7 25-26,37-38,62,78-79,182,299-306,423-427,436,438-439
+  6c5a0d4ceb3d038b 623,625-626,633-637,640-644
+app/src-tauri/src/graph.rs
+  be1c3bac915bf8a7 6,17-18,54,66,83,98-115
+  0420e0aaeca56a95 41,55-65
+  6c5a0d4ceb3d038b 10,87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "841b698c1a3d56d5dfbed01e1c2f7c1d941ab568",
+  "prompts": {
+    "0420e0aaeca56a95": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22bd6-ecf8-7309-896c-c60a20b98bc2",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 104,
+      "total_deletions": 0,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    },
+    "6c5a0d4ceb3d038b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9c2305a-e6dc-4cd6-b99e-169e4d6e4bab",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 30,
+      "total_deletions": 15,
+      "accepted_lines": 24,
+      "overriden_lines": 0
+    },
+    "be1c3bac915bf8a7": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22bd6-ecf8-7309-896c-c60a20b98bc2",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 293,
+      "total_deletions": 55,
+      "accepted_lines": 2,
+      "overriden_lines": 0
+    }
+  }
+}

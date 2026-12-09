@@ -1,0 +1,71 @@
+"b/docs/review/2026-12-03-/346/236/201/347/256/200/345/256/241/350/256/241/346/270/205/345/215/225.md"
+  1079b03fbbeb1cad 1-23
+"b/docs/review/2026-12-03-/350/256/276/350/256/241/346/263/242/351/252/214/346/224/266.md"
+  1079b03fbbeb1cad 1-27
+app/src-tauri/src/settings.rs
+  5ae3051c0a2db6b0 55-56,101,115-117,353-363
+app/src/App.tsx
+  5ae3051c0a2db6b0 19,40,46,102-103,375-379,547,557-561,598-599,638,651,653,782-795,803,909-943,945-953,955,995,1002
+app/src/components/AIPanel.tsx
+  5ae3051c0a2db6b0 1,6,51-56,99,109,116,138,140,144,166,186,188,324,447,461,470-502,621
+app/src/components/RightRail.tsx
+  5ae3051c0a2db6b0 30-31
+app/src/components/settings/AccountSection.tsx
+  5ae3051c0a2db6b0 19-21,230-231
+app/src/components/SettingsDialog.tsx
+  5ae3051c0a2db6b0 3-4,12,48-52,56,148,275-276,348,350,375-406
+  1079b03fbbeb1cad 407-409
+app/src/components/SplitPane.tsx
+  5ae3051c0a2db6b0 1,4,11,25-26,37,61,135,137,226-231
+app/src/components/TitleBar.tsx
+  5ae3051c0a2db6b0 4,196-204
+app/src/lib/aiPanel.test.ts
+  5ae3051c0a2db6b0 4
+app/src/lib/aiPanel.ts
+  5ae3051c0a2db6b0 1
+app/src/lib/backend.ts
+  5ae3051c0a2db6b0 151-152,321
+app/src/lib/settingsGroups.test.ts
+  5ae3051c0a2db6b0 1-17
+app/src/lib/settingsGroups.ts
+  5ae3051c0a2db6b0 1-23
+app/src/lib/store.test.ts
+  5ae3051c0a2db6b0 56-71,401,443-537
+app/src/lib/store.ts
+  5ae3051c0a2db6b0 39-49,132,259-260,363,508-509,561-565,575,641-642,858-859,1009,1026,1097,1136,1145,1177-1235,1319,1332
+docs/review/2026-12-03-鏋佺畝瀹¤娓呭崟.md
+  5ae3051c0a2db6b0 1-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "ab4c6e78799540665432eec014d8b08a55cea647",
+  "prompts": {
+    "5ae3051c0a2db6b0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "92da08e2-2829-4153-a47b-e83e37d43647",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 542,
+      "total_deletions": 319,
+      "accepted_lines": 5153,
+      "overriden_lines": 0
+    },
+    "1079b03fbbeb1cad": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 53,
+      "total_deletions": 0,
+      "accepted_lines": 53,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,38 @@
+app/README.md
+  8e42564ca6515350 17-25
+app/tests/stale-editor.html
+  6c5a0d4ceb3d038b 285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "5d087b1682581809ba869445c902e079fe93904a",
+  "prompts": {
+    "6c5a0d4ceb3d038b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9c2305a-e6dc-4cd6-b99e-169e4d6e4bab",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 320,
+      "overriden_lines": 0
+    },
+    "8e42564ca6515350": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22bdc-4d60-721e-a987-70baa634f456",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 9,
+      "total_deletions": 0,
+      "accepted_lines": 9,
+      "overriden_lines": 0
+    }
+  }
+}

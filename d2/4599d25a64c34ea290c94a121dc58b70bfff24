@@ -1,0 +1,27 @@
+app/src-tauri/src/graph.rs
+  6c5a0d4ceb3d038b 10,86
+app/src/components/GraphView.tsx
+  6c5a0d4ceb3d038b 623,625-626,633-637,640-644
+app/src-tauri/src/vault.rs
+  6c5a0d4ceb3d038b 539-541,558-559,561-565,568-569
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "d24599d25a64c34ea290c94a121dc58b70bfff24",
+  "prompts": {
+    "6c5a0d4ceb3d038b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9c2305a-e6dc-4cd6-b99e-169e4d6e4bab",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 30,
+      "total_deletions": 15,
+      "accepted_lines": 1686,
+      "overriden_lines": 0
+    }
+  }
+}

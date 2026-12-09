@@ -1,0 +1,25 @@
+"b/docs/market/2026-12-04-pi-sdk-/350/257/204/344/274/260.md"
+  58015a3839185dda 1-50
+"b/docs/retro/2026-12-04-Phase0-/345/225/206/344/270/232/345/217/221/345/270/203/345/267/256/350/267/235/345/256/241/350/256/241.md"
+  58015a3839185dda 1-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "44739ac815ea1d02d283dc40b0b90ef1559b3fa5",
+  "prompts": {
+    "58015a3839185dda": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 126,
+      "total_deletions": 0,
+      "accepted_lines": 126,
+      "overriden_lines": 0
+    }
+  }
+}

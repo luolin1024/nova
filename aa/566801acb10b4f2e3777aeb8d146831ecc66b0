@@ -1,0 +1,98 @@
+.gitignore
+  92bf08b8fdf7f5ac 23-25
+"b/docs/product-architecture/31-ADR/346/236/266/346/236/204/345/206/263/347/255/226/350/256/260/345/275/225.md"
+  453db27e06033568 146,961
+"b/docs/review/2026-12-02-P1-UI/346/211/271/351/252/214/346/224/266.md"
+  453db27e06033568 1-51
+app/package.json
+  453db27e06033568 16
+app/pnpm-lock.yaml
+  453db27e06033568 20-22,1053-1057,2738-2739
+app/src-tauri/Cargo.lock
+  453db27e06033568 102,4409-4421,5437-5442
+app/src-tauri/Cargo.toml
+  92bf08b8fdf7f5ac 32-33
+app/src-tauri/src/db.rs
+  92bf08b8fdf7f5ac 155-158,168,170,370,387-414
+app/src-tauri/src/index.rs
+  92bf08b8fdf7f5ac 244-309,341-350,475-476,908-912,924-982
+app/src-tauri/src/search.rs
+  92bf08b8fdf7f5ac 30-31,106,127-134,245-278
+app/src-tauri/src/settings.rs
+  92bf08b8fdf7f5ac 41-42,57
+app/src/App.tsx
+  92bf08b8fdf7f5ac 27,30,507,766
+app/src/components/DocPanel.tsx
+  92bf08b8fdf7f5ac 17-18,22,27,180-281,286,319,325,339-341
+app/src/components/graphEngine.ts
+  92bf08b8fdf7f5ac 1-432
+app/src/components/GraphView.tsx
+  92bf08b8fdf7f5ac 4-5
+  453db27e06033568 140-147,149-151,153-155,157-160
+app/src/components/LocalGraph.tsx
+  92bf08b8fdf7f5ac 2-3,16-54,57-58,60,77,82-83,88-89,91-94,96-106,108,110-112,114-119,122,131,146
+app/src/components/MarkdownEditor.tsx
+  92bf08b8fdf7f5ac 15,79-83,171-172,256,451-453,456,500,614
+app/src/components/SettingsDialog.tsx
+  92bf08b8fdf7f5ac 421-424,426-430
+  453db27e06033568 425
+app/src/lib/backend.ts
+  92bf08b8fdf7f5ac 32-33,123-124,239
+app/src/lib/frontmatter.test.ts
+  92bf08b8fdf7f5ac 1-61
+app/src/lib/frontmatter.ts
+  92bf08b8fdf7f5ac 1-164
+app/src/lib/links.test.ts
+  92bf08b8fdf7f5ac 18
+app/src/lib/links.ts
+  92bf08b8fdf7f5ac 3-4,51-74,95-96,110,124,146-149
+app/src/lib/prettierFormat.test.ts
+  92bf08b8fdf7f5ac 1-26
+app/src/lib/prettierFormat.ts
+  92bf08b8fdf7f5ac 1-31
+app/src/lib/store.ts
+  92bf08b8fdf7f5ac 12-13,85,206-207,283-298,348-395
+docs/product-architecture/31-ADR鏋舵瀯鍐崇瓥璁板綍.md
+  92bf08b8fdf7f5ac 146,961
+docs/review/2026-12-02-P1-UI鎵归獙鏀?md
+  92bf08b8fdf7f5ac 1-44
+HANDOFF.md
+  92bf08b8fdf7f5ac 10,15-20
+verify/block-drag-check.mjs
+  92bf08b8fdf7f5ac 1-180
+verify/local-graph-check.mjs
+  92bf08b8fdf7f5ac 1-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "aa566801acb10b4f2e3777aeb8d146831ecc66b0",
+  "prompts": {
+    "92bf08b8fdf7f5ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b11d14ef-acb7-4d44-ae61-ed7a8e1f2d8f",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1915,
+      "total_deletions": 537,
+      "accepted_lines": 8323,
+      "overriden_lines": 20
+    },
+    "453db27e06033568": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 103,
+      "total_deletions": 0,
+      "accepted_lines": 103,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,73 @@
+app/src/lib/sync/prodIo.ts
+  92bf08b8fdf7f5ac 1-34
+app/src/components/PluginPanel.tsx
+  92bf08b8fdf7f5ac 1-124
+app/src/components/PluginSettings.tsx
+  92bf08b8fdf7f5ac 1-235
+app/src-tauri/resources/official-plugins/webdav/manifest.json
+  92bf08b8fdf7f5ac 1-6
+app/src/lib/backend.ts
+  92bf08b8fdf7f5ac 5,228-263,565-626
+verify/tauri.verify.json
+  92bf08b8fdf7f5ac 1-14
+app/src/lib/sync/engine.ts
+  92bf08b8fdf7f5ac 1-208
+app/src-tauri/Cargo.toml
+  92bf08b8fdf7f5ac 50-53
+app/src/lib/plugins/bridge.ts
+  92bf08b8fdf7f5ac 1-208
+app/src/lib/plugins/manifest.test.ts
+  92bf08b8fdf7f5ac 1-41
+app/src-tauri/resources/official-plugins/webdav/entry.js
+  92bf08b8fdf7f5ac 1-102
+app/src-tauri/src/lib.rs
+  92bf08b8fdf7f5ac 12,21,80-106,152-166
+verify/plugin-sandbox-check.mjs
+  92bf08b8fdf7f5ac 1-136
+app/src-tauri/resources/official-plugins/webdav/style.css
+  92bf08b8fdf7f5ac 1-16
+app/src/components/SettingsDialog.tsx
+  92bf08b8fdf7f5ac 4,616
+app/src/lib/sync/planner.ts
+  92bf08b8fdf7f5ac 1-169
+app/src-tauri/tauri.conf.json
+  92bf08b8fdf7f5ac 23-24,37
+app/src/lib/sync/planner.test.ts
+  92bf08b8fdf7f5ac 1-193
+app/src/lib/plugins/manifest.ts
+  92bf08b8fdf7f5ac 1-60
+app/src/lib/sync/engine.test.ts
+  92bf08b8fdf7f5ac 1-143
+app/src/lib/store.ts
+  92bf08b8fdf7f5ac 14-15,69-74,122-124,147-150,557-558,828-842,844-853,855-865,867-869,871-873,875-881,883-885,887-897,899-913
+app/src-tauri/src/webdav.rs
+  92bf08b8fdf7f5ac 1-438
+app/src/components/LeftSidebar.tsx
+  92bf08b8fdf7f5ac 3,26-28,144,163-164,233-251
+app/src/App.tsx
+  92bf08b8fdf7f5ac 53,69,81,513-518,520,633-634
+app/src/lib/plugins/bridge.test.ts
+  92bf08b8fdf7f5ac 1-147
+app/src-tauri/src/plugin.rs
+  92bf08b8fdf7f5ac 1-841
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "e2fd310b357d0d14b0e4c1ae7e5036681ab2bd8b",
+  "prompts": {
+    "92bf08b8fdf7f5ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b11d14ef-acb7-4d44-ae61-ed7a8e1f2d8f",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 5795,
+      "overriden_lines": 140
+    }
+  }
+}

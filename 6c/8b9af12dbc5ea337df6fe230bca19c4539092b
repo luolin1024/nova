@@ -1,0 +1,87 @@
+app/index.html
+  b2b7de7fa151f624 2,7
+app/README.md
+  b2b7de7fa151f624 3-7,17-23,25-30,41-60,63-70,72-77
+app/src/App.tsx
+  b2b7de7fa151f624 1-56,58-64,66-86,88-108,110-126,128-146,148,150-195,197,199,201-226,228,230-260,263-264,266-272,274-276,278-280,283-294,298-300,302-303,305-310,312-324,326,329-331,333,349-370,372-377,379-399,402-418,420-430,432-461,464-578,580,582-584,586-587,591-625,627-638,640-670,672-676,680-686,688,691-707,709,711-720
+app/src/components/AIPanel.tsx
+  b2b7de7fa151f624 1-526
+app/src/components/CommandPalette.tsx
+  b2b7de7fa151f624 1-12,17-71,74-78,80-81,84-85,87-99,109-112,114-120,122-126,128,130-165,167-169,172-187,189-192,194-229,232-233,236-238,242,244-246,253-266,268-272,274-337,340-341,344
+app/src/components/DiffView.tsx
+  b2b7de7fa151f624 1-177
+app/src/components/DocBar.tsx
+  b2b7de7fa151f624 1-35
+app/src/components/DocPanel.tsx
+  b2b7de7fa151f624 1-465
+app/src/components/editorWiki.ts
+  b2b7de7fa151f624 1-3,7-10,21-22,29-97,101-109,111,113-117
+app/src/components/EmptyState.tsx
+  b2b7de7fa151f624 1-28
+app/src/components/FileTree.tsx
+  b2b7de7fa151f624 1-427
+app/src/components/graphTokens.ts
+  b2b7de7fa151f624 1-101
+app/src/components/GraphView.tsx
+  b2b7de7fa151f624 1-16,21-22,25,33,43-50,53-59,61-62,64-67,70-71,74-75,78-90,93-157,162,164-168,174-175,182,185-191,200-209,221,223,225-226,239,241-242,250,256,264,267-270,279-282,287-290,292-304,306-309,312-313,315-322,324-331,351-352,354,358-381,384,388,409,412-416,418-424,438-441,446,456,458,460-482,486-488,491-500,502,504,506-510,512-526,528-535,537-544,548-622
+app/src/components/JournalStream.tsx
+  b2b7de7fa151f624 1-149
+app/src/components/LeftSidebar.tsx
+  b2b7de7fa151f624 1-229
+app/src/components/LocalGraph.tsx
+  b2b7de7fa151f624 1,3-13,19-20,25,27,31-32,35-51,53-55,61-121,123-130,133,135-138,140-147,149-214,216-226,230-274,277,279,283-297
+app/src/components/MarkdownEditor.tsx
+  b2b7de7fa151f624 1,5-37,41,45-47,49-54,57,72-103,107-110,119-131,136-144,148-206,256,262,292,304-306,310-315,323-388,391,393,396-404,410-416,419,423-503,507-530,533,544,557,562,569
+app/src/components/Ribbon.tsx
+  b2b7de7fa151f624 1-74
+app/src/components/RightRail.tsx
+  b2b7de7fa151f624 1-69
+app/src/components/SettingsDialog.tsx
+  b2b7de7fa151f624 1-256
+app/src/components/StatusBar.tsx
+  b2b7de7fa151f624 1-59
+app/src/components/TabBar.tsx
+  b2b7de7fa151f624 1-174
+app/src/index.css
+  b2b7de7fa151f624 2,4-28,30-49,51-79,82-86,88-97,99-100,102-103,105-110,112-113,115-117,119-123,125-126,128-181
+app/src/lib/backend.ts
+  b2b7de7fa151f624 1-2,4,6,9-10,15,37-39,65-273,275-285,290-293,295-298,300-302,304-306,308,310-317,319,321-326,328-363,366,370,373-380,383-389,393,397,401-404,407-414,416-418,420-422,424-427,429-432,434-454,456-464,466-475,478,526-548
+app/src/lib/demo.ts
+  b2b7de7fa151f624 49-77
+app/src/lib/diff.test.ts
+  b2b7de7fa151f624 1-83
+app/src/lib/diff.ts
+  b2b7de7fa151f624 1-120
+app/src/lib/links.ts
+  b2b7de7fa151f624 4-6,59-62,66-68
+app/src/lib/store.ts
+  b2b7de7fa151f624 1-663
+app/src/main.tsx
+  b2b7de7fa151f624 5-8
+app/src/styles/editor.css
+  b2b7de7fa151f624 1-334
+app/src/styles/tokens.css
+  b2b7de7fa151f624 1-224
+app/tsconfig.json
+  b2b7de7fa151f624 5,24-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "6c8b9af12dbc5ea337df6fe230bca19c4539092b",
+  "prompts": {
+    "b2b7de7fa151f624": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 6936,
+      "total_deletions": 0,
+      "accepted_lines": 6936,
+      "overriden_lines": 0
+    }
+  }
+}

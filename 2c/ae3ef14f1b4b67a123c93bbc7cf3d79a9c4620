@@ -1,0 +1,59 @@
+"b/docs/prd/2026-12-04-/345/225/206/344/270/232/345/214/226/351/200/202/351/205/215/345/261/202-PRD.md"
+  8b5b3ebbdfabdee7 1-111
+"b/docs/review/2026-12-04-W3/345/225/206/344/270/232/345/214/226/351/200/202/351/205/215/345/261/202/351/252/214/346/224/266.md"
+  8b5b3ebbdfabdee7 1-19
+server/.env.example
+  8b5b3ebbdfabdee7 21-27
+server/fixtures/ai/ok.json
+  8b5b3ebbdfabdee7 1-14
+server/fixtures/ai/upstream_500.json
+  8b5b3ebbdfabdee7 1-6
+server/migrations/0005_commerce.sql
+  8b5b3ebbdfabdee7 1-58
+server/README.md
+  8b5b3ebbdfabdee7 34-47,73,123-125,135-136,139
+server/src/ai_provider.rs
+  8b5b3ebbdfabdee7 1-183
+server/src/config.rs
+  8b5b3ebbdfabdee7 25-31,86-92
+server/src/lib.rs
+  8b5b3ebbdfabdee7 1
+server/src/middleware.rs
+  8b5b3ebbdfabdee7 13-15,154-157,190-191
+server/src/rate_limit.rs
+  8b5b3ebbdfabdee7 18-19
+server/src/routes/commerce.rs
+  8b5b3ebbdfabdee7 1-426
+server/src/routes/mod.rs
+  8b5b3ebbdfabdee7 3
+server/src/state.rs
+  8b5b3ebbdfabdee7 12,19,29-30,35-39,46,90-93
+server/tests/account_flow.rs
+  8b5b3ebbdfabdee7 33-36
+server/tests/commerce_flow.rs
+  8b5b3ebbdfabdee7 1-464
+server/tests/share_flow.rs
+  8b5b3ebbdfabdee7 34-37
+server/tests/sync_flow.rs
+  8b5b3ebbdfabdee7 41-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "2cae3ef14f1b4b67a123c93bbc7cf3d79a9c4620",
+  "prompts": {
+    "8b5b3ebbdfabdee7": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1362,
+      "total_deletions": 0,
+      "accepted_lines": 1362,
+      "overriden_lines": 0
+    }
+  }
+}

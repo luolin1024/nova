@@ -1,0 +1,25 @@
+"b/docs/prd/2026-12-05-/345/256/242/346/210/267/347/253/257/346/235/203/347/233/212/346/204/237/347/237/245-PRD.md"
+  686953f4105ded02 1-42
+verify/ent-check.mjs
+  686953f4105ded02 1-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "2598cf3514566d2a69b0aab867977138b96e2732",
+  "prompts": {
+    "686953f4105ded02": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 264,
+      "total_deletions": 0,
+      "accepted_lines": 264,
+      "overriden_lines": 0
+    }
+  }
+}
