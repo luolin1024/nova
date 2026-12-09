@@ -1,0 +1,60 @@
+app/src/lib/openLink.test.ts
+  ee5af2cd3cf26bea 1-69
+app/src-tauri/src/state.rs
+  ee5af2cd3cf26bea 429-456
+CONTEXT.md
+  ee5af2cd3cf26bea 65
+app/src/components/SettingsDialog.tsx
+  ee5af2cd3cf26bea 496-497,500-503,505
+  1bdaadcf5be2115c 597-598
+app/src/lib/store.ts
+  ee5af2cd3cf26bea 35,341-342,531-532,690-694,730-753
+app/src-tauri/src/reader.rs
+  ee5af2cd3cf26bea 1-570
+app/src/lib/backend.ts
+  ee5af2cd3cf26bea 12,175-176,1038-1047
+app/src-tauri/Cargo.lock
+  ee5af2cd3cf26bea 94,104,118,896-908,915,928,935-944,1304-1309,1748-1756,4373-4387,4430-4448,5797-5802
+app/src-tauri/Cargo.toml
+  ee5af2cd3cf26bea 78-81
+app/src/lib/reader.test.ts
+  ee5af2cd3cf26bea 1-99
+app/src/App.tsx
+  ee5af2cd3cf26bea 65,106,150-151,1031,1067,1077-1082
+app/src-tauri/src/lib.rs
+  ee5af2cd3cf26bea 24,253-255
+app/src-tauri/src/settings.rs
+  ee5af2cd3cf26bea 82,183-184,517-527
+app/src/lib/reader.ts
+  ee5af2cd3cf26bea 1-106
+verify/e2e/s25-reader.spec.ts
+  ee5af2cd3cf26bea 1-181
+app/src/lib/openLink.ts
+  ee5af2cd3cf26bea 2-4,17-23
+app/src/components/ReaderView.tsx
+  ee5af2cd3cf26bea 1-195
+app/src/components/Ribbon.tsx
+  ee5af2cd3cf26bea 146-147
+app/src/styles/editor.css
+  ee5af2cd3cf26bea 403-408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "e09b1494126e32a919075c0bf43789d9adfddace",
+  "prompts": {
+    "ee5af2cd3cf26bea": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2552a-c9b8-70ff-85ec-6e4e9f0b9a1a",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1469,
+      "total_deletions": 0,
+      "accepted_lines": 1438,
+      "overriden_lines": 0
+    }
+  }
+}
