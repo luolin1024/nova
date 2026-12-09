@@ -1,42 +1,46 @@
-app/src/lib/openLink.test.ts
-  ee5af2cd3cf26bea 1-69
-app/src-tauri/src/state.rs
-  ee5af2cd3cf26bea 429-456
-CONTEXT.md
-  ee5af2cd3cf26bea 65
-app/src/components/SettingsDialog.tsx
-  ee5af2cd3cf26bea 496-497,500-503,505
-  1bdaadcf5be2115c 597-598
-app/src/lib/store.ts
-  ee5af2cd3cf26bea 35,341-342,531-532,690-694,730-753
-app/src-tauri/src/reader.rs
-  ee5af2cd3cf26bea 1-570
-app/src/lib/backend.ts
-  ee5af2cd3cf26bea 12,175-176,1038-1047
+"b/docs/prd/2026-12-08-/345/267/245/344/275/234/346/250/241/345/274/217/351/207/215/346/236/204-PRD.md"
+  dd0ebba320852f45 129-138
+"b/docs/review/2026-12-08-/345/267/245/344/275/234/346/250/241/345/274/217/351/207/215/346/236/204/346/211/271/351/252/214/346/224/266.md"
+  dd0ebba320852f45 184-204
 app/src-tauri/Cargo.lock
   ee5af2cd3cf26bea 94,104,118,896-908,915,928,935-944,1304-1309,1748-1756,4373-4387,4430-4448,5797-5802
 app/src-tauri/Cargo.toml
   ee5af2cd3cf26bea 78-81
-app/src/lib/reader.test.ts
-  ee5af2cd3cf26bea 1-99
-app/src/App.tsx
-  ee5af2cd3cf26bea 65,106,150-151,1031,1067,1077-1082
 app/src-tauri/src/lib.rs
   ee5af2cd3cf26bea 24,253-255
+app/src-tauri/src/reader.rs
+  ee5af2cd3cf26bea 1-570
 app/src-tauri/src/settings.rs
   ee5af2cd3cf26bea 82,183-184,517-527
-app/src/lib/reader.ts
-  ee5af2cd3cf26bea 1-106
-verify/e2e/s25-reader.spec.ts
-  ee5af2cd3cf26bea 1-181
-app/src/lib/openLink.ts
-  ee5af2cd3cf26bea 2-4,17-23
+app/src-tauri/src/state.rs
+  ee5af2cd3cf26bea 429-456
+app/src/App.tsx
+  ee5af2cd3cf26bea 65,106,150-151,1031,1067,1077-1082
 app/src/components/ReaderView.tsx
   ee5af2cd3cf26bea 1-195
 app/src/components/Ribbon.tsx
   ee5af2cd3cf26bea 146-147
+app/src/components/SettingsDialog.tsx
+  ee5af2cd3cf26bea 496-497,500-503,505
+  1bdaadcf5be2115c 597-598
+app/src/lib/backend.ts
+  ee5af2cd3cf26bea 12,175-176,1038-1047
+app/src/lib/openLink.test.ts
+  ee5af2cd3cf26bea 1-69
+app/src/lib/openLink.ts
+  ee5af2cd3cf26bea 2-4,17-23
+app/src/lib/reader.test.ts
+  ee5af2cd3cf26bea 1-99
+app/src/lib/reader.ts
+  ee5af2cd3cf26bea 1-106
+app/src/lib/store.ts
+  ee5af2cd3cf26bea 35,341-342,531-532,690-694,730-753
 app/src/styles/editor.css
   ee5af2cd3cf26bea 403-408
+CONTEXT.md
+  ee5af2cd3cf26bea 65
+verify/e2e/s25-reader.spec.ts
+  ee5af2cd3cf26bea 1-181
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -54,6 +58,19 @@ app/src/styles/editor.css
       "total_additions": 1469,
       "total_deletions": 0,
       "accepted_lines": 1438,
+      "overriden_lines": 0
+    },
+    "dd0ebba320852f45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 31,
+      "total_deletions": 0,
+      "accepted_lines": 31,
       "overriden_lines": 0
     }
   }
