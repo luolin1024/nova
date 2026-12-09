@@ -1,0 +1,53 @@
+"b/docs/prd/2026-12-08-/345/267/245/344/275/234/346/250/241/345/274/217/351/207/215/346/236/204-PRD.md"
+  67472213eba557f0 139-146
+"b/docs/review/2026-12-08-/345/267/245/344/275/234/346/250/241/345/274/217/351/207/215/346/236/204/346/211/271/351/252/214/346/224/266.md"
+  67472213eba557f0 226-249
+app/src-tauri/src/lib.rs
+  67472213eba557f0 250
+app/src-tauri/src/state.rs
+  67472213eba557f0 397-399,411,448
+app/src-tauri/src/vault.rs
+  67472213eba557f0 190-194,206-207,213-220,248-270,742-747,749-761,1577,1580-1581,1584,1587-1588,1592-1613
+app/src/App.tsx
+  67472213eba557f0 64,1255,1319-1331,1353
+app/src/components/AIPanel.tsx
+  67472213eba557f0 6,244-247,250-260,1197
+app/src/components/DocPanel.tsx
+  67472213eba557f0 3,6-7,18-19,303-407,409,412,414-415
+app/src/components/TodosView.tsx
+  67472213eba557f0 4,14,32-33,108
+app/src/lib/backend.ts
+  67472213eba557f0 971-972,975,978,980,984-998
+app/src/lib/store.ts
+  67472213eba557f0 64-66,171-172,282,1057-1078,1488-1501
+CONTEXT.md
+  67472213eba557f0 49
+verify/e2e/helpers.ts
+  67472213eba557f0 5,12-13
+verify/e2e/playwright.config.ts
+  67472213eba557f0 7,9-10,31
+verify/e2e/s23-work-modes.spec.ts
+  67472213eba557f0 40-42,99,102-132
+verify/e2e/s27-date-panel.spec.ts
+  67472213eba557f0 1-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "dd9972026230686192872b5928ca839eb09aa13f",
+  "prompts": {
+    "67472213eba557f0": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 472,
+      "total_deletions": 0,
+      "accepted_lines": 472,
+      "overriden_lines": 0
+    }
+  }
+}
