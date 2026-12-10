@@ -1,42 +1,63 @@
-docs/ARCHITECTURE.md
-  5d19844614e24c45 3-26
-docs/prd/2026-12-04-商业化适配层-PRD.md
-  5d19844614e24c45 2
-README.md
-  5d19844614e24c45 4,11-12,17,19,23,28-33,58-66,68,90
-docs/prd/2026-12-06-六项打磨-PRD.md
-  5d19844614e24c45 2
-docs/prd/2026-12-08-对话交互骨架-PRD.md
-  5d19844614e24c45 2
-docs/prd/2026-12-07-ChatReview-PRD.md
-  5d19844614e24c45 2
-docs/prd/2026-12-08-编辑增强-PRD.md
-  5d19844614e24c45 2
-docs/product-architecture/README.md
-  5d19844614e24c45 7
+"b/docs/prd/2026-12-01-/345/271/263/345/217/260/345/214/226/344/270/216/344/275/223/351/252/214/345/215/207/347/272/247-PRD.md"
+  8782432155a30185 2
+"b/docs/prd/2026-12-04-/345/225/206/344/270/232/345/214/226/351/200/202/351/205/215/345/261/202-PRD.md"
+  8782432155a30185 2
+"b/docs/prd/2026-12-05-/345/256/242/346/210/267/347/253/257/346/235/203/347/233/212/346/204/237/347/237/245-PRD.md"
+  8782432155a30185 2
+"b/docs/prd/2026-12-05-skills/344/272/244/344/272/222/351/207/215/345/201/232-PRD.md"
+  8782432155a30185 2
+"b/docs/prd/2026-12-06-/345/205/255/351/241/271/346/211/223/347/243/250-PRD.md"
+  8782432155a30185 2
+"b/docs/prd/2026-12-08-/345/257/271/350/257/235/344/272/244/344/272/222/351/252/250/346/236/266-PRD.md"
+  8782432155a30185 2
+"b/docs/prd/2026-12-08-/345/267/245/344/275/234/346/250/241/345/274/217/351/207/215/346/236/204-PRD.md"
+  8782432155a30185 2
+"b/docs/prd/2026-12-08-/347/274/226/350/276/221/345/242/236/345/274/272-PRD.md"
+  8782432155a30185 2
 CLAUDE.md
   84a7afc8595f3424 9
   5d19844614e24c45 1,6
+desktop/README.md
+  8782432155a30185 1-24
+docs/ARCHITECTURE.md
+  5d19844614e24c45 3-26
+docs/architecture/current-state.md
+  8782432155a30185 4
+docs/FEATURES.md
+  5d19844614e24c45 3,19,24-35
+  8782432155a30185 36
+docs/prd/2026-12-01-骞冲彴鍖栦笌浣撻獙鍗囩骇-PRD.md
+  5d19844614e24c45 2
+docs/prd/2026-12-04-鍟嗕笟鍖栭€傞厤灞?PRD.md
+  5d19844614e24c45 2
 docs/prd/2026-12-04-AI-Research-MVP-PRD.md
   5d19844614e24c45 2
-docs/prd/2026-12-05-客户端权益感知-PRD.md
+docs/prd/2026-12-05-瀹㈡埛绔潈鐩婃劅鐭?PRD.md
+  5d19844614e24c45 2
+docs/prd/2026-12-05-skills浜や簰閲嶅仛-PRD.md
+  5d19844614e24c45 2
+docs/prd/2026-12-06-鍏」鎵撶（-PRD.md
   5d19844614e24c45 2
 docs/prd/2026-12-06-AgentGateway-PRD.md
   5d19844614e24c45 2
-docs/prd/2026-12-01-平台化与体验升级-PRD.md
-  5d19844614e24c45 2
-docs/prd/2026-12-05-skills交互重做-PRD.md
+docs/prd/2026-12-06-Projects-Tasks-MVP-PRD.md
   5d19844614e24c45 2
 docs/prd/2026-12-07-Automation-MVP-PRD.md
   5d19844614e24c45 2
-docs/prd/2026-12-06-Projects-Tasks-MVP-PRD.md
-  5d19844614e24c45 2
-docs/prd/2026-12-08-工作模式重构-PRD.md
+docs/prd/2026-12-07-ChatReview-PRD.md
   5d19844614e24c45 2
 docs/prd/2026-12-07-LearningCenter-PRD.md
   5d19844614e24c45 2
-docs/FEATURES.md
-  5d19844614e24c45 3,19,24-35
+docs/prd/2026-12-08-宸ヤ綔妯″紡閲嶆瀯-PRD.md
+  5d19844614e24c45 2
+docs/prd/2026-12-08-瀵硅瘽浜や簰楠ㄦ灦-PRD.md
+  5d19844614e24c45 2
+docs/prd/2026-12-08-缂栬緫澧炲己-PRD.md
+  5d19844614e24c45 2
+docs/product-architecture/README.md
+  5d19844614e24c45 7
+README.md
+  5d19844614e24c45 4,11-12,17,19,23,28-33,58-66,68,90
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -81,6 +102,19 @@ docs/FEATURES.md
       "total_deletions": 98,
       "accepted_lines": 224,
       "overriden_lines": 3
+    },
+    "8782432155a30185": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 34,
+      "total_deletions": 0,
+      "accepted_lines": 34,
+      "overriden_lines": 0
     }
   }
 }
