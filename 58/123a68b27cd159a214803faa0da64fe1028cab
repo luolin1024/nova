@@ -1,0 +1,419 @@
+.gitignore
+  1d8c42874653bfb7 36-39
+"b/docs/review/2026-12-10-/351/230/266/346/256/2650/347/273/210/351/252/214/346/212/245/345/221/212.md"
+  1d8c42874653bfb7 1-115
+app/src-tauri/Cargo.toml
+  1d8c42874653bfb7 35-42,115-120
+app/src-tauri/src/ai/mod.rs
+  1d8c42874653bfb7 670-698,700,711,894-897,899,927,933-941,949-954,1101-1109,1113,1140-1146,1193,1198-1203,1251,1256-1270,1404-1410,1414
+app/src-tauri/src/ai/relay.rs
+  1d8c42874653bfb7 197-198,200,205-228
+app/src-tauri/src/ai/research.rs
+  1d8c42874653bfb7 732-737
+app/src-tauri/src/automation.rs
+  1d8c42874653bfb7 22,55-56
+app/src-tauri/src/db.rs
+  1d8c42874653bfb7 465-505,526-528,530,537-538,604-646,663,679-692,695,700,727,732-744,1505-1539
+app/src-tauri/src/graph.rs
+  1d8c42874653bfb7 3,5-6,10,23,29,73-352,462-463,560-759
+app/src-tauri/src/index.rs
+  1d8c42874653bfb7 21-24,38,579-749,769-774,792,801-803,812-814,817-818,821-843,850-853,858-860,863-864,917,986-987,990,1000-1008,1018,1025-1030,1032-1045,1481-1727
+app/src-tauri/src/lib.rs
+  1d8c42874653bfb7 12-13,19,22-24,213-221
+app/src-tauri/src/nova-core.rs
+  1d8c42874653bfb7 1-109
+app/src-tauri/src/search.rs
+  1d8c42874653bfb7 4-6,12-14,77,153-162,164-390,488,603-846
+app/src-tauri/src/settings.rs
+  1d8c42874653bfb7 100-101,212,424-425,427,430,441,448-452,482-483,485,491-494
+app/src-tauri/src/skills.rs
+  1d8c42874653bfb7 384-396
+app/src-tauri/src/state.rs
+  1d8c42874653bfb7 18-20,49-50,65-66,68,120,129,180,194,197,199-206,265-278,501-550
+app/src-tauri/src/vault.rs
+  1d8c42874653bfb7 10,22,24,30-50,61,92-129,132-133,150,160-166,172,259-264,775,781,793,797-799,920-925,1285-1293,1310,1312,1432-1433,1438,1442,1455-1456,1464-1582,1830-1831,1892,2121-2155
+app/src/App.tsx
+  1d8c42874653bfb7 60,464
+app/src/components/FileTree.tsx
+  1d8c42874653bfb7 1,7,40-41,56-57,61,67-75,336,352-389,393,398,419,422,444-460,477-478,484-485,674-675,690,722,733,788-794
+app/src/lib/backend.ts
+  1d8c42874653bfb7 101-102,105-108,112-115,403,411-412,968-993,1011,1013-1017,1025,1027-1033,1036-1046,1048,1050-1053,1212-1213,1215,1281-1282,1284-1291,1429-1430
+app/src/lib/lazyTree.test.ts
+  1d8c42874653bfb7 1-93
+app/src/lib/lazyTree.ts
+  1d8c42874653bfb7 1-88
+app/src/lib/store.ts
+  1d8c42874653bfb7 909-911,917,920,934,943-944,947,949-951,992-997,1029-1035,1039-1050,1247-1248
+app/src/lib/sync/cloudIo.ts
+  1d8c42874653bfb7 16
+app/src/lib/sync/prodIo.ts
+  1d8c42874653bfb7 25
+desktop/electron-builder.yml
+  1d8c42874653bfb7 1-10
+desktop/electron.vite.config.ts
+  1d8c42874653bfb7 1-9
+desktop/package.json
+  1d8c42874653bfb7 1-23
+desktop/poc/article.html
+  1d8c42874653bfb7 1-14
+desktop/poc/index.html
+  1d8c42874653bfb7 1-92
+desktop/poc/spa.html
+  1d8c42874653bfb7 1-18
+desktop/scripts/dev.mjs
+  1d8c42874653bfb7 1-60
+desktop/src/main/events.ts
+  1d8c42874653bfb7 1-56
+desktop/src/main/index.ts
+  1d8c42874653bfb7 1-123
+desktop/src/main/native.ts
+  1d8c42874653bfb7 1-79
+desktop/src/main/poc.ts
+  1d8c42874653bfb7 1-264
+desktop/src/main/protocol.test.ts
+  1d8c42874653bfb7 1-112
+desktop/src/main/protocol.ts
+  1d8c42874653bfb7 1-148
+desktop/src/main/sidecar.ts
+  1d8c42874653bfb7 1-227
+desktop/src/preload/index.ts
+  1d8c42874653bfb7 1-82
+desktop/tsconfig.json
+  1d8c42874653bfb7 1-20
+HANDOFF.md
+  1d8c42874653bfb7 720
+REBUILD-PLAN.md
+  1d8c42874653bfb7 1,3-5,24,30-49,51-55,59,63-68,70,74-77,79,89,97-100,102,104-109,113,117
+verify/archive/find-lockers.ps1
+  1d8c42874653bfb7 1-9
+verify/archive/kill-s11-orphans.ps1
+  1d8c42874653bfb7 1-9
+verify/archive/migrate-probe.mjs
+  1d8c42874653bfb7 1-23
+verify/archive/probe-cold-lazyboot.mjs
+  1d8c42874653bfb7 1-51
+verify/archive/probe-s11-close.spec.ts
+  1d8c42874653bfb7 1-53
+verify/archive/probe-s11-input.spec.ts
+  1d8c42874653bfb7 1-39
+verify/archive/probe-s11-two.spec.ts
+  1d8c42874653bfb7 1-60
+verify/archive/probe-s22-menu.spec.ts
+  1d8c42874653bfb7 1-36
+verify/archive/probe-tauri-invoke.spec.ts
+  1d8c42874653bfb7 1-39
+verify/bench/gen.mjs
+  1d8c42874653bfb7 1-178
+verify/bench/migrate-v22.mjs
+  1d8c42874653bfb7 1-23
+verify/bench/REPORT.md
+  1d8c42874653bfb7 1-270
+verify/bench/rpc.mjs
+  1d8c42874653bfb7 1-66
+verify/bench/run.mjs
+  1d8c42874653bfb7 1-290
+verify/bench/samples/100k-tf/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/100k-tf/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/100k-tf/get_tree.csv
+  1d8c42874653bfb7 1-8
+verify/bench/samples/100k-tf/list_notes.csv
+  1d8c42874653bfb7 1-10
+verify/bench/samples/100k-tf/rss.csv
+  1d8c42874653bfb7 1-77
+verify/bench/samples/100k-tf/save_note.csv
+  1d8c42874653bfb7 1-14
+verify/bench/samples/100k-tf/search.csv
+  1d8c42874653bfb7 1-101
+verify/bench/samples/100k-tf/summary.json
+  1d8c42874653bfb7 1-113
+verify/bench/samples/100k/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/100k/get_graph.csv
+  1d8c42874653bfb7 1-12
+verify/bench/samples/100k/get_tree.csv
+  1d8c42874653bfb7 1-13
+verify/bench/samples/100k/list_notes.csv
+  1d8c42874653bfb7 1-15
+verify/bench/samples/100k/rss.csv
+  1d8c42874653bfb7 1-88
+verify/bench/samples/100k/save_note.csv
+  1d8c42874653bfb7 1-34
+verify/bench/samples/100k/search.csv
+  1d8c42874653bfb7 1-121
+verify/bench/samples/100k/summary.json
+  1d8c42874653bfb7 1-125
+verify/bench/samples/1m-tf/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/1m-tf/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/1m-tf/get_tree.csv
+  1d8c42874653bfb7 1-6
+verify/bench/samples/1m-tf/list_notes.csv
+  1d8c42874653bfb7 1-8
+verify/bench/samples/1m-tf/rss.csv
+  1d8c42874653bfb7 1-127
+verify/bench/samples/1m-tf/save_note.csv
+  1d8c42874653bfb7 1-9
+verify/bench/samples/1m-tf/search.csv
+  1d8c42874653bfb7 1-101
+verify/bench/samples/1m-tf/summary.json
+  1d8c42874653bfb7 1-113
+verify/bench/samples/1m/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/1m/get_graph.csv
+  1d8c42874653bfb7 1
+verify/bench/samples/1m/get_tree.csv
+  1d8c42874653bfb7 1-6
+verify/bench/samples/1m/list_notes.csv
+  1d8c42874653bfb7 1-8
+verify/bench/samples/1m/rss.csv
+  1d8c42874653bfb7 1-72
+verify/bench/samples/1m/save_note.csv
+  1d8c42874653bfb7 1-9
+verify/bench/samples/1m/search.csv
+  1d8c42874653bfb7 1
+verify/bench/samples/1m/summary.json
+  1d8c42874653bfb7 1-97
+verify/bench/samples/300k-fix1/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/300k-fix1/get_graph.csv
+  1d8c42874653bfb7 1
+verify/bench/samples/300k-fix1/get_tree.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-fix1/list_notes.csv
+  1d8c42874653bfb7 1-7
+verify/bench/samples/300k-fix1/rss.csv
+  1d8c42874653bfb7 1-102
+verify/bench/samples/300k-fix1/save_note.csv
+  1d8c42874653bfb7 1-14
+verify/bench/samples/300k-fix1/search.csv
+  1d8c42874653bfb7 1-21
+verify/bench/samples/300k-fix1/summary.json
+  1d8c42874653bfb7 1-98
+verify/bench/samples/300k-oldexe-save/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/300k-oldexe-save/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-oldexe-save/get_tree.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-oldexe-save/list_notes.csv
+  1d8c42874653bfb7 1-7
+verify/bench/samples/300k-oldexe-save/rss.csv
+  1d8c42874653bfb7 1-36
+verify/bench/samples/300k-oldexe-save/save_note.csv
+  1d8c42874653bfb7 1-14
+verify/bench/samples/300k-oldexe-save/search.csv
+  1d8c42874653bfb7 1-21
+verify/bench/samples/300k-oldexe-save/summary.json
+  1d8c42874653bfb7 1-101
+verify/bench/samples/300k-oldexe-wal/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/300k-oldexe-wal/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-oldexe-wal/get_tree.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-oldexe-wal/list_notes.csv
+  1d8c42874653bfb7 1-7
+verify/bench/samples/300k-oldexe-wal/rss.csv
+  1d8c42874653bfb7 1-36
+verify/bench/samples/300k-oldexe-wal/save_note.csv
+  1d8c42874653bfb7 1-14
+verify/bench/samples/300k-oldexe-wal/search.csv
+  1d8c42874653bfb7 1-13
+verify/bench/samples/300k-oldexe-wal/summary.json
+  1d8c42874653bfb7 1-101
+verify/bench/samples/300k-pre1209/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/300k-pre1209/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-pre1209/get_tree.csv
+  1d8c42874653bfb7 1-8
+verify/bench/samples/300k-pre1209/list_notes.csv
+  1d8c42874653bfb7 1-10
+verify/bench/samples/300k-pre1209/rss.csv
+  1d8c42874653bfb7 1-247
+verify/bench/samples/300k-pre1209/save_note.csv
+  1d8c42874653bfb7 1-14
+verify/bench/samples/300k-pre1209/search.csv
+  1d8c42874653bfb7 1-101
+verify/bench/samples/300k-pre1209/summary.json
+  1d8c42874653bfb7 1-113
+verify/bench/samples/300k-tf-warm2/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/300k-tf-warm2/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-tf-warm2/get_tree.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-tf-warm2/list_notes.csv
+  1d8c42874653bfb7 1-7
+verify/bench/samples/300k-tf-warm2/rss.csv
+  1d8c42874653bfb7 1-25
+verify/bench/samples/300k-tf-warm2/save_note.csv
+  1d8c42874653bfb7 1-24
+verify/bench/samples/300k-tf-warm2/search.csv
+  1d8c42874653bfb7 1-21
+verify/bench/samples/300k-tf-warm2/summary.json
+  1d8c42874653bfb7 1-101
+verify/bench/samples/300k-tf-warm3/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/300k-tf-warm3/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-tf-warm3/get_tree.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-tf-warm3/list_notes.csv
+  1d8c42874653bfb7 1-7
+verify/bench/samples/300k-tf-warm3/rss.csv
+  1d8c42874653bfb7 1-24
+verify/bench/samples/300k-tf-warm3/save_note.csv
+  1d8c42874653bfb7 1-24
+verify/bench/samples/300k-tf-warm3/search.csv
+  1d8c42874653bfb7 1-21
+verify/bench/samples/300k-tf-warm3/summary.json
+  1d8c42874653bfb7 1-101
+verify/bench/samples/300k-tf/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/300k-tf/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-tf/get_tree.csv
+  1d8c42874653bfb7 1-8
+verify/bench/samples/300k-tf/list_notes.csv
+  1d8c42874653bfb7 1-10
+verify/bench/samples/300k-tf/rss.csv
+  1d8c42874653bfb7 1-101
+verify/bench/samples/300k-tf/save_note.csv
+  1d8c42874653bfb7 1-14
+verify/bench/samples/300k-tf/search.csv
+  1d8c42874653bfb7 1-101
+verify/bench/samples/300k-tf/summary.json
+  1d8c42874653bfb7 1-113
+verify/bench/samples/300k-topn/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/300k-topn/get_graph.csv
+  1d8c42874653bfb7 1-7
+verify/bench/samples/300k-topn/get_tree.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k-topn/list_notes.csv
+  1d8c42874653bfb7 1-7
+verify/bench/samples/300k-topn/rss.csv
+  1d8c42874653bfb7 1-147
+verify/bench/samples/300k-topn/save_note.csv
+  1d8c42874653bfb7 1-7
+verify/bench/samples/300k-topn/search.csv
+  1d8c42874653bfb7 1-9
+verify/bench/samples/300k-topn/summary.json
+  1d8c42874653bfb7 1-101
+verify/bench/samples/300k/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/300k/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/300k/get_tree.csv
+  1d8c42874653bfb7 1-8
+verify/bench/samples/300k/list_notes.csv
+  1d8c42874653bfb7 1-10
+verify/bench/samples/300k/rss.csv
+  1d8c42874653bfb7 1-120
+verify/bench/samples/300k/save_note.csv
+  1d8c42874653bfb7 1-14
+verify/bench/samples/300k/search.csv
+  1d8c42874653bfb7 1-101
+verify/bench/samples/300k/summary.json
+  1d8c42874653bfb7 1-113
+verify/bench/samples/coldasync-1m/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/coldasync-1m/get_graph.csv
+  1d8c42874653bfb7 1
+verify/bench/samples/coldasync-1m/get_tree.csv
+  1d8c42874653bfb7 1-6
+verify/bench/samples/coldasync-1m/list_notes.csv
+  1d8c42874653bfb7 1-8
+verify/bench/samples/coldasync-1m/rss.csv
+  1d8c42874653bfb7 1-76
+verify/bench/samples/coldasync-1m/save_note.csv
+  1d8c42874653bfb7 1-9
+verify/bench/samples/coldasync-1m/search.csv
+  1d8c42874653bfb7 1-101
+verify/bench/samples/coldasync-1m/summary.json
+  1d8c42874653bfb7 1-108
+verify/bench/samples/coldasync-300k/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/coldasync-300k/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/coldasync-300k/get_tree.csv
+  1d8c42874653bfb7 1-8
+verify/bench/samples/coldasync-300k/list_notes.csv
+  1d8c42874653bfb7 1-10
+verify/bench/samples/coldasync-300k/rss.csv
+  1d8c42874653bfb7 1-76
+verify/bench/samples/coldasync-300k/save_note.csv
+  1d8c42874653bfb7 1-14
+verify/bench/samples/coldasync-300k/search.csv
+  1d8c42874653bfb7 1-101
+verify/bench/samples/coldasync-300k/summary.json
+  1d8c42874653bfb7 1-117
+verify/bench/samples/vault-smoke/ai_stream.csv
+  1d8c42874653bfb7 1-31
+verify/bench/samples/vault-smoke/get_graph.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/vault-smoke/get_tree.csv
+  1d8c42874653bfb7 1-5
+verify/bench/samples/vault-smoke/list_notes.csv
+  1d8c42874653bfb7 1-7
+verify/bench/samples/vault-smoke/rss.csv
+  1d8c42874653bfb7 1-10
+verify/bench/samples/vault-smoke/save_note.csv
+  1d8c42874653bfb7 1-9
+verify/bench/samples/vault-smoke/search.csv
+  1d8c42874653bfb7 1-13
+verify/bench/samples/vault-smoke/summary.json
+  1d8c42874653bfb7 1-106
+verify/desktop-browser-poc.mjs
+  1d8c42874653bfb7 1-156
+verify/desktop-echo-stub.mjs
+  1d8c42874653bfb7 1-35
+verify/desktop-smoke.mjs
+  1d8c42874653bfb7 1-282
+verify/e2e/probe-s11-close.spec.ts
+  1d8c42874653bfb7 1-53
+verify/e2e/probe-s11-two.spec.ts
+  1d8c42874653bfb7 1-60
+verify/e2e/s10-orchestrator.spec.ts
+  1d8c42874653bfb7 27-29
+verify/e2e/s11-agent-gateway.spec.ts
+  1d8c42874653bfb7 6,8,19,33-36,43-77,80,107,110,195-197,255
+verify/e2e/s22-knowledge-columns.spec.ts
+  1d8c42874653bfb7 156-159
+verify/e2e/s31-update.spec.ts
+  1d8c42874653bfb7 28,66-68
+verify/run-browser-poc-20261210/spa-shell-vs-rendered.txt
+  1d8c42874653bfb7 1-23
+verify/run-lazyboot-1210/after-matched.json
+  1d8c42874653bfb7 1-69
+verify/run-lazyboot-1210/after.json
+  1d8c42874653bfb7 1-69
+verify/run-lazyboot-1210/before-matched.json
+  1d8c42874653bfb7 1-69
+verify/run-lazyboot-1210/before.json
+  1d8c42874653bfb7 1-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "58123a68b27cd159a214803faa0da64fe1028cab",
+  "prompts": {
+    "1d8c42874653bfb7": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 11387,
+      "total_deletions": 0,
+      "accepted_lines": 11387,
+      "overriden_lines": 0
+    }
+  }
+}
