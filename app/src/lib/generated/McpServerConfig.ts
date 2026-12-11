@@ -17,11 +17,16 @@ command: string, args: Array<string>,
  */
 url: string, 
 /**
- * stdio 子进程的环境变量（白名单传递）；本期本地明文落盘——技术债登记见 src/mcp/README.md
+ * stdio 子进程的环境变量（白名单传递）；落盘 DPAPI 加密（T-20），内存态恒为明文
  */
 env: { [key in string]: string }, enabled: boolean, 
 /**
  * 每工具授权（P5 默认拒绝）：tool → `read` / `write` / `deny`；缺失 = 未授权。
  * write 是单独授权，且每次调用还要本地确认
  */
-allowed_tools: { [key in string]: string }, };
+allowed_tools: { [key in string]: string }, 
+/**
+ * 审批时的工具指纹（T-19/MCP-06）：description+inputSchema 的 blake3；连接后发现不一致
+ * → 原授权作废回待审批，UI 提示重新授权
+ */
+tool_hashes: { [key in string]: string }, };

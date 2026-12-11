@@ -370,6 +370,8 @@ fn read_file(path: &Path) -> Res<AppSettings> {
     match serde_json::from_slice::<AppSettings>(&bytes) {
         Ok(mut settings) => {
             migrate_ai_profiles(&mut settings, path);
+            migrate_mcp_env(&mut settings, path);
+            decrypt_mcp_env(&mut settings);
             Ok(settings.sanitize())
         }
         Err(e) => {
@@ -408,6 +410,55 @@ fn migrate_ai_profiles(settings: &mut AppSettings, settings_path: &Path) {
     settings.active_profile_id = "default".to_string();
 }
 
+/// MCP stdio 环境变量 DPAPI 迁移（T-20）：读到旧明文值 → 加密后原位写回（一次性，幂等——
+/// 已带 `dpapi:v1:` 前缀的值跳过）。写回失败只告警不拦读，下次保存会再补。
+fn migrate_mcp_env(settings: &mut AppSettings, settings_path: &Path) {
+    if !encrypt_mcp_env(settings) {
+        return;
+    }
+    if let Err(e) = write_file(settings_path, settings) {
+        tracing::warn!("mcp env 明文迁移写回失败：{e}");
+    }
+}
+
+/// 落盘前把 `mcp.servers[].env` 的明文值全部加密；返回是否有变化。
+/// 加密失败（DPAPI 异常）保留明文并告警，不拦保存。
+fn encrypt_mcp_env(settings: &mut AppSettings) -> bool {
+    let mut changed = false;
+    for server in &mut settings.mcp.servers {
+        for value in server.env.values_mut() {
+            if !value.starts_with(crate::util::DPAPI_PREFIX) {
+                match crate::util::dpapi_protect(value) {
+                    Ok(encrypted) => {
+                        *value = encrypted;
+                        changed = true;
+                    }
+                    Err(e) => tracing::warn!("mcp env 加密失败，本轮保留明文：{e}"),
+                }
+            }
+        }
+    }
+    changed
+}
+
+/// 读回后把加密值解密成明文（内存态恒为明文：spawn、快照、前端编辑都拿明文）。
+/// 解密失败（换机/换用户）置空并告警：server 起不来时用户重填该值即可。
+fn decrypt_mcp_env(settings: &mut AppSettings) {
+    for server in &mut settings.mcp.servers {
+        for (key, value) in server.env.iter_mut() {
+            if value.starts_with(crate::util::DPAPI_PREFIX) {
+                match crate::util::dpapi_unprotect(value) {
+                    Ok(plain) => *value = plain,
+                    Err(e) => {
+                        tracing::warn!("mcp env「{key}」解密失败，已置空待重填：{e}");
+                        *value = String::new();
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// 目录形态的读取（`ai::Config::load` / `apply_config` / relay 复用；与 load(handle) 同一条
 /// read_file/迁移管线）。不加锁：调用方都在 `state::blocking` 线程里，与旧 Config::load 同语义
 pub fn load_dir(dir: &Path) -> AppSettings {
@@ -415,7 +466,9 @@ pub fn load_dir(dir: &Path) -> AppSettings {
 }
 
 fn write_file(path: &Path, settings: &AppSettings) -> Res<()> {
-    let bytes = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
+    let mut settings = settings.clone();
+    encrypt_mcp_env(&mut settings);
+    let bytes = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
     notes::write_atomic(path, &bytes)
 }
 
@@ -783,5 +836,48 @@ mod tests {
         assert_eq!(s.recent_vaults[..2], ["/v3", "/v11"], "刚打开的库置顶");
         assert_eq!(s.last_vault.as_deref(), Some("/v3"));
         assert_eq!(s.recent_vaults.iter().filter(|v| **v == "/v3").count(), 1, "去重");
+    }
+
+    /// T-20：env 落盘 DPAPI 加密——save 写入即密文（磁盘无明文），load 回明文（内存态恒明文）；
+    /// 旧明文文件读一次就地迁移成密文，再读不再改写（幂等）
+    #[cfg(windows)]
+    #[test]
+    fn mcp_env_is_dpapi_encrypted_on_disk_and_migrated_from_plaintext() {
+        let home = crate::util::test_dir("settings-dpapi-env");
+        let path = home.join("settings.json");
+        let mut settings = AppSettings::default();
+        settings.mcp.servers.push(crate::mcp::McpServerConfig {
+            name: "echo".into(),
+            transport: "stdio".into(),
+            command: "node".into(),
+            env: HashMap::from([("API_TOKEN".to_string(), "sk-secret-值".to_string())]),
+            ..Default::default()
+        });
+
+        // 旧明文文件：模拟存量落盘
+        fs::write(&path, serde_json::to_vec_pretty(&settings).unwrap()).unwrap();
+        assert!(fs::read_to_string(&path).unwrap().contains("sk-secret-值"));
+
+        // 读一次：返回明文可用值；磁盘就地迁移成 dpapi 密文
+        let loaded = load_mcp_dir(&home).unwrap();
+        assert_eq!(loaded.servers[0].env["API_TOKEN"], "sk-secret-值");
+        let disk = fs::read_to_string(&path).unwrap();
+        assert!(disk.contains("dpapi:v1:"), "迁移后磁盘必须是密文：{disk}");
+        assert!(!disk.contains("sk-secret-值"), "磁盘不得残留明文");
+
+        // 再读：幂等（密文不动），返回值仍是明文
+        let before = fs::read_to_string(&path).unwrap();
+        let loaded = load_mcp_dir(&home).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), before, "二次读取不再改写");
+        assert_eq!(loaded.servers[0].env["API_TOKEN"], "sk-secret-值");
+
+        // save 通道同样落密文：明文进、密文存、读回明文
+        let mut to_save = loaded;
+        to_save.servers[0].env.insert("NEW_KEY".into(), "v2".into());
+        save_mcp_dir(&home, &to_save).unwrap();
+        let disk = fs::read_to_string(&path).unwrap();
+        assert!(disk.contains("dpapi:v1:") && !disk.contains("\"v2\""), "保存后磁盘全密文：{disk}");
+        let loaded = load_mcp_dir(&home).unwrap();
+        assert_eq!(loaded.servers[0].env["NEW_KEY"], "v2");
     }
 }

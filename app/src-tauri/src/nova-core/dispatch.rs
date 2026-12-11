@@ -1687,14 +1687,14 @@ fn mcp_save_server(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError
     let mut settings = mcp::load_settings_dir(home)?;
     settings.upsert(server.clone());
     mcp::save_settings_dir(home, &settings)?;
-    reconcile(&server);
+    reconcile(home, &server);
     to_plain(HUB.snapshot(&settings.servers))
 }
 
-fn reconcile(server: &mcp::McpServerConfig) {
+fn reconcile(home: &Path, server: &mcp::McpServerConfig) {
     HUB.remove(None, &server.name);
     if server.enabled {
-        if let Err(e) = HUB.connect(None, server.clone()) {
+        if let Err(e) = HUB.connect(None, Some(home), server.clone()) {
             tracing::warn!("mcp connect {}: {e}", server.name);
         }
     }
@@ -1718,7 +1718,7 @@ fn mcp_set_enabled(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError
     cfg.enabled = param_bool(p, "enabled")?;
     let cfg = cfg.clone();
     mcp::save_settings_dir(home, &settings)?;
-    reconcile(&cfg);
+    reconcile(home, &cfg);
     to_plain(HUB.snapshot(&settings.servers))
 }
 
@@ -1731,7 +1731,7 @@ fn mcp_connect(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
         return Err(RpcError::business(format!("Server「{name}」已停用：先启用再连接")));
     }
     let cfg = cfg.clone();
-    reconcile(&cfg);
+    reconcile(home, &cfg);
     to_plain(HUB.snapshot(&settings.servers))
 }
 

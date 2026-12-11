@@ -215,11 +215,16 @@ fn retryable(err: &AiError) -> bool {
     matches!(err, AiError::Server(502, _) | AiError::Server(503, _) | AiError::Unreachable(_))
 }
 
-pub fn agent() -> ureq::Agent {
+/// 带 DNS 解析钩子的建客户端入口（relay 的 webfetch 固定解析结果用，T-34）
+pub fn agent_builder() -> ureq::AgentBuilder {
     // 不设整体超时：流式回答可能很长；只限制建连和两次读之间的等待。
     // redirects(0)（S17）：307 / 308 会把请求体原样重发到新地址，本机服务一个重定向
     // 就能把笔记内容带去外网——干脆不许跟。
-    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(120)).redirects(0).build()
+    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(120)).redirects(0)
+}
+
+pub fn agent() -> ureq::Agent {
+    agent_builder().build()
 }
 
 fn bad_json(e: serde_json::Error) -> AiError {

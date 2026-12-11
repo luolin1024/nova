@@ -42,12 +42,15 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     /// http：Streamable HTTP 地址（仅 https 与回环 http）
     pub url: String,
-    /// stdio 子进程的环境变量（白名单传递）；本期本地明文落盘——技术债登记见 src/mcp/README.md
+    /// stdio 子进程的环境变量（白名单传递）；落盘 DPAPI 加密（T-20），内存态恒为明文
     pub env: HashMap<String, String>,
     pub enabled: bool,
     /// 每工具授权（P5 默认拒绝）：tool → `read` / `write` / `deny`；缺失 = 未授权。
     /// write 是单独授权，且每次调用还要本地确认
     pub allowed_tools: HashMap<String, String>,
+    /// 审批时的工具指纹（T-19/MCP-06）：description+inputSchema 的 blake3；连接后发现不一致
+    /// → 原授权作废回待审批，UI 提示重新授权
+    pub tool_hashes: HashMap<String, String>,
 }
 
 impl Default for McpServerConfig {
@@ -61,6 +64,7 @@ impl Default for McpServerConfig {
             env: HashMap::new(),
             enabled: false,
             allowed_tools: HashMap::new(),
+            tool_hashes: HashMap::new(),
         }
     }
 }
@@ -147,6 +151,53 @@ fn persist_grant(home: &std::path::Path, server: &str, tool: &str, grant: &str) 
     save_settings_dir(home, &settings)
 }
 
+/// 工具指纹（T-19/MCP-06）：description+inputSchema 的 blake3。serde_json 对象键序规范化，
+/// 同一 schema 序列化稳定，哈希可跨会话比对
+fn tool_hash(t: &ToolInfo) -> String {
+    let canonical = serde_json::to_string(&serde_json::json!({
+        "description": t.description,
+        "inputSchema": t.input_schema,
+    }))
+    .unwrap_or_default();
+    blake3::hash(canonical.as_bytes()).to_hex().to_string()
+}
+
+/// 发现工具后的哈希固定（T-19/MCP-06）：首见记哈希；指纹与审批时不一致 → 原授权作废
+/// （摘出 allowed_tools 回默认拒绝）。返回变更工具名（live.changed，UI 提示重新授权）
+fn absorb_tools(conn: &Connection, tools: &[ToolInfo]) -> Vec<String> {
+    let mut cfg = lock(&conn.cfg);
+    let mut changed = Vec::new();
+    for t in tools {
+        let hash = tool_hash(t);
+        match cfg.tool_hashes.get(&t.name) {
+            Some(old) if *old == hash => {}
+            _ => {
+                if cfg.tool_hashes.contains_key(&t.name) {
+                    changed.push(t.name.clone()); // 非首见且指纹变了：待审批
+                    cfg.allowed_tools.remove(&t.name);
+                }
+                cfg.tool_hashes.insert(t.name.clone(), hash);
+            }
+        }
+    }
+    changed
+}
+
+/// 哈希固定与授权作废落盘（home 缺省 = 不落盘，仅内存生效；单测与无 home 路径）
+fn persist_absorb(home: &std::path::Path, conn: &Connection) {
+    let cfg = lock(&conn.cfg);
+    let Ok(mut settings) = load_settings_dir(home) else { return };
+    let Some(server) = settings.servers.iter_mut().find(|s| s.name == conn.name) else { return };
+    if server.tool_hashes == cfg.tool_hashes && server.allowed_tools == cfg.allowed_tools {
+        return;
+    }
+    server.tool_hashes.clone_from(&cfg.tool_hashes);
+    server.allowed_tools.clone_from(&cfg.allowed_tools);
+    if let Err(e) = save_settings_dir(home, &settings) {
+        tracing::warn!("mcp 工具指纹落盘失败：{e}");
+    }
+}
+
 
 // ---------- 状态机 ----------
 
@@ -201,6 +252,8 @@ struct Live {
     version: String,
     transport: Option<Arc<dyn McpTransport>>,
     tools: Vec<ToolInfo>,
+    /// 指纹与审批不一致的工具（T-19）：UI 提示重新授权；显式授权（含拒绝）后摘除
+    changed: Vec<String>,
     failures: u32,
 }
 
@@ -219,7 +272,7 @@ impl Connection {
         Self {
             name: cfg.name.clone(),
             cfg: Mutex::new(cfg),
-            live: Mutex::new(Live { state: State::Stopped, detail: String::new(), version: String::new(), transport: None, tools: Vec::new(), failures: 0 }),
+            live: Mutex::new(Live { state: State::Stopped, detail: String::new(), version: String::new(), transport: None, tools: Vec::new(), changed: Vec::new(), failures: 0 }),
             timeouts,
             free: Mutex::new(MAX_CONCURRENT),
             slot: Condvar::new(),
@@ -331,6 +384,8 @@ pub struct ToolView {
     pub description: String,
     /// `read` / `write` / `deny` / ""（未授权，默认拒绝）
     pub grant: String,
+    /// 指纹与审批时不一致（T-19/MCP-06）：授权已作废，UI 提示重新授权
+    pub schema_changed: bool,
 }
 
 /// AI 面板徽标：就绪 Server 数与工具数
@@ -361,12 +416,13 @@ impl Hub {
         emit(handle, "mcp-state", &StateEvent { name: name.into(), state: state.as_str(), detail: detail.into() });
     }
 
-    /// 建连（默认超时）：spawn → negotiate → tools/list，任何一步失败进 failed
-    pub fn connect(&self, handle: Option<&tauri::AppHandle>, cfg: McpServerConfig) -> Res<()> {
-        self.connect_with(handle, cfg, Timeouts::default())
+    /// 建连（默认超时）：spawn → negotiate → tools/list，任何一步失败进 failed。
+    /// `home` = 配置目录（工具指纹与授权作废落盘；None = 仅内存生效，单测路径）
+    pub fn connect(&self, handle: Option<&tauri::AppHandle>, home: Option<&std::path::Path>, cfg: McpServerConfig) -> Res<()> {
+        self.connect_with(handle, home, cfg, Timeouts::default())
     }
 
-    pub fn connect_with(&self, handle: Option<&tauri::AppHandle>, cfg: McpServerConfig, timeouts: Timeouts) -> Res<()> {
+    pub fn connect_with(&self, handle: Option<&tauri::AppHandle>, home: Option<&std::path::Path>, cfg: McpServerConfig, timeouts: Timeouts) -> Res<()> {
         if let Err(e) = cfg.validate() {
             return Err(e);
         }
@@ -415,13 +471,18 @@ impl Hub {
         };
         {
             let mut live = lock(&conn.live);
+            let changed = absorb_tools(&conn, &tools);
             live.transport = Some(transport);
             live.version = version;
             live.tools = tools;
+            live.changed = changed;
             live.failures = 0;
             live.state = State::Ready;
         }
         self.set_state(handle, &name, State::Ready, "");
+        if let Some(home) = home {
+            persist_absorb(home, &conn);
+        }
         Ok(())
     }
 
@@ -464,7 +525,12 @@ impl Hub {
                         tools: live
                             .tools
                             .iter()
-                            .map(|t| ToolView { name: t.name.clone(), description: t.description.clone(), grant: live_cfg.grant(&t.name).unwrap_or("").to_string() })
+                            .map(|t| ToolView {
+                                name: t.name.clone(),
+                                description: t.description.clone(),
+                                grant: live_cfg.grant(&t.name).unwrap_or("").to_string(),
+                                schema_changed: live.changed.contains(&t.name),
+                            })
                             .collect(),
                     }
                 }
@@ -488,10 +554,12 @@ impl Hub {
         McpSummary { servers, tools }
     }
 
-    /// 运行中的连接换授权（设置里改开关后同步，不重连）
+    /// 运行中的连接换授权（设置里改开关后同步，不重连）。显式授权（含拒绝）即完成重新审批：
+    /// 该工具摘出变更名单（T-19）。锁序 cfg→live 与 snapshot/tools_brief 一致（不嵌套）
     pub fn update_grants(&self, server: &str, allowed_tools: HashMap<String, String>) {
         if let Some(conn) = self.conn(server) {
-            lock(&conn.cfg).allowed_tools = allowed_tools;
+            lock(&conn.cfg).allowed_tools = allowed_tools.clone();
+            lock(&conn.live).changed.retain(|t| !allowed_tools.contains_key(t));
         }
     }
 
@@ -519,6 +587,7 @@ impl Hub {
         if !approved && deny_forever {
             if let Some(conn) = self.conn(&pending.server) {
                 lock(&conn.cfg).allowed_tools.insert(pending.tool.clone(), "deny".into());
+                lock(&conn.live).changed.retain(|t| *t != pending.tool);
             }
             if let Some(home) = home {
                 let _ = persist_grant(home, &pending.server, &pending.tool, "deny");
@@ -666,9 +735,10 @@ fn hub_of(handle: &tauri::AppHandle) -> Res<tauri::State<'_, Arc<Hub>>> {
 
 /// 保存配置后的运行态收敛：先断旧连接，enabled 再重连（配置变更生效）
 fn reconcile(handle: &tauri::AppHandle, hub: &Hub, cfg: &McpServerConfig) {
+    let home = crate::settings::config_dir(handle).ok();
     hub.remove(Some(handle), &cfg.name);
     if cfg.enabled {
-        if let Err(e) = hub.connect(Some(handle), cfg.clone()) {
+        if let Err(e) = hub.connect(Some(handle), home.as_deref(), cfg.clone()) {
             tracing::warn!("mcp connect {}: {e}", cfg.name);
         }
     }
@@ -779,11 +849,13 @@ pub async fn mcp_status(handle: tauri::AppHandle) -> Result<McpSummary, String> 
 pub fn autostart(handle: &tauri::AppHandle) {
     let Some(hub) = handle.try_state::<Arc<Hub>>().map(|h| h.inner().clone()) else { return };
     let Ok(settings) = load_settings(handle) else { return };
+    let home = crate::settings::config_dir(handle).ok();
     autostart_servers(&settings, |cfg| {
         let hub = Arc::clone(&hub);
         let handle = handle.clone();
+        let home = home.clone();
         std::thread::Builder::new().name(format!("mcp-start-{}", cfg.name)).spawn(move || {
-            if let Err(e) = hub.connect(Some(&handle), cfg) {
+            if let Err(e) = hub.connect(Some(&handle), home.as_deref(), cfg) {
                 tracing::warn!("mcp autostart: {e}");
             }
         })
@@ -793,12 +865,14 @@ pub fn autostart(handle: &tauri::AppHandle) {
 /// dir 形态的启动连接（nova-core sidecar __bootstrap）：同 autostart，无壳句柄（事件走 SINK）
 pub fn autostart_dir(home: &std::path::Path, hub: Arc<Hub>) {
     let Ok(settings) = load_settings_dir(home) else { return };
+    let home = home.to_path_buf();
     autostart_servers(&settings, |cfg| {
         let hub = Arc::clone(&hub);
+        let home = home.clone();
         std::thread::Builder::new()
             .name(format!("mcp-start-{}", cfg.name))
             .spawn(move || {
-                if let Err(e) = hub.connect(None, cfg) {
+                if let Err(e) = hub.connect(None, Some(home.as_path()), cfg) {
                     tracing::warn!("mcp autostart: {e}");
                 }
             })

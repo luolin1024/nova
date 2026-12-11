@@ -656,12 +656,16 @@ export interface TaskFilter {
 
 // ---------- Automation MVP（PRD docs/prd/2026-12-07-Automation-MVP-PRD.md；与 automation.rs 的 serde 结构一一对应） ----------
 
-export type WorkflowTriggerKind = 'manual' | 'event'
+export type WorkflowTriggerKind = 'manual' | 'event' | 'schedule' | 'file'
 
 export interface WorkflowTriggerDef {
   type: WorkflowTriggerKind
   event_type?: string
   event_filter?: string
+  /** 定时触发的调度表达式（`5m`、`1h` 或 cron `分 时 日 月 周`） */
+  schedule?: string
+  /** 文件触发的路径模式（`notes/*.md`：`*` 不跨段，`**` 跨段） */
+  pattern?: string
 }
 
 export interface WorkflowNodeDef {
@@ -710,6 +714,15 @@ export interface WorkflowRunView {
   error: string
   created_at: number
   updated_at: number
+}
+
+/** 触发历史行（automation.rs EventView；events 表倒序投影） */
+export interface AutomationEventView {
+  id: string
+  type: string
+  source: string
+  timestamp: number
+  correlation_id: string
 }
 
 export type NodeLogState = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'waiting'
@@ -1749,6 +1762,10 @@ export const backend = {
   /** 启动清扫：running → interrupted（审批挂起跨重启保留）。返回清扫数 */
   workflowSweep(root: string): Promise<number> {
     return invoke<number>('workflow_sweep', { root })
+  },
+  /** 触发历史（events 表倒序，最近 100 条） */
+  automationEvents(root: string): Promise<AutomationEventView[]> {
+    return invoke<AutomationEventView[]>('automation_events', { root })
   },
 
   // ---------- Learning Center MVP（PRD docs/prd/2026-12-07-LearningCenter-PRD.md） ----------

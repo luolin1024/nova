@@ -410,8 +410,8 @@ pub fn fetch_doc(url: &str, ip_guard: &dyn Fn(&IpAddr) -> Result<(), String>, ca
 }
 
 /// 发请求与读响应（传输层；`fetch_doc` 在外层先锁 https）。
-/// ponytail: 解析与请求是两次独立的 DNS 解析（ureq 内部自解），存在理论上的 DNS 重绑定窗口；
-/// 生产缓解依赖「每个解析地址都必须公网」的全量判定，彻底闭合需要带自定义解析器的 HTTP 客户端
+/// DNS 重绑定闭合（T-34）：只解析一次，闸过的地址表作为 ureq 的自定义解析器结果——
+/// 连接目标就是校验过的那组地址，不存在第二次解析的重绑定窗口
 fn fetch_open(url: &str, ip_guard: &dyn Fn(&IpAddr) -> Result<(), String>, cancelled: &dyn Fn() -> bool) -> Result<FetchedDoc, String> {
     if cancelled() {
         return Err("已取消".into());
@@ -427,13 +427,26 @@ fn fetch_open(url: &str, ip_guard: &dyn Fn(&IpAddr) -> Result<(), String>, cance
     if host.is_empty() {
         return Err("网页地址缺主机名".into());
     }
-    let port = authority.rsplit_once(':').and_then(|(_, p)| p.parse::<u16>().ok()).unwrap_or(80);
-    let addrs = (host, port).to_socket_addrs().map_err(|e| format!("网页地址解析失败：{e}"))?;
-    for addr in addrs {
+    // fetch_doc 已锁 https：缺省端口是 443（端口要参与固定解析，不能默认 80）
+    let port = authority.rsplit_once(':').and_then(|(_, p)| p.parse::<u16>().ok()).unwrap_or(443);
+    let mut pinned = Vec::new();
+    for addr in (host, port).to_socket_addrs().map_err(|e| format!("网页地址解析失败：{e}"))? {
         ip_guard(&addr.ip())?;
+        pinned.push(addr);
     }
+    let expected = format!("{host}:{port}");
+    let pinned = Arc::new(pinned);
+    let agent = provider::agent_builder()
+        .resolver(move |netloc: &str| {
+            if netloc != expected {
+                // 连接目标与校验过的解析结果不一致：意外的解析请求一律拒绝
+                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("解析目标 {netloc} 与校验结果不一致，已拒绝")));
+            }
+            Ok(pinned.as_ref().clone())
+        })
+        .build();
     // redirects(0)：3xx 不跟随（provider::agent 同一条规则），响应原样报错
-    let resp = match provider::agent().get(url).call() {
+    let resp = match agent.get(url).call() {
         Ok(resp) => resp,
         Err(ureq::Error::Status(code, _)) => return Err(format!("网页返回 HTTP {code}，已跳过")),
         Err(ureq::Error::Transport(t)) => return Err(format!("网页连接失败：{t}")),
@@ -1037,6 +1050,28 @@ mod research_tests {
         // 私网解析结果整单拒绝（每个解析地址都要过闸）
         let refused = |ip: &IpAddr| -> Result<(), String> { Err(format!("地址 {ip} 不是公网地址，已拒绝抓取")) };
         assert!(fetch_doc("https://internal.example/x", &refused, &|| false).is_err(), "闸门拒绝时不发请求");
+    }
+
+    /// T-34 生产闸门：localhost 解析出回环 → 在建连之前整单拒绝，零请求发出
+    #[test]
+    fn the_production_guard_rejects_a_private_resolution_before_connecting() {
+        let site = fake_site(|_, _| page("text/plain", "never"));
+        let gate = |ip: &IpAddr| if is_public_ip(*ip) { Ok(()) } else { Err(format!("地址 {ip} 不是公网地址，已拒绝抓取")) };
+        let err = fetch_open(&format!("http://localhost:{}/x", site.port), &gate, &|| false)
+            .err()
+            .expect("回环解析必须被生产闸门拒绝");
+        assert!(err.contains("不是公网地址"), "{err}");
+        assert!(site.log.lock().unwrap().is_empty(), "拒绝发生在建连前，零请求");
+    }
+
+    /// T-34 固定解析：连接目标就是闸过的解析结果（ureq 的解析全部走我们的 pin），
+    /// 解析一次、校验一次、按校验结果连——不再有第二次独立解析
+    #[test]
+    fn the_connection_targets_the_validated_resolution_only() {
+        let site = fake_site(|_, _| page("text/plain", "pinned-ok"));
+        let doc = fetch_open(&format!("http://localhost:{}/x", site.port), &allow_all, &|| false).expect("固定解析路径可用");
+        assert_eq!(doc.text, "pinned-ok");
+        assert_eq!(site.log.lock().unwrap().len(), 1, "一次解析一次连接");
     }
 
     #[test]

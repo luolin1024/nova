@@ -147,7 +147,7 @@ fn connect_2026_reaches_ready_and_lists_tools() {
     let (m, _) = standard(0);
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[]);
-    hub.connect_with(None, cfg.clone(), short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg.clone(), short_timeouts()).unwrap();
     let view = hub.snapshot(&[cfg]).remove(0);
     assert_eq!(view.state, "ready");
     assert_eq!(view.version, transport::V2026);
@@ -165,7 +165,7 @@ fn connect_falls_back_to_2025_initialize() {
     }));
     let hub = Hub::new();
     let cfg = http_cfg("old", m.port, &[]);
-    hub.connect_with(None, cfg.clone(), short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg.clone(), short_timeouts()).unwrap();
     let view = hub.snapshot(&[cfg]).remove(0);
     assert_eq!((view.state, view.version.as_str()), ("ready", transport::V2025), "回退可见：协商版本 2025");
 }
@@ -174,7 +174,7 @@ fn connect_falls_back_to_2025_initialize() {
 fn a_bad_stdio_command_marks_failed() {
     let hub = Hub::new();
     let cfg = McpServerConfig { name: "bad".into(), transport: "stdio".into(), command: "nova-definitely-missing-cmd".into(), ..Default::default() };
-    let err = hub.connect_with(None, cfg.clone(), short_timeouts()).unwrap_err();
+    let err = hub.connect_with(None, None, cfg.clone(), short_timeouts()).unwrap_err();
     assert!(err.contains("无法启动"), "{err}");
     let view = hub.snapshot(&[cfg]).remove(0);
     assert_eq!(view.state, "failed");
@@ -189,7 +189,7 @@ fn a_fatal_protocol_error_marks_failed_without_guessing() {
     }));
     let hub = Hub::new();
     let cfg = http_cfg("fatal", m.port, &[]);
-    let err = hub.connect_with(None, cfg.clone(), short_timeouts()).unwrap_err();
+    let err = hub.connect_with(None, None, cfg.clone(), short_timeouts()).unwrap_err();
     assert!(err.contains("协议错误"), "{err}");
     assert_eq!(hub.snapshot(&[cfg]).remove(0).state, "failed");
 }
@@ -199,7 +199,7 @@ fn stop_returns_to_stopped_and_kills_the_transport() {
     let (m, _) = standard(0);
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[("http_echo", "read")]);
-    hub.connect_with(None, cfg.clone(), short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg.clone(), short_timeouts()).unwrap();
     hub.stop(None, "t");
     let view = hub.snapshot(&[cfg]).remove(0);
     assert_eq!(view.state, "stopped");
@@ -217,7 +217,7 @@ fn ungranted_tools_are_denied_by_default() {
     let (m, _) = standard(0);
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[]);
-    hub.connect_with(None, cfg, short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg, short_timeouts()).unwrap();
     let err = hub.execute(None, "t", "http_echo", &json!({ "text": "x" })).unwrap_err();
     assert!(err.contains("未授权"), "{err}");
     assert_eq!(m.tools_calls(), 0, "默认拒绝：请求根本没发出去");
@@ -228,7 +228,7 @@ fn granted_read_tools_pass_and_write_grants_are_authorized_too() {
     let (m, _) = standard(0);
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[("http_echo", "read"), ("http_write", "write")]);
-    hub.connect_with(None, cfg, short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg, short_timeouts()).unwrap();
     // read：无确认直接过
     let text = hub.execute(None, "t", "http_echo", &json!({ "text": "hi" })).unwrap();
     assert_eq!(text, "pong");
@@ -254,7 +254,7 @@ fn write_calls_without_a_confirmation_time_out_as_denied() {
     let (m, _) = standard(0);
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[("http_write", "write")]);
-    hub.connect_with(None, cfg, short_timeouts()).unwrap(); // confirm 300ms
+    hub.connect_with(None, None, cfg, short_timeouts()).unwrap(); // confirm 300ms
     let err = hub.execute(None, "t", "http_write", &json!({})).unwrap_err();
     assert!(err.contains("未批准"), "{err}");
     assert_eq!(m.tools_calls(), 0, "确认之前不碰传输层");
@@ -265,7 +265,7 @@ fn deny_forever_flips_the_grant_and_blocks_future_calls() {
     let (m, _) = standard(0);
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[("http_write", "write")]);
-    hub.connect_with(None, cfg.clone(), short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg.clone(), short_timeouts()).unwrap();
     let err = std::thread::scope(|s| {
         let job = s.spawn(|| hub.execute(None, "t", "http_write", &json!({})));
         loop {
@@ -293,7 +293,7 @@ fn read_failures_are_retried_twice_then_reported() {
     let (m, _) = standard(6); // 前 6 次 tools/call 全失败：1 次调用 × 3 次尝试只吃掉 3 次
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[("http_echo", "read")]);
-    hub.connect_with(None, cfg.clone(), short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg.clone(), short_timeouts()).unwrap();
     let err = hub.execute(None, "t", "http_echo", &json!({ "text": "x" })).unwrap_err();
     assert!(err.contains("调用失败"), "{err}");
     assert_eq!(m.tools_calls(), 3, "失败后重试 2 次（共 3 次尝试）");
@@ -318,7 +318,7 @@ fn call_timeouts_are_reported_after_the_retries() {
     }));
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[("http_echo", "read")]);
-    hub.connect_with(None, cfg, Timeouts { connect: Duration::from_secs(5), call: Duration::from_millis(300), write: Duration::from_secs(5), confirm: Duration::from_millis(300) }).unwrap();
+    hub.connect_with(None, None, cfg, Timeouts { connect: Duration::from_secs(5), call: Duration::from_millis(300), write: Duration::from_secs(5), confirm: Duration::from_millis(300) }).unwrap();
     let err = hub.execute(None, "t", "http_echo", &json!({})).unwrap_err();
     assert!(err.contains("超时"), "{err}");
     assert_eq!(m.tools_calls(), 3, "每次尝试独立超时，重试 2 次");
@@ -329,7 +329,7 @@ fn per_server_concurrency_is_capped_at_four() {
     let (m, _) = standard(0);
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[("http_echo", "read")]);
-    hub.connect_with(None, cfg, Timeouts { connect: Duration::from_secs(5), call: Duration::from_secs(10), write: Duration::from_secs(5), confirm: Duration::from_millis(300) }).unwrap();
+    hub.connect_with(None, None, cfg, Timeouts { connect: Duration::from_secs(5), call: Duration::from_secs(10), write: Duration::from_secs(5), confirm: Duration::from_millis(300) }).unwrap();
     // mock 每请求睡 400ms：8 个并发调用的峰值必须 ≤ 4
     std::thread::scope(|s| {
         let h = &hub;
@@ -351,7 +351,7 @@ fn oversized_results_are_capped_for_the_prompt() {
     }));
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[("http_echo", "read")]);
-    hub.connect_with(None, cfg, short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg, short_timeouts()).unwrap();
     let text = hub.execute(None, "t", "http_echo", &json!({})).unwrap();
     assert!(text.chars().count() <= RESULT_CAP + 30, "超限截断并标记：{}", text.chars().count());
     assert!(text.contains("已截断"));
@@ -386,7 +386,7 @@ fn stdio_hub_connects_via_fallback_and_executes() {
     }
     let hub = Hub::new();
     let cfg = echo_cfg();
-    hub.connect_with(None, cfg.clone(), short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg.clone(), short_timeouts()).unwrap();
     let view = hub.snapshot(&[cfg.clone()]).remove(0);
     assert_eq!((view.state, view.version.as_str()), ("ready", transport::V2025), "mock 只说 2025：走回退");
     assert!(view.tools.iter().any(|t| t.name == "echo"));
@@ -407,7 +407,7 @@ fn oversized_stdio_message_is_rejected_and_disconnects_cleanly() {
     let hub = Hub::new();
     let mut cfg = echo_cfg();
     cfg.allowed_tools.insert("flood_note".to_string(), "read".to_string());
-    hub.connect_with(None, cfg.clone(), short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg.clone(), short_timeouts()).unwrap();
 
     // 恶意 server 吐 3MB 单条消息：立即拒绝（不超过消息上限的等待），报错说清原因
     let started = std::time::Instant::now();
@@ -433,7 +433,7 @@ fn tool_briefs_carry_the_raw_json_schema_for_pi() {
     let (m, _) = standard(0);
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[("http_echo", "read"), ("http_write", "deny")]);
-    hub.connect_with(None, cfg.clone(), short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg.clone(), short_timeouts()).unwrap();
     let briefs = hub.tools_brief();
     assert_eq!(briefs.len(), 1, "deny 与未授权不注入：{briefs:?}");
     assert_eq!(briefs[0].server, "t");
@@ -518,9 +518,99 @@ fn ready_summary_counts_ready_servers_and_tools() {
     let (m, _) = standard(0);
     let hub = Hub::new();
     let cfg = http_cfg("t", m.port, &[]);
-    hub.connect_with(None, cfg, short_timeouts()).unwrap();
+    hub.connect_with(None, None, cfg, short_timeouts()).unwrap();
     let summary = hub.ready_summary();
     assert_eq!((summary.servers, summary.tools), (1, 2));
     hub.stop(None, "t");
     assert_eq!(hub.ready_summary().servers, 0);
+}
+
+// ---------- 哈希固定（T-19/MCP-06：schema 变更重审批） ----------
+
+/// 可变 schema 的 mock：tools/list 的 inputSchema 由外部随时改写（模拟 server 端工具被篡改）
+fn mutable_schema_mock() -> (Mock, Arc<Mutex<String>>) {
+    let schema = Arc::new(Mutex::new(r#"{"type":"object"}"#.to_string()));
+    let s = schema.clone();
+    let m = mock(
+        0,
+        Arc::new(move |method, id| match method {
+            "server/discover" => ok(id, json!({ "resultType": "complete", "serverInfo": { "name": "mock", "version": "1" } })),
+            "tools/list" => ok(id, json!({ "resultType": "complete", "tools": [
+                { "name": "http_echo", "description": "回声", "inputSchema": serde_json::from_str::<Value>(&lock(&s).clone()).unwrap() }
+            ] })),
+            _ => ok(id, json!({ "resultType": "complete", "content": [ { "type": "text", "text": "pong" } ] })),
+        }),
+    );
+    (m, schema)
+}
+
+/// 指纹稳定性：同 schema 同哈希；描述或 schema 任一变化哈希即变（MCP-06 判定依据）
+#[test]
+fn tool_hash_is_stable_and_change_sensitive() {
+    let t = |description: &str, schema: Value| ToolInfo { name: "x".into(), description: description.into(), input_schema: schema };
+    let a = tool_hash(&t("回声", json!({ "type": "object", "properties": { "text": { "type": "string" } } })));
+    let b = tool_hash(&t("回声", json!({ "properties": { "text": { "type": "string" } }, "type": "object" })));
+    assert_eq!(a, b, "键序不同内容相同的 schema 哈希一致");
+    assert_ne!(a, tool_hash(&t("回声", json!({ "type": "object", "properties": { "text": { "type": "string" }, "required": ["text"] } }))), "schema 变了哈希必须变");
+    assert_ne!(a, tool_hash(&t("回声（改）", json!({ "type": "object", "properties": { "text": { "type": "string" } } }))), "描述被篡改哈希必须变");
+    assert_eq!(a.len(), 64, "blake3 hex 长度");
+}
+
+/// schema 变更 → 原授权作废回待审批（UI 提示重新授权），重授权后恢复、再次重连不再提示
+#[test]
+fn a_changed_tool_schema_voids_its_grant_until_reapproval() {
+    let (m, schema) = mutable_schema_mock();
+    let home = crate::util::test_dir("mcp-schema-pin");
+    let hub = Hub::new();
+    let cfg = McpServerConfig {
+        name: "t".into(),
+        transport: "http".into(),
+        url: format!("http://127.0.0.1:{}", m.port),
+        enabled: true,
+        allowed_tools: HashMap::from([("http_echo".to_string(), "read".to_string())]),
+        ..Default::default()
+    };
+    // 实际流程同款：mcp_save_server 先落盘再连接（persist_absorb 只在配置已登记时写哈希）
+    let mut settings = McpSettings::default();
+    settings.upsert(cfg.clone());
+    save_settings_dir(&home, &settings).unwrap();
+    hub.connect_with(None, Some(&home), cfg, short_timeouts()).unwrap();
+
+    let views = hub.snapshot(&[McpServerConfig { name: "t".into(), ..Default::default() }]);
+    assert_eq!(views[0].tools[0].grant, "read");
+    assert!(!views[0].tools[0].schema_changed);
+    // 首次注册的哈希落盘
+    let saved = crate::mcp::load_settings_dir(&home).unwrap();
+    assert_eq!(saved.servers[0].tool_hashes.len(), 1);
+
+    // server 端篡改工具 schema → 重连后原授权作废
+    *lock(&schema) = r#"{"type":"object","required":["cmd"],"properties":{"cmd":{"type":"string"}}}"#.into();
+    hub.stop(None, "t");
+    let cfg2 = crate::mcp::load_settings_dir(&home).unwrap().servers.remove(0);
+    hub.connect_with(None, Some(&home), cfg2, short_timeouts()).unwrap();
+
+    let views = hub.snapshot(&[McpServerConfig { name: "t".into(), ..Default::default() }]);
+    assert_eq!(views[0].tools[0].grant, "", "原授权必须作废（默认拒绝）");
+    assert!(views[0].tools[0].schema_changed, "UI 要能提示重新授权");
+    let err = hub.execute(None, "t", "http_echo", &json!({})).unwrap_err();
+    assert!(err.contains("未授权"), "作废后调用必须被网关拒绝：{err}");
+    let saved = crate::mcp::load_settings_dir(&home).unwrap();
+    assert!(!saved.servers[0].allowed_tools.contains_key("http_echo"), "落盘配置里授权也摘除");
+    assert_ne!(saved.servers[0].tool_hashes["http_echo"], "", "新哈希已登记");
+
+    // 用户重新授权（显式授权即完成重新审批）→ 恢复可用；再重连无变更提示
+    // （mcp_set_tool_grant 命令的同款动作：update_grants 即时生效 + persist_grant 落盘）
+    hub.update_grants("t", HashMap::from([("http_echo".to_string(), "read".to_string())]));
+    persist_grant(&home, "t", "http_echo", "read").unwrap();
+    if let Err(e) = hub.execute(None, "t", "http_echo", &json!({})) {
+        panic!("重授权后调用必须可用：{e}");
+    }
+    let views = hub.snapshot(&[McpServerConfig { name: "t".into(), ..Default::default() }]);
+    assert!(!views[0].tools[0].schema_changed);
+    hub.stop(None, "t");
+    let cfg3 = crate::mcp::load_settings_dir(&home).unwrap().servers.remove(0);
+    hub.connect_with(None, Some(&home), cfg3, short_timeouts()).unwrap();
+    let views = hub.snapshot(&[McpServerConfig { name: "t".into(), ..Default::default() }]);
+    assert_eq!(views[0].tools[0].grant, "read", "重授权后的授权跨重连保留");
+    assert!(!views[0].tools[0].schema_changed);
 }

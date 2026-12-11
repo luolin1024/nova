@@ -299,6 +299,12 @@ struct DevicesResp {
     devices: Vec<DeviceItem>,
 }
 
+/// POST /v1/auth/register 响应（只取前端要的字段：user_id/email 客户端已知，不透传）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RegisterOutcome {
+    pub email_verified: bool,
+}
+
 /// GET /v1/entitlements 响应（routes/commerce.rs 原样；字段名前端不改，展示映射在 TS 纯函数）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entitlements {
@@ -325,12 +331,13 @@ pub struct Credits {
 
 // ---------- 业务流程（Transport 注入，命令层薄包装） ----------
 
-pub fn do_register(t: &dyn Transport, base: &str, email: &str, password: &str) -> Result<(), AccountError> {
+pub fn do_register(t: &dyn Transport, base: &str, email: &str, password: &str) -> Result<RegisterOutcome, AccountError> {
     let body = json!({ "email": email.trim(), "password": password }).to_string();
     let resp = t
         .call(ApiReq { method: "POST", url: format!("{base}/v1/auth/register"), bearer: None, body: Some(body), headers: Vec::new() })
         .map_err(network_err)?;
-    expect_ok(resp).map(|_| ())
+    let resp = expect_ok(resp)?;
+    parse_body(&resp)
 }
 
 pub fn do_login(t: &dyn Transport, base: &str, email: &str, password: &str, device_id: &str) -> Result<AccountState, AccountError> {
@@ -464,6 +471,52 @@ pub fn do_entitlements(t: &dyn Transport, base: &str) -> Result<Entitlements, Ac
     parse_body(&expect_ok(resp)?)
 }
 
+/// POST /v1/auth/devices/unbind/request：免登录解绑验证码请求（6 位码 10 分钟；邮件/dev 态打服务端控制台）。
+/// 登录被 409 设备超限拒后的唯一死锁出口（ADR-049：拒新登录不踢旧设备，用户自助解绑一台）。
+pub fn do_unbind_request(t: &dyn Transport, base: &str, email: &str, device_id: &str) -> Result<(), AccountError> {
+    let body = json!({ "email": email.trim(), "device_id": device_id.trim() }).to_string();
+    let resp = t
+        .call(ApiReq { method: "POST", url: format!("{base}/v1/auth/devices/unbind/request"), bearer: None, body: Some(body), headers: Vec::new() })
+        .map_err(network_err)?;
+    expect_ok(resp).map(|_| ())
+}
+
+/// POST /v1/auth/devices/unbind/confirm：核销验证码并删除设备行（refresh 随 FK 级联吊销）
+pub fn do_unbind_confirm(t: &dyn Transport, base: &str, email: &str, device_id: &str, code: &str) -> Result<(), AccountError> {
+    let body = json!({ "email": email.trim(), "device_id": device_id.trim(), "code": code.trim() }).to_string();
+    let resp = t
+        .call(ApiReq { method: "POST", url: format!("{base}/v1/auth/devices/unbind/confirm"), bearer: None, body: Some(body), headers: Vec::new() })
+        .map_err(network_err)?;
+    expect_ok(resp).map(|_| ())
+}
+
+/// POST /v1/auth/recover/request：找回令牌（1 小时有效；服务端响应为固定文案，不泄露注册状态）
+pub fn do_recover_request(t: &dyn Transport, base: &str, email: &str) -> Result<(), AccountError> {
+    let body = json!({ "email": email.trim() }).to_string();
+    let resp = t
+        .call(ApiReq { method: "POST", url: format!("{base}/v1/auth/recover/request"), bearer: None, body: Some(body), headers: Vec::new() })
+        .map_err(network_err)?;
+    expect_ok(resp).map(|_| ())
+}
+
+/// POST /v1/auth/recover/confirm：令牌 + 新密码重置（改密即吊销全部 refresh，全部设备重登）
+pub fn do_recover_confirm(t: &dyn Transport, base: &str, token: &str, new_password: &str) -> Result<(), AccountError> {
+    let body = json!({ "token": token.trim(), "new_password": new_password }).to_string();
+    let resp = t
+        .call(ApiReq { method: "POST", url: format!("{base}/v1/auth/recover/confirm"), bearer: None, body: Some(body), headers: Vec::new() })
+        .map_err(network_err)?;
+    expect_ok(resp).map(|_| ())
+}
+
+/// POST /v1/auth/verify-email：邮箱验证令牌核销（生产态注册返回 email_verified=false 后的验证路径）
+pub fn do_verify_email(t: &dyn Transport, base: &str, token: &str) -> Result<(), AccountError> {
+    let body = json!({ "token": token.trim() }).to_string();
+    let resp = t
+        .call(ApiReq { method: "POST", url: format!("{base}/v1/auth/verify-email"), bearer: None, body: Some(body), headers: Vec::new() })
+        .map_err(network_err)?;
+    expect_ok(resp).map(|_| ())
+}
+
 pub fn get_state() -> AccountState {
     let s = lock(&SESSION);
     if s.access.as_deref().is_some_and(|a| !a.trim().is_empty()) {
@@ -514,7 +567,7 @@ pub fn transport() -> UreqTransport {
 }
 
 #[tauri::command]
-pub async fn account_register(handle: tauri::AppHandle, email: String, password: String) -> Result<(), AccountError> {
+pub async fn account_register(handle: tauri::AppHandle, email: String, password: String) -> Result<RegisterOutcome, AccountError> {
     run(handle, move |h| {
         let base = api_base(h)?;
         do_register(&transport(), &base, &email, &password)
@@ -606,6 +659,56 @@ pub async fn account_entitlements(handle: tauri::AppHandle) -> Result<Entitlemen
     .await
 }
 
+/// 免登录解绑·验证码请求（409 设备超限死锁出口，ADR-049）
+#[tauri::command]
+pub async fn account_unbind_request(handle: tauri::AppHandle, email: String, device_id: String) -> Result<(), AccountError> {
+    run(handle, move |h| {
+        let base = api_base(h)?;
+        do_unbind_request(&transport(), &base, &email, &device_id)
+    })
+    .await
+}
+
+/// 免登录解绑·确认（成功后到登录表单重登）
+#[tauri::command]
+pub async fn account_unbind_confirm(handle: tauri::AppHandle, email: String, device_id: String, code: String) -> Result<(), AccountError> {
+    run(handle, move |h| {
+        let base = api_base(h)?;
+        do_unbind_confirm(&transport(), &base, &email, &device_id, &code)
+    })
+    .await
+}
+
+/// 密码找回·请求找回令牌（邮件/dev 态服务端控制台；1 小时有效）
+#[tauri::command]
+pub async fn account_recover_request(handle: tauri::AppHandle, email: String) -> Result<(), AccountError> {
+    run(handle, move |h| {
+        let base = api_base(h)?;
+        do_recover_request(&transport(), &base, &email)
+    })
+    .await
+}
+
+/// 密码找回·令牌 + 新密码重置（服务端吊销全部 refresh）
+#[tauri::command]
+pub async fn account_recover_confirm(handle: tauri::AppHandle, token: String, new_password: String) -> Result<(), AccountError> {
+    run(handle, move |h| {
+        let base = api_base(h)?;
+        do_recover_confirm(&transport(), &base, &token, &new_password)
+    })
+    .await
+}
+
+/// 邮箱验证令牌核销（生产态注册流程；dev 恒已验证不出现）
+#[tauri::command]
+pub async fn account_verify_email(handle: tauri::AppHandle, token: String) -> Result<(), AccountError> {
+    run(handle, move |h| {
+        let base = api_base(h)?;
+        do_verify_email(&transport(), &base, &token)
+    })
+    .await
+}
+
 // ---------- 测试 ----------
 
 /// （仅测试）伪造登录态：cloud_sync 的请求形状测试也要会话
@@ -678,7 +781,8 @@ mod tests {
         let _g = lock(&TEST_LOCK);
         reset_session();
         let fake = Fake::new(vec![Ok((201, r#"{"user_id":"u1","email":"a@b.c","email_verified":true}"#))]);
-        do_register(&fake, "http://x:8787", " a@b.c ", "pw123456").unwrap();
+        let out = do_register(&fake, "http://x:8787", " a@b.c ", "pw123456").unwrap();
+        assert!(out.email_verified, "dev 态注册即已验证；生产态 false 走 verify-email 流程");
         let calls = fake.calls();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].method, "POST");
@@ -972,4 +1076,87 @@ mod tests {
         assert_eq!(get_state().state, "logged_out");
         reset_session();
     }
+/// ---- 免登录解绑 / 找回 / 邮箱验证（全部免登录端点，请求形状与错误码透传） ----
+
+#[test]
+fn unbind_request_and_confirm_send_exact_shapes() {
+    let _g = lock(&TEST_LOCK);
+    let fake = Fake::new(vec![Ok((200, r#"{"message":"如邮箱与设备信息无误，解绑验证码已发送，请按邮件指引操作。"}"#)), Ok((204, ""))]);
+    do_unbind_request(&fake, "http://x", " a@b.c ", " d-uuid ").unwrap();
+    do_unbind_confirm(&fake, "http://x", " a@b.c ", "d-uuid", " 654321 ").unwrap();
+    let calls = fake.calls();
+    assert_eq!(calls[0].url, "http://x/v1/auth/devices/unbind/request");
+    assert_eq!(calls[0].bearer, None);
+    let v: serde_json::Value = serde_json::from_str(calls[0].body.as_ref().unwrap()).unwrap();
+    assert_eq!(v, serde_json::json!({ "email": "a@b.c", "device_id": "d-uuid" }), "邮箱/设备号 trim 后上送");
+    assert_eq!(calls[1].url, "http://x/v1/auth/devices/unbind/confirm");
+    let v: serde_json::Value = serde_json::from_str(calls[1].body.as_ref().unwrap()).unwrap();
+    assert_eq!(v, serde_json::json!({ "email": "a@b.c", "device_id": "d-uuid", "code": "654321" }));
+}
+
+#[test]
+fn unbind_error_codes_pass_through_with_rate_limit() {
+    let _g = lock(&TEST_LOCK);
+    let fake = Fake::new(vec![
+        Ok((400, r#"{"code":"UNBIND_CODE_INVALID","message":"验证码不正确或已过期，请重新申请。","request_id":"r"}"#)),
+        Ok((404, r#"{"code":"DEVICE_NOT_FOUND","message":"设备不存在或已被解绑。","request_id":"r"}"#)),
+        Ok((429, r#"{"code":"RATE_LIMITED","message":"请求过于频繁，请稍后再试。","request_id":"r"}"#)),
+    ]);
+    let err = do_unbind_confirm(&fake, "http://x", "a@b.c", "d-uuid", "000000").unwrap_err();
+    assert_eq!(err.code, "UNBIND_CODE_INVALID");
+    let err = do_unbind_request(&fake, "http://x", "a@b.c", "d-dead").unwrap_err();
+    assert_eq!(err.code, "DEVICE_NOT_FOUND");
+    let err = do_unbind_request(&fake, "http://x", "a@b.c", "d-uuid").unwrap_err();
+    assert_eq!(err.code, "RATE_LIMITED", "429 限流码透传（文案原样展示，不自动重试）");
+}
+
+#[test]
+fn recover_request_and_confirm_send_exact_shapes() {
+    let _g = lock(&TEST_LOCK);
+    let fake = Fake::new(vec![Ok((200, r#"{"message":"如邮箱已注册，找回邮件已发送，请按邮件指引操作。"}"#)), Ok((204, ""))]);
+    do_recover_request(&fake, "http://x", " a@b.c ").unwrap();
+    do_recover_confirm(&fake, "http://x", " tok-1 ", "npw12345").unwrap();
+    let calls = fake.calls();
+    assert_eq!(calls[0].url, "http://x/v1/auth/recover/request");
+    let v: serde_json::Value = serde_json::from_str(calls[0].body.as_ref().unwrap()).unwrap();
+    assert_eq!(v, serde_json::json!({ "email": "a@b.c" }));
+    assert_eq!(calls[1].url, "http://x/v1/auth/recover/confirm");
+    let v: serde_json::Value = serde_json::from_str(calls[1].body.as_ref().unwrap()).unwrap();
+    assert_eq!(v, serde_json::json!({ "token": "tok-1", "new_password": "npw12345" }), "找回令牌 trim；新密码原样上送");
+}
+
+#[test]
+fn recover_error_codes_pass_through() {
+    let _g = lock(&TEST_LOCK);
+    let fake = Fake::new(vec![
+        Ok((400, r#"{"code":"WEAK_PASSWORD","message":"密码至少 8 位，且同时包含字母与数字。","request_id":"r"}"#)),
+        Ok((400, r#"{"code":"RECOVERY_TOKEN_INVALID","message":"找回链接无效或已过期，请重新申请。","request_id":"r"}"#)),
+    ]);
+    let err = do_recover_confirm(&fake, "http://x", "tok", "short").unwrap_err();
+    assert_eq!(err.code, "WEAK_PASSWORD");
+    let err = do_recover_confirm(&fake, "http://x", "tok", "GoodPass1").unwrap_err();
+    assert_eq!(err.code, "RECOVERY_TOKEN_INVALID");
+}
+
+#[test]
+fn verify_email_sends_exact_shape() {
+    let _g = lock(&TEST_LOCK);
+    let fake = Fake::new(vec![Ok((204, ""))]);
+    do_verify_email(&fake, "http://x", " vtok ").unwrap();
+    let calls = fake.calls();
+    assert_eq!(calls[0].url, "http://x/v1/auth/verify-email");
+    let v: serde_json::Value = serde_json::from_str(calls[0].body.as_ref().unwrap()).unwrap();
+    assert_eq!(v, serde_json::json!({ "token": "vtok" }));
+    let bad = Fake::new(vec![Ok((400, r#"{"code":"VERIFICATION_TOKEN_INVALID","message":"验证链接无效或已过期，请重新注册。","request_id":"r"}"#))]);
+    let err = do_verify_email(&bad, "http://x", "dead").unwrap_err();
+    assert_eq!(err.code, "VERIFICATION_TOKEN_INVALID");
+}
+
+#[test]
+fn register_parses_email_verified_false_for_smtp_mode() {
+    let _g = lock(&TEST_LOCK);
+    let fake = Fake::new(vec![Ok((201, r#"{"user_id":"u1","email":"a@b.c","email_verified":false}"#))]);
+    let out = do_register(&fake, "http://x", "a@b.c", "pw123456").unwrap();
+    assert!(!out.email_verified, "SMTP 配置态注册未验证：前端据此出验证面板");
+}
 }

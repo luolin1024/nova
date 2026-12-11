@@ -163,7 +163,65 @@ impl Tokenizer {
     }
 }
 
-/// 测试用临时目录：`$TEMP/nova-rig/tests/<name>`，每次先清空
+// ---------- DPAPI 落盘加密（T-20：MCP stdio 环境变量，本地单用户 scope） ----------
+
+/// 加密值的落盘标记前缀（settings.json 里一眼可辨；旧明文无前缀）
+pub const DPAPI_PREFIX: &str = "dpapi:v1:";
+
+/// 明文 → `dpapi:v1:<base64>`。非 Windows 无 DPAPI，原样返回（行为与历史上明文落盘一致）。
+#[cfg(windows)]
+pub fn dpapi_protect(plain: &str) -> Res<String> {
+    use base64::Engine as _;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CRYPT_INTEGER_BLOB};
+
+    let mut bytes = plain.as_bytes().to_vec();
+    let input = CRYPT_INTEGER_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_mut_ptr() };
+    let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+    // flags 0 = 当前用户作用域（本机本用户可解），无 prompt、无额外 entropy
+    let ok = unsafe { CryptProtectData(&input, std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(), 0, &mut output) };
+    if ok == 0 {
+        return Err("DPAPI 加密失败".into());
+    }
+    let blob = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) };
+    let out = format!("{DPAPI_PREFIX}{}", base64::engine::general_purpose::STANDARD.encode(blob));
+    unsafe { LocalFree(output.pbData.cast()) };
+    Ok(out)
+}
+
+/// `dpapi:v1:<base64>` → 明文；无前缀（旧明文）原样返回，迁移在读取侧一次性完成。
+#[cfg(windows)]
+pub fn dpapi_unprotect(stored: &str) -> Res<String> {
+    use base64::Engine as _;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
+
+    let Some(blob64) = stored.strip_prefix(DPAPI_PREFIX) else {
+        return Ok(stored.to_string());
+    };
+    let mut bytes = base64::engine::general_purpose::STANDARD.decode(blob64).map_err(|e| format!("DPAPI 数据解码失败：{e}"))?;
+    let input = CRYPT_INTEGER_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_mut_ptr() };
+    let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+    let ok = unsafe { CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), 0, &mut output) };
+    if ok == 0 {
+        return Err("DPAPI 解密失败（数据可能由另一台机器或另一用户加密）".into());
+    }
+    let blob = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) };
+    let out = String::from_utf8_lossy(blob).into_owned();
+    unsafe { LocalFree(output.pbData.cast()) };
+    Ok(out)
+}
+
+#[cfg(not(windows))]
+pub fn dpapi_protect(plain: &str) -> Res<String> {
+    Ok(plain.to_string())
+}
+
+#[cfg(not(windows))]
+pub fn dpapi_unprotect(stored: &str) -> Res<String> {
+    Ok(stored.to_string())
+}
+
 #[cfg(test)]
 pub fn test_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join("nova-rig").join("tests").join(name);
@@ -205,6 +263,19 @@ mod tests {
     fn md_detection_is_case_insensitive_and_boundary_safe() {
         assert!(is_md("a.MD") && is_md(".md"));
         assert!(!is_md("中") && !is_md("md") && !is_md("😀"));
+    }
+
+    /// DPAPI 往返（T-20，Windows 专有）：加密值带前缀、可解回原文；旧明文原样通过（迁移语义）
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_roundtrip_and_legacy_passthrough() {
+        let secret = "sk-test-token-🔑";
+        let stored = dpapi_protect(secret).unwrap();
+        assert!(stored.starts_with(DPAPI_PREFIX), "落盘格式要带前缀：{stored}");
+        assert!(!stored.contains(secret), "密文不得回显明文");
+        assert_eq!(dpapi_unprotect(&stored).unwrap(), secret);
+        // 旧明文（无前缀）解密 = 原样返回，读取侧一次性迁移靠它兼容
+        assert_eq!(dpapi_unprotect("legacy-plain").unwrap(), "legacy-plain");
     }
 
 }
