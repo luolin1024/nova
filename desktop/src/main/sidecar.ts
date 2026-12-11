@@ -45,10 +45,17 @@ const MAX_RAPID_RESTARTS = 5
 const BACKOFF_MS = [500, 1000, 2000, 4000, 8000]
 const STABLE_MS = 30_000
 
-/** -32001 壳依赖：按 Main 裁定映射为「需桌面壳支持」语义（本切片不实现壳功能） */
-function mapError(err: SidecarErr): unknown {
+/** -32001 壳依赖 → 「需桌面壳支持」文案；-32000 业务错误 → 结构化 err.data 原样 reject（Tauri invoke reject 同形状） */
+export function mapError(err: SidecarErr): unknown {
   if (err.code === -32001) return `需要桌面壳支持（阶段 1 收编）：${err.message}`
-  return err.message // -32000 业务错误 = Tauri Err(String) 透传，前端 toast 直显
+  // 账号域 Result<_, AccountError> 经 to_acct 把 E 序列化进 err.data（{code,message,devices?}）：
+  // 原样上抛供前端 classifyAccountError 按 code 分支（409 设备超限解绑面板等）；message 同在其中，
+  // 纯文本展示路径取 e.message 即可。纯 Err(String) 无 data → message 字符串透传（行为不变）。
+  const d = err.data
+  if (d && typeof d === 'object' && 'code' in d && typeof d.code === 'string' && 'message' in d && typeof d.message === 'string') {
+    return d
+  }
+  return err.message
 }
 
 /**

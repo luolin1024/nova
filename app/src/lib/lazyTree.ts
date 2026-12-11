@@ -44,6 +44,37 @@ export function flatten(nodes: TreeNode[], open: ReadonlySet<string>, depth = 0,
   return out
 }
 
+/** 路径的父目录：'a/b/c.md' → 'a/b'；根层行 → '' */
+const parentOf = (p: string) => p.split('/').slice(0, -1).join('/')
+
+/**
+ * Shift+点选的连续区间（Windows 多选）：摊平可见行里 [锚点, 点击行] 的切片，
+ * 只留与点击行同父的行（不跨目录串选）；锚点不在可见行（已删/未载）= 仅点击行。
+ */
+export function shiftRange(rows: TreeRow[], anchor: string, clicked: string): string[] {
+  const ps = rows.map(r => r.node.path)
+  const i = ps.indexOf(anchor)
+  const j = ps.indexOf(clicked)
+  if (i < 0 || j < 0 || parentOf(anchor) !== parentOf(clicked)) return [clicked]
+  const [lo, hi] = i < j ? [i, j] : [j, i]
+  return ps.slice(lo, hi + 1).filter(p => parentOf(p) === parentOf(clicked))
+}
+
+/** 从根层沿已载子层走出的可达目录集（重载后收缩已删目录的残留展开键用） */
+export function reachableDirs(tree: TreeNode[], kids: LazyKids): Set<string> {
+  const out = new Set<string>()
+  const walk = (nodes: TreeNode[]) => {
+    for (const n of nodes) {
+      if (n.kind !== 'dir') continue
+      out.add(n.path)
+      const k = kids[n.path]
+      if (Array.isArray(k)) walk(k)
+    }
+  }
+  walk(tree)
+  return out
+}
+
 /** 路径的祖先目录链（不含库根与自身）：'a/b/c.md' → ['a', 'a/b']；定位功能展开沿线用 */
 export function ancestorDirs(path: string): string[] {
   const parts = path.split('/')
@@ -52,13 +83,13 @@ export function ancestorDirs(path: string): string[] {
   return dirs
 }
 
-/** 「移动到…」的目录清单（A1）：已载树里的全部目录，排除被移动对象自己与它的子目录 */
-export function moveTargets(tree: TreeNode[], movingPath: string): TreeNode[] {
+/** 「移动到…」的目录清单（A1）：已载树里的全部目录，排除被移动对象（单选或批量选区）与它们的子树 */
+export function moveTargets(tree: TreeNode[], movingPaths: string[]): TreeNode[] {
   const out: TreeNode[] = []
   const walk = (nodes: TreeNode[]) => {
     for (const n of nodes) {
       if (n.kind !== 'dir') continue
-      if (!isSubtree(n.path, movingPath)) out.push(n)
+      if (!movingPaths.some(m => isSubtree(n.path, m))) out.push(n)
       walk(n.children ?? [])
     }
   }
@@ -74,14 +105,15 @@ export function moveTargets(tree: TreeNode[], movingPath: string): TreeNode[] {
 export async function collectDirs(
   load: (dir: string) => Promise<TreeNode[]>,
   seedDirs: TreeNode[],
-  movingPath: string,
+  movingPaths: string[],
 ): Promise<TreeNode[]> {
+  const excluded = (p: string) => movingPaths.some(m => isSubtree(p, m))
   const all = new Map<string, TreeNode>()
-  let frontier = seedDirs.filter(n => n.kind === 'dir' && !isSubtree(n.path, movingPath))
+  let frontier = seedDirs.filter(n => n.kind === 'dir' && !excluded(n.path))
   for (const n of frontier) all.set(n.path, n)
   while (frontier.length) {
     const layers = await Promise.all(frontier.map(n => load(n.path)))
-    frontier = layers.flat().filter(n => n.kind === 'dir' && !all.has(n.path) && !isSubtree(n.path, movingPath))
+    frontier = layers.flat().filter(n => n.kind === 'dir' && !all.has(n.path) && !excluded(n.path))
     for (const n of frontier) all.set(n.path, n)
   }
   return [...all.values()].sort((a, b) => a.path.localeCompare(b.path))

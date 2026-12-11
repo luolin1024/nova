@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { enabledSkills, matchesTriggers, resolveSlash, RESEARCH_SKILL_ID, slashCandidates, slashQuery, type SkillView, type SkillsList } from './skills.ts'
+import { enabledSkills, matchesTriggers, resolveSlash, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SkillView, type SkillsList } from './skills.ts'
 
 const skill = (id: string, enabled: boolean, extra: Partial<SkillView> = {}): SkillView => ({
   id,
@@ -78,6 +78,20 @@ test('slashCandidates：启用技能优先级序，子串不分大小写匹配 n
   assert.deepEqual(slashCandidates(list, '写作').map(s => s.id), ['knowledge-writing'], 'name 命中')
   assert.deepEqual(slashCandidates(list, 'zzz'), [], '无命中为空（面板给「没有匹配」文案）')
   assert.deepEqual(slashCandidates(list, ' stopped'), [], '空白查询词 trim 后仍过滤')
+})
+
+test('triggerSuggestions（T-32）：查询词是触发词的前缀或包含触发词即建议；空查询/停用/遮蔽不出', () => {
+  const list: SkillView[] = [
+    skill('knowledge-research', true, { name: '知识研究', triggers: ['调研', '深度研究', 'Research'] }),
+    skill('stopped', false, { triggers: ['调研'] }),
+    skill('shadow', true, { shadowed: true, triggers: ['调研'] }),
+  ]
+  assert.deepEqual(triggerSuggestions(list, '调').map(s => s.id), ['knowledge-research'], '前缀：正在打')
+  assert.deepEqual(triggerSuggestions(list, '帮我调研一下').map(s => s.id), ['knowledge-research'], '包含：词已打进输入')
+  assert.deepEqual(triggerSuggestions(list, '深度研').map(s => s.id), ['knowledge-research'], '多字触发词同样前缀命中')
+  assert.deepEqual(triggerSuggestions(list, 'rese').map(s => s.id), ['knowledge-research'], '英文触发词不分大小写')
+  assert.deepEqual(triggerSuggestions(list, ''), [], '空查询面板已列全部，不重复建议')
+  assert.deepEqual(triggerSuggestions(list, 'zzz'), [], '无接近触发词不出')
 })
 
 test('resolveSlash：直发 /名称 = 选中生效一轮；未知 /名称 整段原文按普通对话；裸 / 与非 / 返回 null', () => {

@@ -14,6 +14,7 @@ export type FileMenuAction =
   | 'unfavorite'
   | 'reveal'
   | 'versions'
+  | 'share'
   /** 文件夹（rename/trash/cite 与文件共用动作，语义不同） */
   | 'createDoc'
   | 'createDir'
@@ -23,14 +24,15 @@ export interface FileMenuItem {
   label: string
 }
 
-/** 菜单生成的情境参数：favorited = 该文件已在收藏区 */
+/** 菜单生成的情境参数：favorited = 该文件已在收藏区；shareable = 可走分享（登录态，账本细节在面板内软提示） */
 export interface MenuContext {
   favorited: boolean
+  shareable?: boolean
 }
 
 /**
  * 菜单项按对象类型生成（打磨 4 A1 扩展：移动到… / 收藏 / 在资源管理器中显示 / 打开历史版本）。
- * 收藏与历史版本只对文件（收藏区点击即打开、版本按文档记）；文件夹不提供。分享入口已撤（A15：账号上线回归时随 /v1/shares 一并回归）。
+ * 收藏与历史版本只对文件（收藏区点击即打开、版本按文档记）；分享只对文件且登录态可见（T-84 回归；未同步的软提示在面板内）。
  */
 export function menuItemsFor(kind: 'file' | 'dir', ctx: MenuContext): FileMenuItem[] {
   return kind === 'file'
@@ -44,6 +46,7 @@ export function menuItemsFor(kind: 'file' | 'dir', ctx: MenuContext): FileMenuIt
         { action: 'versions', label: '打开历史版本' },
         { action: 'reveal', label: '在资源管理器中显示' },
         { action: 'cite', label: '加入 AI 对话引用' },
+        ...(ctx.shareable ? [{ action: 'share' as const, label: '分享…' }] : []),
       ]
     : [
         { action: 'createDoc', label: '新建文档' },

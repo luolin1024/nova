@@ -18,7 +18,7 @@
 
 export const CHANNEL_PREFIX = '__CHANNEL__:'
 
-export type SidecarErr = { code: number; message: string }
+export type SidecarErr = { code: number; message: string; data?: unknown }
 
 export type SidecarInbound =
   | { kind: 'response'; id: number; ok: boolean; result?: unknown; err?: SidecarErr }
@@ -38,10 +38,10 @@ export function parseSidecarLine(line: string): SidecarInbound | null {
   if (msg && typeof msg === 'object') {
     const m = msg as Record<string, unknown>
     if (typeof m.id === 'number' && typeof m.ok === 'boolean') {
-      const err =
-        m.err && typeof m.err === 'object' && typeof (m.err as SidecarErr).code === 'number'
-          ? { code: (m.err as SidecarErr).code, message: String((m.err as SidecarErr).message ?? '') }
-          : undefined
+      const rawErr = m.err && typeof m.err === 'object' ? (m.err as SidecarErr) : undefined
+      const base = rawErr && typeof rawErr.code === 'number' ? { code: rawErr.code, message: String(rawErr.message ?? '') } : undefined
+      // data 仅在 sidecar 真的带回时出现在形状里（无 data 的 err 保持原两键形状，不掺 data:undefined）
+      const err = base && rawErr && rawErr.data !== undefined ? { ...base, data: rawErr.data } : base
       return { kind: 'response', id: m.id, ok: m.ok, result: m.result, err }
     }
     if (typeof m.event === 'string') {

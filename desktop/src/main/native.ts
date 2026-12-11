@@ -1,10 +1,11 @@
-import { BrowserWindow, dialog, shell } from 'electron'
+import { BrowserWindow, dialog, net, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { logCrash } from './crash'
 import type { EventHub } from './events'
 import { applyUpdateSource, checkForUpdate, downloadAndInstall } from './updater'
 import { readSourceFrom } from './updateSource'
+import { hubFetchTarget } from './hubGuard'
 
 /**
  * 壳内原生命令表：@tauri-apps/api 的 window/event/opener 插件 + 阶段 3 收编的原生对话框 /
@@ -16,7 +17,7 @@ import { readSourceFrom } from './updateSource'
  */
 
 /** Tauri 命令面里的壳原生命令（其余 invoke 一律走 sidecar） */
-const SHELL_COMMANDS: string[] = ['pick_folder', 'check_update', 'log_crash', 'load_sample_library', 'skills_pick_folder', 'plugin_pick_folder', 'plugin_pick_zip']
+const SHELL_COMMANDS: string[] = ['pick_folder', 'check_update', 'log_crash', 'load_sample_library', 'skills_pick_folder', 'plugin_pick_folder', 'plugin_pick_zip', 'hub_fetch']
 
 
 export function isNativeCommand(cmd: string): boolean {
@@ -64,6 +65,14 @@ export async function handleNative(cmd: string, args: Record<string, unknown>, w
       return null
     case 'load_sample_library':
       return loadSampleLibrary(deps)
+    case 'hub_fetch': {
+      // T-27 Information Hub：受控网络取数（main 进程 net.fetch 无 CORS；https+内网拒见 hubGuard.ts）
+      const u = hubFetchTarget(typeof args.url === 'string' ? args.url : '')
+      const res = await net.fetch(u.toString(), { signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'Nova/0.1 InformationHub' } })
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length > 10 * 1024 * 1024) throw new Error('hub_fetch：响应超过 10MB 上限')
+      return { status: res.status, body: buf.toString('utf8') }
+    }
     default: {
       const [, plugin, action] = cmd.split(/[:|]/) // 'plugin:event|listen' → event / listen
       switch (plugin) {

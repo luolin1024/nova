@@ -6,10 +6,10 @@
  */
 
 /** 顶层插件视图键（s.view 的插件子集；knowledge/home 是核心视图，不归插件） */
-export type PluginViewKey = 'projects' | 'automation' | 'learning'
+export type PluginViewKey = 'projects' | 'automation' | 'learning' | 'hub'
 
 /** v1 新增的官方档顶级视图权限（33 规范 §3）；sandbox 档不得声明 */
-export const VIEW_PERMISSIONS = ['view.projects', 'view.automation', 'view.learning'] as const
+export const VIEW_PERMISSIONS = ['view.projects', 'view.automation', 'view.learning', 'view.hub'] as const
 export type ViewPermission = (typeof VIEW_PERMISSIONS)[number]
 
 /** 完整权限白名单 = sandbox 六项（沿 v0）+ 官方三视图项；未知权限一律拒绝 */
@@ -152,6 +152,7 @@ export const OFFICIAL_PLUGINS: OfficialPluginEntry[] = [
   { id: 'official.projects', name: 'Projects', version: '1.0.0', description: '项目管理与任务看板', view: 'projects', permission: 'view.projects', navLabel: '项目', contributes: { views: [{ view: 'projects', label: '项目', icon: 'projects', order: 10 }] } },
   { id: 'official.automation', name: 'Automation', version: '1.0.0', description: '自动化工作流与执行历史', view: 'automation', permission: 'view.automation', navLabel: '自动化', contributes: { views: [] } },
   { id: 'official.learning', name: 'Learning', version: '1.0.0', description: '学习中心：资料、计划与掌握度', view: 'learning', permission: 'view.learning', navLabel: '学习', contributes: { views: [{ view: 'learning', label: '学习', icon: 'learning', order: 12 }] } },
+  { id: 'official.hub', name: 'Hub', version: '1.0.0', description: '信息中心：RSS/GitHub 订阅收集入库', view: 'hub', permission: 'view.hub', navLabel: '信息中心', contributes: { views: [{ view: 'hub', label: '信息中心', icon: 'hub', order: 11 }] } },
 ]
 
 /** Work OS 主页（核心能力，非插件）：经同一贡献管线进顶栏（PRD §7.3「官方三插件即此形态」） */

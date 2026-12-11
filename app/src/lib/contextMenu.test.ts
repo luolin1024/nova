@@ -3,11 +3,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { clampMenuPos, menuItemsFor } from './contextMenu.ts'
 
-test('右键菜单（N1/A1）：文件菜单含 移动到/收藏/历史版本/资源管理器，收藏态切换文案', () => {
-  const acts = menuItemsFor('file', { favorited: false }).map(i => i.action)
-  assert.deepEqual(acts, ['open', 'rename', 'move', 'trash', 'copylink', 'favorite', 'versions', 'reveal', 'cite'])
-  assert.equal(menuItemsFor('file', { favorited: true }).find(i => i.action === 'unfavorite')?.label, '取消收藏')
-  assert.equal(menuItemsFor('file', { favorited: false }).find(i => i.action === 'favorite')?.label, '收藏')
+test('右键菜单（N1/A1/T-84）：文件菜单含 移动到/收藏/历史版本/资源管理器/分享，收藏态切换文案', () => {
+  const acts = menuItemsFor('file', { favorited: false, shareable: true }).map(i => i.action)
+  assert.deepEqual(acts, ['open', 'rename', 'move', 'trash', 'copylink', 'favorite', 'versions', 'reveal', 'cite', 'share'])
+  assert.equal(menuItemsFor('file', { favorited: true, shareable: true }).find(i => i.action === 'unfavorite')?.label, '取消收藏')
+  assert.equal(menuItemsFor('file', { favorited: false, shareable: true }).find(i => i.action === 'favorite')?.label, '收藏')
 })
 
 test('右键菜单（N1/A1）：文件夹菜单含 移动到/资源管理器，无 收藏/历史版本/文件专属项', () => {
@@ -15,8 +15,10 @@ test('右键菜单（N1/A1）：文件夹菜单含 移动到/资源管理器，�
   assert.deepEqual(acts, ['createDoc', 'createDir', 'rename', 'move', 'trash', 'reveal', 'cite'])
 })
 
-test('右键菜单（N1）：分享不可用（未登录/未开云同步）时分享项缺席，其余不变', () => {
-  assert.equal(menuItemsFor('file', { favorited: false }).some(i => i.action === 'share'), false, '分享入口已撤（A15）')
+test('右键菜单（T-84）：分享项只对文件且登录态（shareable）出现', () => {
+  assert.equal(menuItemsFor('file', { favorited: false }).some(i => i.action === 'share'), false, '未登录（shareable 缺省）不出分享项')
+  assert.equal(menuItemsFor('dir', { favorited: false, shareable: true }).some(i => i.action === 'share'), false, '文件夹无分享项')
+  assert.equal(menuItemsFor('file', { favorited: false, shareable: true }).find(i => i.action === 'share')?.label, '分享…')
 })
 
 test('右键菜单定位：跟随鼠标并夹回视口，贴边不偏出屏幕（菜单加高后仍夹回）', () => {

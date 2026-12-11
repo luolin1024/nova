@@ -19,6 +19,7 @@ export const TOOL_LABELS: Record<string, string> = {
   graph: '全局图谱',
   projects: '项目',
   learning: '学习',
+  hub: '信息中心',
 }
 
 /** 还原计划里的一条：按路径重建标签 */

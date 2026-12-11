@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { ancestorDirs, attachKids, collectDirs, flatten, moveTargets, type LazyKids } from './lazyTree.ts'
+import { ancestorDirs, attachKids, collectDirs, flatten, moveTargets, reachableDirs, shiftRange, type LazyKids } from './lazyTree.ts'
 import type { TreeNode } from './backend.ts'
 
 const dir = (path: string, children?: TreeNode[]): TreeNode => ({
@@ -59,16 +59,20 @@ test('ancestorDirs: 沿线目录链不含库根与自身', () => {
   assert.deepEqual(ancestorDirs('a/b'), ['a'], '目录路径：父链不含自己')
 })
 
-test('moveTargets: 排除被移动对象自身与子树', () => {
+test('moveTargets: 排除被移动对象自身与子树（批量=多路径一并排除）', () => {
   const tree = [dir('a', [dir('a/inner'), file('a/m.md')]), dir('a/sub', [file('a/sub/k.md')]), file('x.md')]
-  const targets = moveTargets(tree, 'a/sub')
   assert.deepEqual(
-    targets.map(n => n.path),
+    moveTargets(tree, ['a/sub']).map(n => n.path),
     ['a', 'a/inner'],
+  )
+  assert.deepEqual(
+    moveTargets(tree, ['a/sub', 'a/inner']).map(n => n.path),
+    ['a'],
+    '批量选区里每个对象与它的子树都不可作为落点',
   )
 })
 
-test('collectDirs: 逐层翻游标补全全库目录，排除被移动子树，按 path 排序', async () => {
+test('collectDirs: 逐层翻游标补全全库目录，批量排除被移动子树，按 path 排序', async () => {
   // 已载：根层 a、b；a 下还有 a/deep（未载）
   const seed = [dir('a'), dir('b')]
   const loaded: Record<string, TreeNode[]> = {
@@ -83,11 +87,57 @@ test('collectDirs: 逐层翻游标补全全库目录，排除被移动子树，�
       return Promise.resolve(layer)
     },
     seed,
-    'b/move-me',
+    ['b/move-me'],
   )
   assert.deepEqual(
     dirs.map(n => n.path),
     ['a', 'a/deep', 'b'],
     '父目录紧邻其子目录；被移动子树（b/move-me 及其 trap）整支排除',
   )
+})
+
+test('shiftRange: 同父目录内的连续可见行（含端点），跳过区间里其他父的子树行', () => {
+  const tree = [
+    file('r1.md'),
+    dir('p', [file('p/a.md'), file('p/b.md')]),
+    dir('q', [file('q/x.md')]),
+    file('r2.md'),
+  ]
+  // 可见行：r1.md, p, p/a.md, p/b.md, q, q/x.md, r2.md（p、q 展开）
+  const rows = flatten(tree, new Set(['p', 'q']))
+  assert.deepEqual(
+    shiftRange(rows, 'p/a.md', 'p/b.md'),
+    ['p/a.md', 'p/b.md'],
+  )
+  assert.deepEqual(
+    shiftRange(rows, 'p/b.md', 'p/a.md'),
+    ['p/a.md', 'p/b.md'],
+    '反向拖选同区间',
+  )
+  // 跨父：p/a.md → r2.md 同父不同 = 不串选，只选点击行
+  assert.deepEqual(
+    shiftRange(rows, 'p/a.md', 'r2.md'),
+    ['r2.md'],
+  )
+})
+
+test('shiftRange: 同父跨展开子树 = 只选兄弟行本身；锚点不在可见行 = 仅点击行', () => {
+  const tree = [dir('p', [file('p/a.md'), dir('p/sub', [file('p/sub/deep.md')]), file('p/z.md')])]
+  const rows = flatten(tree, new Set(['p', 'p/sub']))
+  // 可见行：p, p/a.md, p/sub, p/sub/deep.md, p/z.md
+  assert.deepEqual(
+    shiftRange(rows, 'p/a.md', 'p/z.md'),
+    ['p/a.md', 'p/sub', 'p/z.md'],
+    '区间 = 同父兄弟行（含中间的目录行）；子树行（p/sub/deep.md）不入选',
+  )
+  assert.deepEqual(shiftRange(rows, 'p/gone.md', 'p/z.md'), ['p/z.md'], '锚点已不在（被删）= 仅点击行')
+  assert.deepEqual(shiftRange(rows, 'p', 'q/none.md'), ['q/none.md'], '点击行不在可见行 = 仅点击行')
+})
+
+test('reachableDirs: 沿已载层走可达目录，未载层不计入子层可达', () => {
+  const tree = [dir('a'), dir('b')]
+  const kids: LazyKids = { a: [dir('a/deep')], 'a/deep': [file('a/deep/x.md')] }
+  const reach = reachableDirs(tree, kids)
+  assert.ok(reach.has('a') && reach.has('a/deep') && reach.has('b'))
+  assert.equal(reach.has('c'), false, '根层没有的目录不可达（已删）')
 })
