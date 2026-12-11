@@ -1,7 +1,9 @@
-app/src/components/SettingsDialog.tsx
-  5d19844614e24c45 48,323-325,331,368,764
 app/src/components/settings/MCPSection.tsx
   5d19844614e24c45 5
+app/src/components/settings/shared.tsx
+  73fdabaa3f8093c2 4,7-8,14,87
+app/src/components/SettingsDialog.tsx
+  5d19844614e24c45 48,323-325,331,368,764
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -19,6 +21,19 @@ app/src/components/settings/MCPSection.tsx
       "total_additions": 8,
       "total_deletions": 5,
       "accepted_lines": 2540,
+      "overriden_lines": 0
+    },
+    "73fdabaa3f8093c2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 5,
+      "total_deletions": 0,
+      "accepted_lines": 5,
       "overriden_lines": 0
     }
   }
