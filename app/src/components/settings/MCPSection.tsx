@@ -2,8 +2,8 @@ import { useEffect, useId, useState } from 'react'
 import { backend, onMcpState, type McpServerConfig, type McpServerView } from '../../lib/backend'
 import { argsToText, commandError, emptyServer, envToText, grantLabel, parseArgLines, parseEnvLines, stateBadgeClass, stateLabel, urlError, type McpGrant } from '../../lib/mcp'
 import { cls } from '../../lib/store'
+import { inputClass } from './shared'
 
-const inputClass = 'h-8 w-full rounded-sm border border-line bg-panel px-2 text-body text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint'
 const smallButton =
   'rounded-sm border border-line bg-paper px-2 py-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45'
 

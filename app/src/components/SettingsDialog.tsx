@@ -45,7 +45,7 @@ const pick = (s: AppSettings): Draft => ({
 })
 
 /**
- * 设置（Q4=A，2026-12-10 内容区全页覆盖层：占满整个内容区、非弹窗框；Esc / 关闭钮返回原界面；这版不是工作模式）。
+ * 设置（2026-12-10 Q4=A 曾为内容区全页覆盖层；2026-12-11 负责人反馈高分屏下行左右拉满太宽，改有界弹窗：max-w-5xl 居中 + bg-overlay 遮罩；Esc / 关闭钮返回原界面）。
  * 内部沿用设计波 2026-12-03 双栏（打磨五波 2026-12-04 重组）：左列分组目录（窄列、选中高亮）+ 右列内容滚动，类 VSCode。
  * 目录清单 = lib/settingsGroups（单测锁定完整性）；内容沿用 `settings/` 子组件：
  * AI=AiSection + McpSection + SkillsSection 三个子节（一个菜单完成 AI 全部设置）、
@@ -320,12 +320,15 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
   const imgDirError = folderError(draft.image_dir)
 
   return (
+    <>
+    {/* 有界弹窗：inset-0 + margin:auto + 定宽定高 = 两轴居中；前置兄弟层即遮罩 */}
+    <div aria-hidden="true" className="fixed inset-0 z-(--nova-z-modal) bg-overlay" />
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby={`${base}-title`}
       onKeyDown={onKey}
-      className="nova-fade-in fixed inset-0 z-(--nova-z-modal) flex flex-col bg-paper"
+      className="nova-fade-in fixed inset-0 z-(--nova-z-modal) m-auto flex h-[min(88vh,760px)] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-line bg-paper shadow-overlay"
     >
       <div className="flex flex-none items-center justify-between border-b border-line-soft px-5 py-3">
         <h2 id={`${base}-title`} className="text-title font-semibold text-ink">
@@ -362,7 +365,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
           ))}
         </nav>
 
-        <div className="min-w-0 flex-1 overflow-y-auto px-5 pb-4">
+        <div className="mx-auto w-full max-w-3xl overflow-y-auto px-5 pb-4">
           {group === 'appearance' && (
             <>
               <GroupTitle>外观</GroupTitle>
@@ -758,5 +761,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
         </button>
       </div>
     </div>
+    </>
   )
 }

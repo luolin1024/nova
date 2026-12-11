@@ -3,7 +3,6 @@ import type { ReactNode } from 'react'
 import type { ContributedView } from '../lib/pluginRegistry'
 import { cls, vaultName } from '../lib/store'
 import { midTruncate, readRailWide, writeRailWide } from '../lib/railWide'
-import { FeedbackDialog } from './FeedbackDialog'
 
 interface Props {
   /** 激活标签的工具 kind（统一标签页架构 2026-12-10）：笔记/网页标签 = null；钮高亮由它驱动 */

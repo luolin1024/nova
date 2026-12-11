@@ -1,17 +1,17 @@
 import type { ReactNode } from 'react'
 import { cls } from '../../lib/store'
 
-/** 设置行：左侧标题 + 说明，右侧固定宽度的控件 */
+/** 设置行：左列标题 + 说明（固定宽），右列控件（弹性、上限 md）——label 与控件紧邻，不随弹窗拉满 */
 export function Row({ label, labelledBy, hint, children }: { label: string; labelledBy: string; hint: string; children: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-6 border-b border-line-soft py-3.5 last:border-b-0">
-      <div className="min-w-0">
+    <div className="flex items-start gap-6 border-b border-line-soft py-3.5 last:border-b-0">
+      <div className="w-64 flex-none">
         <p id={labelledBy} className="text-body-lg text-ink">
           {label}
         </p>
         <p className="mt-0.5 text-caption text-faint">{hint}</p>
       </div>
-      <div className="w-56 flex-none">{children}</div>
+      <div className="min-w-0 max-w-md flex-1">{children}</div>
     </div>
   )
 }
@@ -84,4 +84,4 @@ export function fmtSyncTime(at: number | null): string {
 }
 
 export const inputClass =
-  'h-8 w-full rounded-sm border border-line bg-panel px-2 text-body text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint'
+  'h-8 w-full max-w-md rounded-sm border border-line bg-panel px-2 text-body text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint'
