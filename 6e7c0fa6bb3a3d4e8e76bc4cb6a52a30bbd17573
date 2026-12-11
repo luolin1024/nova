@@ -1,3 +1,7 @@
+app/src/components/AIPanel.tsx
+  33ff1638c505cab8 6
+app/src/lib/store.test.ts
+  33ff1638c505cab8 473
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -16,6 +20,19 @@
       "total_deletions": 36,
       "accepted_lines": 4259,
       "overriden_lines": 1
+    },
+    "33ff1638c505cab8": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 0,
+      "accepted_lines": 2,
+      "overriden_lines": 0
     }
   }
 }
