@@ -53,3 +53,18 @@ export function reduceShare(prev: ShareView, e: ShareEvent): ShareView {
       return { phase: 'revoked' }
   }
 }
+
+/** 云同步账本形状（仅取软提示要的字段；完整形状在 sync/cloud.ts，类型经 normalizeLedger 保证） */
+type LedgerLite = { enabled?: boolean; entries?: Record<string, unknown> } | null
+
+/**
+ * 打开面板时的本地软提示（T-86/§4#5）：服务端 NOTE_NOT_SYNCED(404) 是硬门槛，这里只做
+ * 开面板前的引导——云同步没开、或该笔记还没同步过（账本无 revision 行）时提前说清。
+ * ledger 未知（null = 从未开过同步）时不猜，交由服务端错误文案兜底。返回 null = 无提示。
+ */
+export function shareGateHint(ledger: LedgerLite, path: string): string | null {
+  if (!ledger || typeof ledger !== 'object') return null
+  if (!ledger.enabled) return '云同步未开启：先在设置·云同步开启并完成同步，再回来分享。'
+  if (!ledger.entries?.[path]) return '该笔记尚未同步到云端：保存并等待自动同步（或手动「立即同步」）后即可分享。'
+  return null
+}

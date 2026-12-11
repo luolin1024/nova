@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { backend } from '../../lib/backend'
 import { getState, openPath, sync, toast } from '../../lib/store'
+import { classifyAccountError } from '../../lib/account'
 import { normalizeLedger, patchLedgerFresh, type CloudConflict, type CloudLedger } from '../../lib/sync/cloud'
 import { runCloudSyncNow } from '../../lib/sync/cloudIo'
 import { applyResolve, planResolve, type ConflictChoice, type ResolveIo } from '../../lib/sync/resolve'
@@ -64,7 +65,7 @@ export function CloudSyncSection({ base }: { base: string }) {
       setCloud(next)
       if (patch.enabled) void syncNow()
     } catch (e) {
-      setCloudMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
+      setCloudMsg({ ok: false, text: classifyAccountError(e).message }) // NEED_LOGIN/NETWORK 等结构化 reject（与 Tauri 对齐）取 message
     }
   }
 
@@ -87,7 +88,7 @@ export function CloudSyncSection({ base }: { base: string }) {
           : { ok: true, text: '云同步未启用或无需同步' },
       )
     } catch (e) {
-      setCloudMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
+      setCloudMsg({ ok: false, text: classifyAccountError(e).message })
     } finally {
       setCloudBusy(false)
     }
@@ -139,7 +140,7 @@ export function CloudSyncSection({ base }: { base: string }) {
       toast(RESOLVE_TEXT[choice])
       await sync() // 副本删除/改名会改变文件清单：目录树与列表跟上来
     } catch (e) {
-      setCloudMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
+      setCloudMsg({ ok: false, text: classifyAccountError(e).message })
     } finally {
       setResolvingBusy(false)
     }

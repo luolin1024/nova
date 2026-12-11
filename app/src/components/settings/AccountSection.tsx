@@ -8,9 +8,14 @@ import {
   accountEntitlements,
   accountLogin,
   accountLogout,
+  accountRecoverConfirm,
+  accountRecoverRequest,
   accountRegister,
   accountRestore,
   accountUnbind,
+  accountUnbindConfirm,
+  accountUnbindRequest,
+  accountVerifyEmail,
 } from '../../lib/store'
 import type { AccountDevice, AccountErrorShape, AccountState, Entitlements } from '../../lib/account'
 import { LOGGED_OUT, entitlementRows } from '../../lib/account'
@@ -31,6 +36,17 @@ export function AccountSection({ base }: { base: string }) {
   const [accMsg, setAccMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [accBusy, setAccBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  /** 免登录解绑（T-86，409 设备超限唯一死锁出口）：目标设备 + 验证码 + 流程内消息 */
+  const [unbind, setUnbind] = useState<{ id: string; name: string } | null>(null)
+  const [unbindCode, setUnbindCode] = useState('')
+  const [unbindMsg, setUnbindMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  /** 找回密码（T-86，未登录可用）：idle=未开始；requested=邮件已发，等令牌 + 新密码 */
+  const [recovering, setRecovering] = useState<'idle' | 'form' | 'requested'>('idle')
+  const [recoverToken, setRecoverToken] = useState('')
+  const [recoverPassword, setRecoverPassword] = useState('')
+  /** 邮箱验证（T-86，生产态注册 email_verified=false 时出现；dev 恒 true 不走此路径） */
+  const [verifyPending, setVerifyPending] = useState(false)
+  const [verifyToken, setVerifyToken] = useState('')
   /** 权益三只读行数据（PRD 2026-12-05）：null = 拉取中/任何失败 → 三行 `--`；不进全局 store、无定时器 */
   const [ent, setEnt] = useState<Entitlements | null>(null)
 
@@ -117,6 +133,120 @@ export function AccountSection({ base }: { base: string }) {
       setAccBusy(false)
     }
   }
+  // ---------- 免登录解绑（T-86）：选设备 → 邮箱收 6 位码 → 确认解绑 → 回登录表单 ----------
+  const requestUnbind = async (d: AccountDevice) => {
+    if (!accEmail.includes('@')) {
+      setAccMsg({ ok: false, text: '请先在上方填写该账号的注册邮箱，再申请解绑验证码。' })
+      return
+    }
+    setAccBusy(true)
+    try {
+      const r = await accountUnbindRequest(accEmail, d.id)
+      if (r.ok) {
+        setUnbind({ id: d.id, name: d.name })
+        setUnbindCode('')
+        setUnbindMsg(null)
+      } else {
+        setAccMsg({ ok: false, text: r.err.message })
+      }
+    } finally {
+      setAccBusy(false)
+    }
+  }
+
+  const confirmUnbind = async () => {
+    if (!unbind) return
+    setAccBusy(true)
+    try {
+      const r = await accountUnbindConfirm(accEmail, unbind.id, unbindCode)
+      if (r.ok) {
+        setUnbind(null)
+        setLimitDevices([]) // 已解绑一台：收起面板回登录表单重登
+        setAccMsg({ ok: true, text: '设备已解绑，请重新登录。' })
+      } else {
+        setUnbindMsg({ ok: false, text: r.err.message }) // UNBIND_CODE_INVALID / DEVICE_NOT_FOUND / RATE_LIMITED 原文透传
+      }
+    } finally {
+      setAccBusy(false)
+    }
+  }
+
+  // ---------- 找回密码（T-86，未登录可用）：邮箱 → 令牌 + 新密码（服务端改密并吊销全部会话） ----------
+  const requestRecover = async () => {
+    if (!accEmail.includes('@')) {
+      setAccMsg({ ok: false, text: '请先填写注册邮箱，再发送找回邮件。' })
+      return
+    }
+    setAccBusy(true)
+    try {
+      const r = await accountRecoverRequest(accEmail)
+      if (r.ok) {
+        setRecovering('requested')
+        setRecoverToken('')
+        setRecoverPassword('')
+        setAccMsg(null)
+      } else {
+        setAccMsg({ ok: false, text: r.err.message })
+      }
+    } finally {
+      setAccBusy(false)
+    }
+  }
+
+  const confirmRecover = async () => {
+    setAccBusy(true)
+    try {
+      const r = await accountRecoverConfirm(recoverToken, recoverPassword)
+      if (r.ok) {
+        setRecovering('idle')
+        setRecoverToken('')
+        setRecoverPassword('')
+        setAccMsg({ ok: true, text: '密码已重置，请用新密码登录。' })
+      } else {
+        setAccMsg({ ok: false, text: r.err.message }) // WEAK_PASSWORD / RECOVERY_TOKEN_INVALID 原文透传
+      }
+    } finally {
+      setAccBusy(false)
+    }
+  }
+
+  // ---------- 注册（T-86）：生产态 email_verified=false → 出邮箱验证面板（dev 恒 true 直提示登录） ----------
+  const register = async () => {
+    setAccBusy(true)
+    try {
+      const r = await accountRegister(accEmail, accPassword)
+      if (r.ok) {
+        setAccPassword('')
+        if (r.email_verified) {
+          setVerifyPending(false)
+          setAccMsg({ ok: true, text: '注册成功，请登录' })
+        } else {
+          setVerifyPending(true)
+          setAccMsg({ ok: true, text: '注册成功：请查收验证邮件，粘贴令牌完成验证后登录。' })
+        }
+      } else {
+        setAccMsg({ ok: false, text: r.err.message })
+      }
+    } finally {
+      setAccBusy(false)
+    }
+  }
+
+  const confirmVerify = async () => {
+    setAccBusy(true)
+    try {
+      const r = await accountVerifyEmail(verifyToken)
+      if (r.ok) {
+        setVerifyPending(false)
+        setVerifyToken('')
+        setAccMsg({ ok: true, text: '邮箱已验证，请登录。' })
+      } else {
+        setAccMsg({ ok: false, text: r.err.message }) // VERIFICATION_TOKEN_INVALID 原文透传
+      }
+    } finally {
+      setAccBusy(false)
+    }
+  }
 
   const canSubmit = accEmail.includes('@') && accPassword.length > 0 && !accBusy
 
@@ -124,6 +254,30 @@ export function AccountSection({ base }: { base: string }) {
     <>
       {acc.state === 'logged_out' ? (
         <>
+          {verifyPending && (
+            <div role="status" className="mb-2 rounded-md border border-accent bg-paper-deep px-3 py-2.5">
+              <p className="text-small text-muted">
+                验证邮件已发送到 {accEmail}。粘贴邮件中的验证令牌完成邮箱验证（1 天内有效；开发环境在服务端控制台查看令牌）。
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  value={verifyToken}
+                  onChange={e => setVerifyToken(e.target.value)}
+                  placeholder="验证令牌"
+                  aria-label="邮箱验证令牌"
+                  className={inputClass}
+                />
+                <button
+                  type="button"
+                  disabled={accBusy || !verifyToken.trim()}
+                  onClick={() => void confirmVerify()}
+                  className="flex-none rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse disabled:opacity-45"
+                >
+                  验证邮箱
+                </button>
+              </div>
+            </div>
+          )}
           <Row label="邮箱" labelledBy={`${base}-acc-email`} hint="注册即登录同一入口；密码找回走邮件">
             <input
               id={`${base}-acc-email`}
@@ -136,43 +290,129 @@ export function AccountSection({ base }: { base: string }) {
               className={inputClass}
             />
           </Row>
-          <Row label="密码" labelledBy={`${base}-acc-password`} hint="至少 8 位，同时包含字母与数字">
-            <input
-              id={`${base}-acc-password`}
-              type="password"
-              autoComplete="current-password"
-              value={accPassword}
-              onChange={e => setAccPassword(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter' && canSubmit) void accAction(() => accountLogin(accEmail, accPassword))
-              }}
-              className={inputClass}
-            />
-          </Row>
+          {recovering === 'idle' ? (
+            <Row label="密码" labelledBy={`${base}-acc-password`} hint="至少 8 位，同时包含字母与数字">
+              <input
+                id={`${base}-acc-password`}
+                type="password"
+                autoComplete="current-password"
+                value={accPassword}
+                onChange={e => setAccPassword(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && canSubmit) void accAction(() => accountLogin(accEmail, accPassword))
+                }}
+                className={inputClass}
+              />
+            </Row>
+          ) : (
+            <>
+              {recovering === 'form' && (
+                <p role="status" className="my-2 text-caption text-muted">输入注册邮箱，我们会发送找回邮件（找回令牌 1 小时内有效）。</p>
+              )}
+              {recovering === 'requested' && (
+                <>
+                  <p role="status" className="my-2 text-caption text-muted">
+                    找回邮件已发送到 {accEmail}：粘贴邮件中的找回令牌并设置新密码（1 小时内有效；开发环境在服务端控制台查看令牌）。
+                  </p>
+                  <Row label="找回令牌" labelledBy={`${base}-rec-token`} hint="邮件链接里的令牌，原样粘贴">
+                    <input
+                      id={`${base}-rec-token`}
+                      value={recoverToken}
+                      onChange={e => setRecoverToken(e.target.value)}
+                      spellCheck={false}
+                      className={inputClass}
+                    />
+                  </Row>
+                  <Row label="新密码" labelledBy={`${base}-rec-password`} hint="至少 8 位，同时包含字母与数字">
+                    <input
+                      id={`${base}-rec-password`}
+                      type="password"
+                      autoComplete="new-password"
+                      value={recoverPassword}
+                      onChange={e => setRecoverPassword(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && recoverToken.trim() && recoverPassword.length > 0) void confirmRecover()
+                      }}
+                      className={inputClass}
+                    />
+                  </Row>
+                </>
+              )}
+            </>
+          )}
           <div className="flex items-center justify-end gap-3 py-3">
             {accMsg && (
               <p role={accMsg.ok ? 'status' : 'alert'} className={`min-w-0 flex-1 truncate text-right text-caption ${accMsg.ok ? 'text-faint' : 'text-danger'}`}>
                 {accMsg.text}
               </p>
             )}
-            <button
-              type="button"
-              disabled={!canSubmit}
-              aria-busy={accBusy}
-              onClick={() => void accAction(() => accountRegister(accEmail, accPassword), '注册成功，请登录')}
-              className="rounded-sm border border-line bg-paper px-3 py-1.5 text-small font-medium text-ink hover:border-accent hover:text-accent-ink disabled:opacity-45"
-            >
-              注册
-            </button>
-            <button
-              type="button"
-              disabled={!canSubmit}
-              aria-busy={accBusy}
-              onClick={() => void accAction(() => accountLogin(accEmail, accPassword))}
-              className="rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse hover:bg-accent-hover disabled:opacity-45"
-            >
-              登录
-            </button>
+            {recovering === 'idle' ? (
+              <>
+                <button
+                  type="button"
+                  disabled={accBusy}
+                  onClick={() => {
+                    setRecovering('form')
+                    setAccMsg(null)
+                  }}
+                  className="mr-auto text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink disabled:opacity-45"
+                >
+                  忘记密码？
+                </button>
+                <button
+                  type="button"
+                  disabled={!canSubmit}
+                  aria-busy={accBusy}
+                  onClick={() => void register()}
+                  className="rounded-sm border border-line bg-paper px-3 py-1.5 text-small font-medium text-ink hover:border-accent hover:text-accent-ink disabled:opacity-45"
+                >
+                  注册
+                </button>
+                <button
+                  type="button"
+                  disabled={!canSubmit}
+                  aria-busy={accBusy}
+                  onClick={() => void accAction(() => accountLogin(accEmail, accPassword))}
+                  className="rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse hover:bg-accent-hover disabled:opacity-45"
+                >
+                  登录
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={accBusy}
+                  onClick={() => {
+                    setRecovering('idle')
+                    setAccMsg(null)
+                  }}
+                  className="mr-auto text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink disabled:opacity-45"
+                >
+                  返回登录
+                </button>
+                <button
+                  type="button"
+                  disabled={accBusy || !accEmail.includes('@')}
+                  aria-busy={accBusy}
+                  onClick={() => void requestRecover()}
+                  className="rounded-sm border border-line bg-paper px-3 py-1.5 text-small font-medium text-ink hover:border-accent hover:text-accent-ink disabled:opacity-45"
+                >
+                  发送找回邮件
+                </button>
+                {recovering === 'requested' && (
+                  <button
+                    type="button"
+                    disabled={accBusy || !recoverToken.trim() || recoverPassword.length === 0}
+                    aria-busy={accBusy}
+                    onClick={() => void confirmRecover()}
+                    className="rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse disabled:opacity-45"
+                  >
+                    重置密码
+                  </button>
+                )}
+              </>
+            )}
           </div>
           {limitDevices.length > 0 && (
             <div role="alert" className="my-2 rounded-md border border-danger bg-paper-deep px-3 py-2.5">
@@ -188,12 +428,7 @@ export function AccountSection({ base }: { base: string }) {
                     <button
                       type="button"
                       disabled={accBusy}
-                      onClick={() =>
-                        setAccMsg({
-                          ok: false,
-                          text: '解绑需要登录态：请先在对应设备上退出登录或解绑，再回来登录本设备。',
-                        })
-                      }
+                      onClick={() => void requestUnbind(d)}
                       className="flex-none text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-danger disabled:opacity-45"
                     >
                       解绑
@@ -201,6 +436,46 @@ export function AccountSection({ base }: { base: string }) {
                   </li>
                 ))}
               </ul>
+              {unbind && (
+                <div className="mt-2 rounded-sm border border-line bg-panel px-3 py-2.5">
+                  <p className="text-caption text-muted">
+                    正在解绑「{unbind.name}」：验证码已发送到 {accEmail}（10 分钟内有效；开发环境在服务端控制台查看验证码）。
+                  </p>
+                  {unbindMsg && (
+                    <p role="alert" className="mt-1 text-caption text-danger">
+                      {unbindMsg.text}
+                    </p>
+                  )}
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      value={unbindCode}
+                      onChange={e => setUnbindCode(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && unbindCode.trim()) void confirmUnbind()
+                      }}
+                      placeholder="6 位验证码"
+                      aria-label="解绑验证码"
+                      className={inputClass}
+                    />
+                    <button
+                      type="button"
+                      disabled={accBusy || !unbindCode.trim()}
+                      onClick={() => void confirmUnbind()}
+                      className="flex-none rounded-sm bg-danger px-3 py-1.5 text-small font-medium text-inverse disabled:opacity-45"
+                    >
+                      确认解绑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={accBusy}
+                      onClick={() => setUnbind(null)}
+                      className="flex-none text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink disabled:opacity-45"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </>
