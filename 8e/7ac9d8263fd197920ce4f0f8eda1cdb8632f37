@@ -1,0 +1,49 @@
+app/src/components/FileTree.tsx
+  d1acaf334240b9e2 869
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "8e7ac9d8263fd197920ce4f0f8eda1cdb8632f37",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 848,
+      "total_deletions": 51,
+      "accepted_lines": 15062,
+      "overriden_lines": 2
+    },
+    "b2639f267e7a1368": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2656a-37a7-70a3-b101-f7cb44004c71",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 60,
+      "total_deletions": 52,
+      "accepted_lines": 74,
+      "overriden_lines": 0
+    },
+    "d1acaf334240b9e2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2653f-542a-7645-bc84-0993912db058",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 8,
+      "accepted_lines": 894,
+      "overriden_lines": 0
+    }
+  }
+}
