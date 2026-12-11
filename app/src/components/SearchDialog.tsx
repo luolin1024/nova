@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { backend, type SearchHit } from '../lib/backend'
+import { markTask } from '../lib/onboarding'
 import { cls } from '../lib/store'
 
 /** 命中高亮：查询词在摘要处包 <mark>（PRD s22.1：搜索「双链」命中 <mark> 高亮） */
@@ -43,6 +44,7 @@ export function SearchDialog({ open, root, onClose, onOpen }: Props) {
     }
     let alive = true
     const t = setTimeout(() => {
+      markTask('search') // T-77 埋点：真的跑了一次全局搜索（防抖已过）
       backend
         .search(root ?? '', q)
         .then(r => alive && setHits(r))

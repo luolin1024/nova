@@ -111,6 +111,7 @@ import {
 import { isWebPath } from './lib/web'
 import { previewKind } from './lib/fileTypes'
 import { isToolPath, toolKind } from './lib/tabLayout'
+import { restartOnboarding } from './lib/onboarding'
 import { AIPanel } from './components/AIPanel'
 import { ConversationList } from './components/ConversationList'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
@@ -126,6 +127,7 @@ import { PluginPanel } from './components/PluginPanel'
 import { PropsBar } from './components/PropsBar'
 import { TabStrip } from './components/TabStrip'
 import { WindowChrome } from './components/WindowChrome'
+import { Onboarding } from './components/Onboarding'
 import { TodosView } from './components/TodosView'
 import { HoverPreview } from './components/HoverPreview'
 import { VersionsDialog } from './components/VersionsDialog'
@@ -811,6 +813,7 @@ function Shell() {
       { id: 'chat', label: '打开 AI助手', run: () => openToolTab('ai') },
       { id: 'timers', label: '打开定时任务', run: () => openToolTab('timers') },
       { id: 'todos', label: '打开任务清单', run: () => openToolTab('todos') },
+      { id: 'onboard', label: '重看「三分钟上手」引导', run: () => restartOnboarding() },
       { id: 'vault', label: '切换知识库', run: () => toggle('vaultMenuOpen') },
       ...contributions.map(c => ({
         id: `contribution:${c.view}`,
@@ -1076,6 +1079,7 @@ function Shell() {
           />
         )}
 
+        <Onboarding />
         {root ? (
           /* 右区（统一标签页架构）：顶部带两格（标签条带｜三键专属盒）+ 内容行（列2｜右槽——右槽只在笔记/网页标签在场） */
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">

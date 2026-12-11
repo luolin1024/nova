@@ -15,6 +15,7 @@ import type { AiStep } from './aiPanel'
 import { telemetry } from './telemetry'
 import { remoteIndexAllowed } from './embedConsent'
 import { applyFrontmatter, type Props as FrontmatterProps } from './frontmatter'
+import { armRoot, markTask } from './onboarding'
 import { formatMarkdown } from './prettierFormat'
 import type { PluginInfo } from './plugins/manifest'
 import type { RegisteredCommand } from './plugins/bridge'
@@ -1087,6 +1088,8 @@ export async function openVault(root: string, origin?: 'sample_library'): Promis
   if (seq !== navSeq) return
   const r = activeTab ? await readIn(root, activeTab.path, true) : null
   if (seq !== navSeq) return
+  // T-77：示例库入口挂上引导（清单只在该库出现；跳过/全部完成即不再出现）
+  if (origin === 'sample_library') armRoot(root)
   set({
     booted: true,
     root,
@@ -1382,6 +1385,7 @@ export async function trashPath(path: string): Promise<void> {
   // 停掉自动保存，否则它会把刚删掉的文件又写回来
   window.clearTimeout(autosaveTimer)
   await backend.trashPath(s.root, path)
+  markTask('trash') // T-77 埋点：删除到回收站（永久删除不计）
   await afterDelete(path)
 }
 
@@ -2152,12 +2156,14 @@ function fail(e: unknown): AccountOutcome {
   return { ok: false, err }
 }
 
-export async function accountRegister(email: string, password: string): Promise<AccountOutcome> {
+export type RegisterOutcome = { ok: true; email_verified: boolean } | { ok: false; err: AccountErrorShape }
+
+export async function accountRegister(email: string, password: string): Promise<RegisterOutcome> {
   try {
-    await backend.accountRegister(email, password)
-    return { ok: true, state: state.account } // 注册成功不自动登录：回登录表单
+    const r = await backend.accountRegister(email, password)
+    return { ok: true, email_verified: r.email_verified } // 注册成功不自动登录：回登录表单
   } catch (e) {
-    return fail(e)
+    return { ok: false, err: classifyAccountError(e) }
   }
 }
 
@@ -2250,6 +2256,54 @@ export async function accountCancelDelete(): Promise<AccountOutcome> {
     return { ok: true, state: next }
   } catch (e) {
     return fail(e)
+  }
+}
+
+// 免登录解绑 / 找回 / 邮箱验证（免登录端点，不动会话镜像；错误码与文案由 Rust 原样透传）
+export type PlainOutcome = { ok: true } | { ok: false; err: AccountErrorShape }
+
+export async function accountUnbindRequest(email: string, deviceId: string): Promise<PlainOutcome> {
+  try {
+    await backend.accountUnbindRequest(email, deviceId)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, err: classifyAccountError(e) }
+  }
+}
+
+export async function accountUnbindConfirm(email: string, deviceId: string, code: string): Promise<PlainOutcome> {
+  try {
+    await backend.accountUnbindConfirm(email, deviceId, code)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, err: classifyAccountError(e) }
+  }
+}
+
+export async function accountRecoverRequest(email: string): Promise<PlainOutcome> {
+  try {
+    await backend.accountRecoverRequest(email)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, err: classifyAccountError(e) }
+  }
+}
+
+export async function accountRecoverConfirm(token: string, newPassword: string): Promise<PlainOutcome> {
+  try {
+    await backend.accountRecoverConfirm(token, newPassword)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, err: classifyAccountError(e) }
+  }
+}
+
+export async function accountVerifyEmail(token: string): Promise<PlainOutcome> {
+  try {
+    await backend.accountVerifyEmail(token)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, err: classifyAccountError(e) }
   }
 }
 
