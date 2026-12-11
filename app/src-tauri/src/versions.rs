@@ -4,6 +4,7 @@ use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::db::Db;
 use crate::notes;
@@ -23,7 +24,7 @@ const AUTO_INTERVAL_SECS: i64 = 300;
 /// 每篇保留的版本数
 const KEEP: i64 = 200;
 
-#[derive(Serialize)]
+#[derive(TS, Serialize)]
 pub struct VersionInfo {
     pub id: i64,
     pub kind: String,

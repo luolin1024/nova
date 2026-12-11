@@ -2,13 +2,14 @@
 
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::ai::chunk::{self};
 use crate::ai::vector::{SqliteVectors, VectorStore};
 use crate::util::blake3_hex;
 
 /// 检索命中的一块
-#[derive(Clone, Debug, PartialEq)]
+#[derive(TS, Clone, Debug, PartialEq)]
 pub struct Hit {
     pub chunk_id: String,
     pub doc_path: String,
@@ -23,7 +24,7 @@ pub struct Hit {
 }
 
 /// 交给界面的命中（`backend.ts` 的 `ChunkHit`；ADR-053 起在 Pi 通道的落库载荷里原样往返，也需要 Deserialize）
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(TS, Clone, Debug, Serialize, Deserialize)]
 pub struct ChunkHit {
     pub path: String,
     pub title: String,

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::index;
 use crate::state::{self, App};
@@ -13,7 +14,7 @@ use crate::util::Res;
 pub static TF_EARLY_STOP: AtomicUsize = AtomicUsize::new(0);
 pub static TF_FALLBACK: AtomicUsize = AtomicUsize::new(0);
 
-#[derive(Serialize)]
+#[derive(TS, Serialize)]
 pub struct SearchHit {
     pub path: String,
     pub title: String,
@@ -22,7 +23,7 @@ pub struct SearchHit {
     pub score: f32,
 }
 
-#[derive(Serialize)]
+#[derive(TS, Serialize)]
 pub struct NoteRef {
     pub path: String,
     pub title: String,
@@ -30,7 +31,7 @@ pub struct NoteRef {
     pub dangling: bool,
 }
 
-#[derive(Serialize)]
+#[derive(TS, Serialize)]
 pub struct NoteInfo {
     pub backlinks: Vec<NoteRef>,
     pub forward: Vec<NoteRef>,
@@ -39,7 +40,7 @@ pub struct NoteInfo {
     pub props: Vec<(String, String)>,
 }
 
-#[derive(Serialize)]
+#[derive(TS, Serialize)]
 pub struct TagCount {
     pub tag: String,
     pub count: i64,

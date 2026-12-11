@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::index;
 use crate::state::{self, App};
@@ -30,7 +31,7 @@ pub struct Text {
     pub style: Style,
 }
 
-#[derive(Serialize)]
+#[derive(TS, Serialize)]
 pub struct ReadResult {
     pub content: String,
     /// 读到时内容的 blake3；保存时原样传回做冲突检测
@@ -41,7 +42,7 @@ pub struct ReadResult {
     pub size: u64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(TS, Debug, Serialize, Deserialize)]
 pub struct SaveResult {
     /// 保存后文件内容的 blake3
     pub hash: String,

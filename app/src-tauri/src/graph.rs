@@ -2,6 +2,7 @@
 
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde::Serialize;
+use ts_rs::TS;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -9,7 +10,7 @@ use crate::index;
 use crate::state::{self, App};
 use crate::util::{root_key, Res};
 
-#[derive(Serialize, Clone)]
+#[derive(TS, Serialize, Clone)]
 pub struct GraphNode {
     pub id: i64,
     pub path: String,
@@ -20,13 +21,13 @@ pub struct GraphNode {
     pub dangling: bool,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(TS, Serialize, Clone)]
 pub struct GraphEdge {
     pub src: i64,
     pub dst: i64,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(TS, Serialize, Clone)]
 pub struct GraphData {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,

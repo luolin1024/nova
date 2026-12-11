@@ -11,6 +11,7 @@ use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use serde_json::Value;
 use tauri::Manager;
 
@@ -30,7 +31,7 @@ const MAX_CONCURRENT: usize = 4;
 // ---------- 配置与持久化 ----------
 
 /// 每个外部 Server 的配置（settings.json 的 `mcp.servers`，按 name 唯一）
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(TS, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct McpServerConfig {
     pub name: String,
@@ -99,7 +100,7 @@ impl McpServerConfig {
 }
 
 /// settings.json 的 mcp 段
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(TS, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct McpSettings {
     pub servers: Vec<McpServerConfig>,

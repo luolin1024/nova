@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use std::thread::JoinHandle;
 
 use regex::Regex;
+use ts_rs::TS;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
@@ -39,7 +40,7 @@ pub(crate) static MD_LINK_RE: LazyLock<Regex> =
 /// - `C#`、`abc#def`、`（#括号）` 都不算。与前端 `links.ts` / `editorWiki.ts` 同一语义。
 static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\s)#([\p{L}\p{N}_/-]+)").unwrap());
 
-#[derive(Serialize, Clone)]
+#[derive(TS, Serialize, Clone)]
 pub struct NoteMeta {
     pub path: String,
     pub title: String,

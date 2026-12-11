@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use tauri::Manager;
 
 use crate::notes;
@@ -22,7 +23,7 @@ const MAX_RECENT: usize = 10;
 static LOCK: Mutex<()> = Mutex::new(());
 
 /// 与 `backend.ts` 的 `AppSettings` 一一对应（snake_case）。缺失字段取默认值。
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(TS, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
     /// 最近打开的知识库，最近的在前，最多 10 条
@@ -106,7 +107,7 @@ pub struct AppSettings {
 /// 一个 AI 模型档案（多模型档案制 2026-12-09）：端点 + 模型三件套 + 思考深度 + 上下文上限。
 /// Key 不在这里——按档案 id（alias）分存系统钥匙串（`ai/mod.rs`）；旧单配置经 read_file
 /// 的迁移落成首个档案（id 固定 `default`，旧 Key 走钥匙串 fallback，见 ai::key_for_profile）
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(TS, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AiProfile {
     pub id: String,
@@ -139,7 +140,7 @@ impl Default for AiProfile {
 }
 
 /// 一份标签条布局：与前端 `lib/tabLayout.ts` 的落盘形状一致（`backend.ts` 的 `TabLayout`）
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(TS, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TabLayout {
     pub tabs: Vec<String>,
     pub active: Option<String>,
@@ -151,7 +152,7 @@ pub struct TabLayout {
 pub const OFFICIAL_PLUGIN_IDS: [&str; 3] = ["official.projects", "official.automation", "official.learning"];
 
 /// 账号域设置。API 地址是配置常量（PRD server.api_base：注入、禁硬编码），占位默认由负责人后续填真值
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(TS, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AccountSettings {
     pub api_base: String,

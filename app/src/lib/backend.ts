@@ -16,15 +16,9 @@ export const isTauri = '__TAURI_INTERNALS__' in window
 
 // ---------- 类型（与 src-tauri 的 serde 结构一一对应，字段 snake_case） ----------
 
-export interface NoteMeta {
-  path: string
-  title: string
-  size: number
-  /** 秒 */
-  mtime: number
-  created_at: number
-  updated_at: number
-}
+/** 清单项（与 index.rs 的 NoteMeta 对应；ts-rs 生成，勿手改） */
+import type { NoteMeta } from './generated/NoteMeta'
+export type { NoteMeta }
 
 export interface NoteRef {
   path: string
@@ -349,14 +343,9 @@ export interface AiIndexStatus {
   queued: number
 }
 
-export interface ChunkHit {
-  path: string
-  title: string
-  chunk_id: string
-  text: string
-  score: number
-  heading: string | null
-}
+/** 交给界面的检索命中（与 ai/store.rs 的 ChunkHit 对应；ts-rs 生成，勿手改） */
+import type { ChunkHit } from './generated/ChunkHit'
+export type { ChunkHit }
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant'
@@ -1938,9 +1927,10 @@ export const backend = {
 
   // ---------- 账号（W3a / ADR-049）：全部 HTTP 在 Rust 侧执行，WebView 不发跨域请求 ----------
 
-  accountRegister(email: string, password: string): Promise<void> {
+  /** 注册成功返回 email_verified（生产态 false → 前端出邮箱验证面板；dev 恒 true） */
+  accountRegister(email: string, password: string): Promise<{ email_verified: boolean }> {
     if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
-    return invoke<void>('account_register', { email, password })
+    return invoke<{ email_verified: boolean }>('account_register', { email, password })
   },
   /** 登录成功返回 logged_in 态；失败 reject 的是 AccountBackendError（设备超限带 devices） */
   accountLogin(email: string, password: string): Promise<AccountBackendState> {
@@ -1984,6 +1974,29 @@ export const backend = {
   accountEntitlements(): Promise<Entitlements> {
     if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<Entitlements>('account_entitlements')
+  },
+  /** 免登录解绑·验证码请求（409 设备超限死锁出口；6 位码 10 分钟，dev 态打服务端控制台） */
+  accountUnbindRequest(email: string, deviceId: string): Promise<void> {
+    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    return invoke<void>('account_unbind_request', { email, deviceId })
+  },
+  accountUnbindConfirm(email: string, deviceId: string, code: string): Promise<void> {
+    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    return invoke<void>('account_unbind_confirm', { email, deviceId, code })
+  },
+  /** 密码找回·请求令牌（1 小时有效；服务端响应固定文案不泄露注册状态） */
+  accountRecoverRequest(email: string): Promise<void> {
+    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    return invoke<void>('account_recover_request', { email })
+  },
+  accountRecoverConfirm(token: string, newPassword: string): Promise<void> {
+    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    return invoke<void>('account_recover_confirm', { token, newPassword })
+  },
+  /** 邮箱验证令牌核销（生产态注册流程） */
+  accountVerifyEmail(token: string): Promise<void> {
+    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    return invoke<void>('account_verify_email', { token })
   },
 
   // ---------- WebDAV 受控网络桥（ADR-052）：网络 I/O 全在 Rust 侧 ----------
@@ -2164,14 +2177,9 @@ export interface VisibleFileData {
   data: string
 }
 
-/** 回收站条目（与 vault.rs 的 TrashEntry 对应） */
-export interface TrashEntry {
-  path: string
-  is_dir: boolean
-  /** 秒 */
-  mtime: number
-  size: number
-}
+/** 回收站条目（与 vault.rs 的 TrashEntry 对应；ts-rs 生成，勿手改） */
+import type { TrashEntry } from './generated/TrashEntry'
+export type { TrashEntry }
 
 /** 订阅内置向量模型的下载进度事件；非桌面版返回空的退订函数 */
 export function onAiModelEvent(handler: (payload: AiModelEvent) => void): Promise<UnlistenFn> {
@@ -2378,4 +2386,10 @@ export function aiRetrieveCancel(): void {
 export function aiListModelsCoded(params?: { profile_id?: string; base_url?: string; chat_model?: string; api_protocol?: ApiProtocol; api_key?: string }): Promise<{ ok: boolean; models: string[]; error: string | null; code: string | null }> {
   if (!isTauri) return Promise.resolve({ ok: false, models: [], error: '浏览器预览不可用', code: null })
   return invoke('ai_list_models', { ...params })
+}
+/** T-27 Information Hub：受控网络取数（壳命令 hub_fetch，desktop main 进程 net.fetch）；
+ *  浏览器演示回退无网络面，直接拒绝 */
+export function hubFetch(url: string): Promise<{ status: number; body: string }> {
+  if (!isTauri) return Promise.reject(new Error('信息中心拉取需要桌面版'))
+  return invoke<{ status: number; body: string }>('hub_fetch', { url })
 }

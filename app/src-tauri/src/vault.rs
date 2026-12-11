@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
 use rusqlite::OptionalExtension;
+use ts_rs::TS;
 use serde::Serialize;
 
 use crate::graph;
@@ -1371,7 +1372,7 @@ fn physical_delete(full: &Path, is_dir: bool) -> std::io::Result<()> {
 
 /// 预览读取（六项打磨 2026-12-06）：可见类型文件的只读通道（IPC 写路径仍锁 .md 不动）。
 /// 扩展名必须在启用清单内、大小 ≤ 20MB；正文 base64 回传（前端按 kind 选预览器）
-#[derive(Serialize, Debug)]
+#[derive(TS, Serialize, Debug)]
 pub struct VisibleFile {
     pub name: String,
     /// 预览类别：image / pdf / txt / docx / xlsx
@@ -1402,7 +1403,7 @@ pub fn read_visible(root: &str, path: &str, visible: &[String]) -> Res<VisibleFi
 // ---- 回收站（.trash，B11）：列出 / 恢复 / 彻底删除 / 清空。----
 // `.trash` 以点开头，`safe_join` 会拒绝，路径校验在这里手工做等价检查（不信任 WebView 传来的字符串）。
 
-#[derive(Serialize)]
+#[derive(TS, Serialize)]
 pub struct TrashEntry {
     /// .trash 内相对路径（恢复 / 彻底删除时原样传回）
     pub path: String,
