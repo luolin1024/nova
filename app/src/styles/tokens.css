@@ -119,7 +119,6 @@
   /* ---- 尺寸：布局的固定值（打磨 4 B：标签上移进标题栏，原 tabbar 行并入窗口顶） ---- */
   --nova-size-titlebar: 40px;
   --nova-size-ribbon: 44px;
-  --nova-size-tabbar: 42px;
   --nova-size-docbar: 36px;
   --nova-size-rail: 40px;
   --nova-size-statusbar: 28px;

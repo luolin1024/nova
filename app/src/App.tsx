@@ -944,8 +944,10 @@ function Shell() {
             },
             null,
           )
-          .catch(() => {
+          .catch(e => {
             failed = true
+            // T-43：invoke 拒绝（网关断连/后端未就绪等）不能静默吞成空串——显式 toast 后仍按失败口径返回
+            toast(`AI 生成失败：${e instanceof Error ? e.message : String(e)}`)
             resolve('')
           })
       })
