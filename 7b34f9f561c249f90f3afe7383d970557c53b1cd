@@ -1,11 +1,13 @@
+"b/docs/review/2026-12-12-/351/235/231/351/273/230/345/244/261/350/264/245/346/216/222/346/237/245.md"
+  ecc8b8c9cc6fc734 1-53
+docs/error-handling.md
+  5d19844614e24c45 1-33
+docs/review/2026-12-12-闈欓粯澶辫触鎺掓煡.md
+  5d19844614e24c45 1-53
 TASKS.md
   d1acaf334240b9e2 14,19,36,102,119-124,130,139,175,201
   aba46c535259d61d 35
   5d19844614e24c45 66
-docs/error-handling.md
-  5d19844614e24c45 1-33
-docs/review/2026-12-12-静默失败排查.md
-  5d19844614e24c45 1-53
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -62,6 +64,19 @@ docs/review/2026-12-12-静默失败排查.md
       "total_additions": 0,
       "total_deletions": 0,
       "accepted_lines": 14,
+      "overriden_lines": 0
+    },
+    "ecc8b8c9cc6fc734": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 53,
+      "total_deletions": 0,
+      "accepted_lines": 53,
       "overriden_lines": 0
     }
   }
