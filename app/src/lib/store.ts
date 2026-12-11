@@ -167,8 +167,6 @@ export interface State {
   aiSessions: Record<number, AiSession>
   /** 当前活跃会话句柄 id（null = 无会话）：坞内呈现即当前会话，流式中切换模式不停轮 */
   aiActiveId: number | null
-  /** 程序化外发消息队列（批注反馈等）：入队即打开坞，活跃会话的窗格逐条取出按普通消息发送 */
-  aiOutbox: string[]
   /** 会话清单镜像（ai_conversations；refreshAiConversations 维护）：AI 会话模式列表与坞历史下拉同源 */
   aiConvs: AiConversationInfo[]
   /** 任务清单筛选（s23.1 断言补齐：原先 useState 随模式切换重挂载重置——提升进 store 会话态，跨模式保持，不持久化） */
@@ -288,7 +286,6 @@ const initial: State = {
   learningChat: null,
   aiSessions: {},
   aiActiveId: null,
-  aiOutbox: [],
   aiConvs: [],
   todosFilter: 'all',
   updateReady: null,
@@ -1771,22 +1768,6 @@ export async function deleteAiConversation(root: string, convId: number): Promis
     if (s.conversationId === convId) dropSession(Number(id))
   }
   await refreshAiConversations(root)
-}
-
-/** 程序化外发（批注反馈、后续接入）：入队并呈现对话表面（AI 会话模式 = 确保活跃会话；其余 = 开坞），
- *  活跃会话的窗格空闲时逐条取出按普通消息发送 */
-export function pushAiOutbox(text: string): void {
-  if (activeTool() === 'ai') ensureActiveConversation()
-  else openAiDock()
-  set(s => ({ aiOutbox: [...s.aiOutbox, text] }))
-}
-
-/** 活跃会话的窗格取走队首一条；空队列返回 null */
-export function shiftAiOutbox(): string | null {
-  if (state.aiOutbox.length === 0) return null
-  const [first] = state.aiOutbox
-  set(s => ({ aiOutbox: s.aiOutbox.slice(1) }))
-  return first
 }
 
 // ---------- 统一标签条（2026-12-04 打磨五波，`24` §7.2 两列简化版；四宫格已裁） ----------

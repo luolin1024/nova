@@ -470,7 +470,7 @@ test('显式引用文档（N1）：切库清空引用清单（D1 同口径）', 
   await store.openVault(demo.root)
 })
 
-test('会话流状态按会话隔离（工作模式重构 PRD §0.3 多会话并行沿用）：单一活跃会话，坞与 AI 会话模式同源；外发队列逐条消费', async () => {
+test('会话流状态按会话隔离（工作模式重构 PRD §0.3 多会话并行沿用）：单一活跃会话，坞与 AI 会话模式同源', async () => {
   await store.openVault(demo.root)
   const activeBefore = store.getState().activeId
   // 初始无会话
@@ -500,12 +500,6 @@ test('会话流状态按会话隔离（工作模式重构 PRD §0.3 多会话并
   store.openToolTab('ai')
   await until(() => store.getState().tabs.find(t => t.id === store.getState().activeId)?.path === 'tool:ai')
   assert.equal(store.getState().tabs.find(t => t.id === store.getState().activeId)?.path, 'tool:ai', '顶栏图标回 AI 标签')
-  store.pushAiOutbox('第一条')
-  store.pushAiOutbox('第二条')
-  assert.deepEqual(store.getState().aiOutbox, ['第一条', '第二条'])
-  assert.equal(store.shiftAiOutbox(), '第一条')
-  assert.equal(store.shiftAiOutbox(), '第二条')
-  assert.equal(store.shiftAiOutbox(), null)
   await store.openVault(demo.root)
 })
 

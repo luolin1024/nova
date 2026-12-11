@@ -3,7 +3,7 @@ import { backend, onMcpConfirm, onSkillsChanged, onVaultEvent, type AiStatus, ty
 import { aiProviderOf, telemetry } from '../lib/telemetry'
 import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
-import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setAiOverride, shiftAiOutbox, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession, type LearningChatContext } from '../lib/store'
+import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setAiOverride, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession, type LearningChatContext } from '../lib/store'
 import { buildChapterCiteContext, learningNoteTitle, socraticSystemPrompt } from '../lib/learning'
 import { buildCitationContext, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
 import { parseMentionToken, rankNotes, removeMention, type MentionToken } from '../lib/noteMatch'
@@ -943,14 +943,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     }
     void ask(value, '')
   }
-
-  // 程序化外发（批注反馈等 pushAiOutbox 入队）：只有持有活跃会话的这个表面消费，空闲时逐条取出按普通消息发送
-  useEffect(() => {
-    if (streaming || getState().aiActiveId !== sessionKey) return
-    const next = shiftAiOutbox()
-    if (next) send(next)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages.length, streaming])
 
   const configured = status?.configured ?? false
   const newChat = () => presentConversation(null)
