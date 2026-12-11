@@ -1,0 +1,7 @@
+allowBuilds:
+  electron: true
+  # electron-builder 的传递依赖，占位配置阶段不打安装包，无需其 postinstall
+  electron-winstaller: false
+minimumReleaseAgeExclude:
+  # Electron 官方运行时，发布通道按日批量出版（45.6.2 出于 cutoff 10h），信任放行
+  - electron@45.6.2

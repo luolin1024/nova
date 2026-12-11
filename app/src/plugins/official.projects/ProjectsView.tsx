@@ -1,0 +1,1195 @@
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
+import { backend, type ActivityView, type ProjectView, type Priority, type TaskStatus, type TaskView } from '../../lib/backend'
+import { cls, toast } from '../../lib/store'
+import {
+  PRIORITY_LABELS,
+  PROJECT_STATUS_LABELS,
+  TASK_STATUS_LABELS,
+  breakdownPrompt,
+  monthGrid,
+  parseSuggestions,
+  priorityPrompt,
+  summaryPrompt,
+  today,
+  type Suggestion,
+} from '../../lib/projects'
+import { RunPanel } from './RunPanel'
+
+/** 项目视图顶层正交字段（PRD 2026-12-06）：项目列表页 + 项目详情页（看板/日历/时间线/文档/AI 助手）。
+ * 全部数据经 projects.rs 命令面；活动时间线由 Rust 在状态变更时写入，这里只读。 */
+
+interface Props {
+  root: string
+  /** 知识库笔记清单（文档关联区数据源） */
+  metas: { path: string; title: string }[]
+  /** 打开关联文档：切回知识库视图并打开该篇 */
+  onOpenDoc(path: string): void
+}
+
+/** 一次突变后的共同收尾：拉一遍项目与任务。刷新期间保留旧数据（详情页不闪回列表） */
+function useProjectData(root: string) {
+  const [projects, setProjects] = useState<ProjectView[] | null>(null)
+  const [tasks, setTasks] = useState<TaskView[] | null>(null)
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    let alive = true
+    void Promise.all([backend.projectList(root), backend.taskList(root)]).then(([p, t]) => {
+      if (!alive) return
+      setProjects(p)
+      setTasks(t)
+    })
+    return () => {
+      alive = false
+    }
+  }, [root, tick])
+  const refresh = useCallback(() => setTick(t => t + 1), [])
+  return { projects, tasks, refresh }
+}
+
+const STATUS_DOT: Record<string, string> = {
+  planning: 'bg-faint',
+  active: 'bg-ok',
+  paused: 'bg-warning',
+  done: 'bg-accent',
+  archived: 'bg-line',
+}
+const TASK_DOT: Record<string, string> = {
+  todo: 'bg-faint',
+  doing: 'bg-ok',
+  done: 'bg-accent',
+  cancelled: 'bg-line',
+}
+
+function StatusChip({ status }: { status: string }) {
+  const labels = status in TASK_STATUS_LABELS ? TASK_STATUS_LABELS : PROJECT_STATUS_LABELS
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2 py-0.5 text-caption text-muted">
+      <span className={cls('h-1.5 w-1.5 rounded-full', (TASK_DOT[status] ?? STATUS_DOT[status]) ?? 'bg-faint')} />
+      {labels[status] ?? status}
+    </span>
+  )
+}
+
+function PriorityChip({ priority }: { priority: Priority }) {
+  return (
+    <span
+      className={cls(
+        'rounded-full px-2 py-0.5 text-caption',
+        priority === 'high' ? 'bg-danger-soft text-danger' : priority === 'low' ? 'bg-line-soft text-faint' : 'bg-accent-soft text-accent-ink',
+      )}
+    >
+      {PRIORITY_LABELS[priority] ?? priority}
+    </span>
+  )
+}
+
+/** PRD §3 状态流转：给定当前状态，列出允许去的下一步（详情页的一排小按钮） */
+function nextProjectStatuses(status: string): string[] {
+  switch (status) {
+    case 'planning':
+      return ['active', 'archived']
+    case 'active':
+      return ['paused', 'done', 'archived']
+    case 'paused':
+      return ['active', 'done', 'archived']
+    case 'done':
+      return ['archived']
+    case 'archived':
+      return ['active']
+    default:
+      return []
+  }
+}
+
+/** 任务的合法流转表（PRD §3）：UI 只画合法按钮，非法拖拽由 Rust 拒绝 */
+function nextTaskStatuses(status: string): string[] {
+  switch (status) {
+    case 'todo':
+      return ['doing']
+    case 'doing':
+      return ['todo', 'done', 'cancelled']
+    case 'done':
+      return ['doing']
+    case 'cancelled':
+      return ['todo']
+    default:
+      return []
+  }
+}
+
+/** 项目列表页 + 详情页的顶层切换 */
+export function ProjectsView({ root, metas, onOpenDoc }: Props) {
+  const { projects, tasks, refresh } = useProjectData(root)
+  const [openId, setOpenId] = useState<string | null>(null)
+  /** 新建项目的行内输入（不用 window.prompt：WebView2 脚本对话框不可靠，行内即达也更符合 2 秒直达） */
+  const [creating, setCreating] = useState(false)
+  const [newName, setNewName] = useState('')
+  const project = projects?.find(p => p.id === openId) ?? null
+  const projectTasks = useMemo(() => (tasks ?? []).filter(t => t.project_id === openId), [tasks, openId])
+
+  const createProject = useCallback(() => {
+    const name = newName.trim()
+    if (!name) return
+    setNewName('')
+    setCreating(false)
+    backend
+      .projectCreate(root, name)
+      .then(p => {
+        refresh()
+        setOpenId(p.id)
+      })
+      .catch(e => toast(e instanceof Error ? e.message : String(e)))
+  }, [root, newName, refresh])
+
+  if (project && projects && tasks) {
+    return (
+      <ProjectDetail
+        root={root}
+        project={project}
+        tasks={projectTasks}
+        metas={metas}
+        onBack={() => setOpenId(null)}
+        onChanged={refresh}
+        onOpenDoc={onOpenDoc}
+      />
+    )
+  }
+
+  const myTasks = (tasks ?? []).filter(t => t.project_id === '')
+  return (
+    <div className="mx-auto max-w-measure px-7.5 pb-30 pt-8.5" aria-label="项目视图">
+      <div className="mb-4 flex items-baseline gap-3">
+        <h2 className="text-headline font-semibold text-ink">项目</h2>
+        {projects && <span className="text-small text-faint">{projects.length} 个</span>}
+        <button
+          type="button"
+          onClick={() => setCreating(v => !v)}
+          className="ml-auto rounded-sm border border-line bg-panel px-2.5 py-1 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+        >
+          新建项目
+        </button>
+      </div>
+      {creating && (
+        <div className="mb-4 flex gap-2">
+          <input
+            autoFocus
+            value={newName}
+            aria-label="项目名称"
+            placeholder="项目名称，回车创建…"
+            onChange={e => setNewName(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') createProject()
+              if (e.key === 'Escape') setCreating(false)
+            }}
+            className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+          />
+          <button
+            type="button"
+            onClick={createProject}
+            className="flex-none rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink"
+          >
+            创建
+          </button>
+        </div>
+      )}
+
+      {!root ? null : projects === null || tasks === null ? (
+        <p className="text-small text-faint">加载中…</p>
+      ) : projects.length === 0 ? (
+        <p className="text-small text-faint">还没有项目。目标、任务、进度总结都在这里管理，点「新建项目」开始。</p>
+      ) : (
+        <ul className="space-y-2">
+          {projects.map(p => {
+            const own = tasks.filter(t => t.project_id === p.id)
+            const done = own.filter(t => t.status === 'done').length
+            return (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  onClick={() => setOpenId(p.id)}
+                  className="block w-full rounded-md border border-line bg-panel px-3.5 py-2.5 text-left transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-body-lg font-medium text-ink">{p.name}</span>
+                    <StatusChip status={p.status} />
+                    <PriorityChip priority={p.priority} />
+                  </div>
+                  <div className="mt-1 flex items-center gap-3 text-caption text-faint">
+                    {p.goal && <span className="min-w-0 truncate">{p.goal}</span>}
+                    {p.due_date && <span>截止 {p.due_date}</span>}
+                    <span className="tabular-nums">
+                      任务 {done}/{own.length}
+                    </span>
+                  </div>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      {/* 我的任务：聚合未归属任何项目的任务（PRD 验收 10） */}
+      <div className="mt-8">
+        <div className="mb-2 flex items-baseline gap-3">
+          <h3 className="text-title font-semibold text-ink">我的任务</h3>
+          {tasks && <span className="text-small text-faint">{myTasks.length} 条</span>}
+        </div>
+        <MyTasks root={root} tasks={myTasks} onChanged={refresh} />
+      </div>
+    </div>
+  )
+}
+
+/** 我的任务（project_id=''）：一行一条，行内完成/删除 */
+function MyTasks({ root, tasks, onChanged }: { root: string; tasks: TaskView[]; onChanged(): void }) {
+  const [title, setTitle] = useState('')
+  const create = async () => {
+    const t = title.trim()
+    if (!t) {
+      toast('名称不能为空')
+      return
+    }
+    try {
+      await backend.taskCreate(root, '', t)
+      setTitle('')
+      onChanged()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e))
+    }
+  }
+  return (
+    <div>
+      <div className="mb-2 flex gap-2">
+        <input
+          value={title}
+          aria-label="我的任务标题"
+          placeholder="加一条只属于你的任务…"
+          onChange={e => setTitle(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') void create()
+          }}
+          className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+        />
+        <button
+          type="button"
+          onClick={() => void create()}
+          className="flex-none rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+        >
+          添加
+        </button>
+      </div>
+      {tasks.length === 0 ? (
+        <p className="text-small text-faint">没有未归属的任务。</p>
+      ) : (
+        <ul>
+          {tasks.map(t => (
+            <li key={t.id} className="flex items-center gap-2 border-b border-line-soft py-1.5">
+              <button
+                type="button"
+                title={t.status === 'done' ? '重新打开' : '完成'}
+                onClick={() =>
+                  void backend
+                    .taskMoveStatus(root, t.id, t.status === 'done' ? 'doing' : 'done')
+                    .then(onChanged)
+                    .catch(e => toast(e instanceof Error ? e.message : String(e)))
+                }
+                className={cls(
+                  'flex h-4 w-4 flex-none items-center justify-center rounded-full border',
+                  t.status === 'done' ? 'border-accent bg-accent text-inverse' : 'border-line hover:border-accent',
+                )}
+              >
+                {t.status === 'done' && (
+                  <svg className="h-2.5 w-2.5" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M3 8.5l3.5 3.5L13 5" fill="none" stroke="currentColor" strokeWidth="2" />
+                  </svg>
+                )}
+              </button>
+              <span className={cls('min-w-0 flex-1 truncate text-small text-ink', t.status === 'done' && 'text-faint line-through')}>{t.title}</span>
+              {t.due_date && <span className="flex-none text-caption text-faint">{t.due_date}</span>}
+              <button
+                type="button"
+                aria-label={`删除任务 ${t.title}`}
+                onClick={() => void backend.taskDelete(root, t.id).then(onChanged).catch(() => {})}
+                className="flex-none text-caption text-faint hover:text-danger"
+              >
+                删除
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+// ---------- 项目详情页 ----------
+
+const TABS = ['看板', '日历', '时间线', '文档', 'AI 助手', '运行'] as const
+type Tab = (typeof TABS)[number]
+
+function ProjectDetail({
+  root,
+  project,
+  tasks,
+  metas,
+  onBack,
+  onChanged,
+  onOpenDoc,
+}: {
+  root: string
+  project: ProjectView
+  tasks: TaskView[]
+  metas: { path: string; title: string }[]
+  onBack(): void
+  onChanged(): void
+  onOpenDoc(path: string): void
+}) {
+  const [tab, setTab] = useState<Tab>('看板')
+  /** 运行面板的当前任务（看板卡片的「运行」按钮直达时设置） */
+  const [runTaskId, setRunTaskId] = useState<string | null>(null)
+  /** 删除的两步确认（不用 window.confirm：行内二次点击即达） */
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const err = (e: unknown) => toast(e instanceof Error ? e.message : String(e))
+
+  const patch = async (fields: Parameters<typeof backend.projectPatch>[2]) => {
+    try {
+      await backend.projectPatch(root, project.id, fields)
+      onChanged()
+    } catch (e) {
+      err(e)
+    }
+  }
+  const removeProject = async () => {
+    if (!confirmDelete) {
+      setConfirmDelete(true)
+      return
+    }
+    try {
+      await backend.projectDelete(root, project.id)
+      toast('项目已删除，任务保留')
+      onBack()
+      onChanged()
+    } catch (e) {
+      err(e)
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-measure px-7.5 pb-30 pt-8.5" aria-label="项目详情">
+      <div className="mb-1 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink"
+        >
+          <svg className="nova-icon nova-icon-sm" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M10 3L5 8l5 5" />
+          </svg>
+          项目列表
+        </button>
+        <div className="ml-auto flex items-center gap-1.5">
+          {nextProjectStatuses(project.status).map(s => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => void patch({ status: s as ProjectView['status'] })}
+              className="rounded-sm border border-line px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+            >
+              → {PROJECT_STATUS_LABELS[s] ?? s}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => void removeProject()}
+            onBlur={() => setConfirmDelete(false)}
+            className={cls('rounded-sm px-1.5 py-0.5 text-caption', confirmDelete ? 'bg-danger text-inverse font-medium' : 'text-faint hover:text-danger')}
+          >
+            {confirmDelete ? '确认删除？任务将落入我的任务' : '删除项目'}
+          </button>
+        </div>
+      </div>
+
+      <h2
+        contentEditable
+        suppressContentEditableWarning
+        aria-label="项目名称"
+        className="text-headline font-semibold text-ink outline-none focus:underline"
+        onBlur={e => {
+          const name = e.currentTarget.textContent?.trim() ?? ''
+          if (name && name !== project.name) void patch({ name })
+          else e.currentTarget.textContent = project.name
+        }}
+      >
+        {project.name}
+      </h2>
+      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-small text-muted">
+        <StatusChip status={project.status} />
+        <PriorityChip priority={project.priority} />
+        {project.due_date && <span className="text-faint">截止 {project.due_date}</span>}
+        <span className="text-faint tabular-nums">任务 {tasks.filter(t => t.status === 'done').length}/{tasks.length}</span>
+      </div>
+      <p
+        contentEditable
+        suppressContentEditableWarning
+        aria-label="项目目标"
+        className="mt-2 text-small text-muted outline-none empty:before:content-['点这里写下目标一句话…'] empty:text-faint focus:underline"
+        onBlur={e => {
+          const goal = e.currentTarget.textContent?.trim() ?? ''
+          if (goal !== project.goal) void patch({ goal })
+        }}
+      >
+        {project.goal}
+      </p>
+
+      {/* 仓库关联（Agent Gateway PRD §1）：claude 运行时的执行目录；置空即解绑 */}
+      <div className="mt-1.5 flex items-center gap-2 text-caption">
+        <span className="flex-none text-faint">仓库：</span>
+        {project.repo_path ? (
+          <span className="min-w-0 truncate text-muted" title={project.repo_path}>
+            {project.repo_path}
+          </span>
+        ) : (
+          <span className="text-faint">未关联（claude 运行时需要）</span>
+        )}
+        <button
+          type="button"
+          aria-label="关联仓库"
+          onClick={async () => {
+            const dir = await backend.pickFolder('选择项目关联的代码仓库目录')
+            if (dir) await patch({ repo_path: dir })
+          }}
+          className="flex-none rounded-sm border border-line px-2 py-0.5 text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+        >
+          {project.repo_path ? '更换' : '关联仓库'}
+        </button>
+        {project.repo_path && (
+          <button type="button" onClick={() => void patch({ repo_path: '' })} className="flex-none rounded-sm px-1.5 py-0.5 text-faint hover:text-danger">
+            解除
+          </button>
+        )}
+      </div>
+
+      <div role="tablist" aria-label="项目分区" className="mt-5 flex gap-1 border-b border-line-soft">
+        {TABS.map(t => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => setTab(t)}
+            className={cls(
+              'rounded-t-md px-3 py-1.5 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
+              tab === t ? 'border-b-2 border-accent font-medium text-accent-ink' : 'text-muted hover:text-ink',
+            )}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {tab === '看板' && <Kanban root={root} project={project} tasks={tasks} onChanged={onChanged} onRun={id => { setRunTaskId(id); setTab('运行') }} />}
+      {tab === '日历' && <CalendarView tasks={tasks} />}
+      {tab === '时间线' && <Timeline root={root} project={project} />}
+      {tab === '文档' && <DocsArea root={root} project={project} metas={metas} onChanged={onChanged} onOpenDoc={onOpenDoc} />}
+      {tab === 'AI 助手' && <AiAssistant root={root} project={project} tasks={tasks} onChanged={onChanged} />}
+      {tab === '运行' && (
+        <RunPanel root={root} project={project} tasks={tasks} taskId={runTaskId} onTaskIdChange={setRunTaskId} onChanged={onChanged} onOpenDoc={onOpenDoc} />
+      )}
+    </div>
+  )
+}
+
+// ---------- 看板（原生 HTML5 DnD：拖拽语义 = 改状态，非法拖拽 Rust 拒绝后弹回） ----------
+
+const KANBAN_COLS: TaskStatus[] = ['todo', 'doing', 'done', 'cancelled']
+const TASK_MIME = 'application/x-nova-task'
+
+function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; project: ProjectView; tasks: TaskView[]; onChanged(): void; onRun(taskId: string): void }) {
+  const [dragOver, setDragOver] = useState<TaskStatus | null>(null)
+  const err = (e: unknown) => toast(e instanceof Error ? e.message : String(e))
+
+  const drop = (to: TaskStatus) => (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    setDragOver(null)
+    const id = e.dataTransfer.getData(TASK_MIME)
+    if (!id) return
+    const from = tasks.find(t => t.id === id)?.status
+    if (from === to) return
+    void backend
+      .taskMoveStatus(root, id, to)
+      .then(onChanged)
+      .catch(err) // 非法流转：Rust 拒绝并报 PRD 文案，卡片原地不动
+  }
+
+  const createTask = async (title: string, due = '') => {
+    try {
+      await backend.taskCreate(root, project.id, title, { due_date: due })
+      onChanged()
+    } catch (e) {
+      err(e)
+    }
+  }
+
+  return (
+    <div className="mt-4 flex gap-3 overflow-x-auto pb-4" aria-label="看板">
+      {KANBAN_COLS.map(status => {
+        const own = tasks.filter(t => t.status === status)
+        return (
+          <div
+            key={status}
+            data-status={status}
+            onDragOver={e => {
+              if (!e.dataTransfer.types.includes(TASK_MIME)) return
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              setDragOver(status)
+            }}
+            onDragLeave={e => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(null)
+            }}
+            onDrop={drop(status)}
+            className={cls(
+              'flex w-52 flex-none flex-col rounded-md border bg-paper-soft p-2 transition-colors duration-(--nova-duration-fast) ease-standard',
+              dragOver === status ? 'border-accent bg-accent-soft/40' : 'border-line',
+            )}
+          >
+            <div className="mb-2 flex items-center gap-1.5 px-1">
+              <StatusChip status={status} />
+              <span className="text-caption text-faint tabular-nums">{own.length}</span>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {own.map(t => (
+                <div
+                  key={t.id}
+                  draggable
+                  onDragStart={e => {
+                    e.dataTransfer.setData(TASK_MIME, t.id)
+                    e.dataTransfer.effectAllowed = 'move'
+                  }}
+                  className={cls(
+                    'group rounded-sm border border-line bg-panel px-2.5 py-2 shadow-card transition-opacity duration-(--nova-duration-fast) ease-standard active:opacity-70',
+                    t.parent_id && 'border-dashed',
+                  )}
+                >
+                  <div className="flex items-start gap-1.5">
+                    <span className="min-w-0 flex-1 text-small text-ink">{t.title}</span>
+                    <button
+                      type="button"
+                      onClick={() => onRun(t.id)}
+                      className="flex-none text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-accent-ink"
+                    >
+                      运行
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`删除任务 ${t.title}`}
+                      onClick={() => void backend.taskDelete(root, t.id).then(onChanged).catch(err)}
+                      className="flex-none text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  {(t.due_date || t.priority !== 'medium') && (
+                    <div className="mt-1 flex items-center gap-2 text-caption text-faint">
+                      {t.due_date && <span>{t.due_date}</span>}
+                      <PriorityChip priority={t.priority} />
+                    </div>
+                  )}
+                  {/* 子任务的合法下一步（一层封顶，PRD） */}
+                  <div className="mt-1.5 flex flex-wrap gap-1 empty:hidden">
+                    {nextTaskStatuses(t.status).map(s => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => void backend.taskMoveStatus(root, t.id, s as TaskStatus).then(onChanged).catch(err)}
+                        className="rounded-full border border-line px-1.5 py-0.5 text-caption text-faint hover:border-accent hover:text-accent-ink"
+                      >
+                        → {TASK_STATUS_LABELS[s]}
+                      </button>
+                    ))}
+                  </div>
+                  <AddChild root={root} parent={t} onAdded={onChanged} />
+                </div>
+              ))}
+            </div>
+            {status === 'todo' && (
+              <NewTaskInput placeholder="新任务，回车创建…" onCommit={title => void createTask(title)} />
+            )}
+            {status !== 'todo' && own.length === 0 && <p className="px-1 py-3 text-caption text-faint">拖任务到这里</p>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function NewTaskInput({ placeholder, onCommit, due }: { placeholder: string; onCommit(title: string, due?: string): void; due?: string }) {
+  const [title, setTitle] = useState('')
+  const commit = () => {
+    const t = title.trim()
+    if (!t) return
+    setTitle('')
+    onCommit(t, due)
+  }
+  return (
+    <input
+      value={title}
+      aria-label="任务标题"
+      placeholder={placeholder}
+      onChange={e => setTitle(e.target.value)}
+      onKeyDown={e => {
+        if (e.key === 'Enter') commit()
+      }}
+      onBlur={commit}
+      className="mt-1 w-full rounded-sm border border-line bg-panel px-2 py-1 text-small text-ink outline-none placeholder:text-faint focus:border-accent"
+    />
+  )
+}
+
+/** 卡片下的「+子任务」一行输入（一层封顶：父任务有 parent_id 时不显示入口） */
+function AddChild({ root, parent, onAdded }: { root: string; parent: TaskView; onAdded(): void }) {
+  const [open, setOpen] = useState(false)
+  const [title, setTitle] = useState('')
+  if (parent.parent_id) return null
+  const commit = () => {
+    const t = title.trim()
+    if (!t) {
+      setOpen(false)
+      return
+    }
+    setTitle('')
+    void backend
+      .taskCreate(root, parent.project_id, t, { parent_id: parent.id })
+      .then(onAdded)
+      .catch(e => toast(e instanceof Error ? e.message : String(e)))
+  }
+  return (
+    <div className="mt-1">
+      {open ? (
+        <input
+          autoFocus
+          value={title}
+          aria-label="子任务标题"
+          placeholder="子任务，回车创建…"
+          onChange={e => setTitle(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') commit()
+            if (e.key === 'Escape') setOpen(false)
+          }}
+          onBlur={commit}
+          className="w-full rounded-sm border border-line px-2 py-0.5 text-caption text-ink outline-none focus:border-accent"
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-accent-ink"
+        >
+          ＋子任务
+        </button>
+      )}
+    </div>
+  )
+}
+
+// ---------- 日历（月视图自绘：6×7 格子按 due_date 落任务） ----------
+
+function CalendarView({ tasks }: { tasks: TaskView[] }) {
+  const now = new Date()
+  const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() + 1 })
+  const grid = useMemo(() => monthGrid(ym.y, ym.m), [ym])
+  const byDate = useMemo(() => {
+    const map = new Map<string, TaskView[]>()
+    for (const t of tasks) {
+      if (!t.due_date) continue
+      const list = map.get(t.due_date) ?? []
+      list.push(t)
+      map.set(t.due_date, list)
+    }
+    return map
+  }, [tasks])
+  const mark = today()
+  const shift = (delta: number) =>
+    setYm(({ y, m }) => {
+      const next = m + delta
+      return { y: y + Math.floor((next - 1) / 12), m: ((next - 1 + 12) % 12) + 1 }
+    })
+  return (
+    <div className="mt-4" aria-label="日历">
+      <div className="mb-2 flex items-center gap-2">
+        <button type="button" aria-label="上个月" onClick={() => shift(-1)} className="rounded-sm px-2 py-0.5 text-muted hover:bg-hover hover:text-ink">
+          ‹
+        </button>
+        <span className="text-title font-semibold text-ink tabular-nums">
+          {ym.y} 年 {ym.m} 月
+        </span>
+        <button type="button" aria-label="下个月" onClick={() => shift(1)} className="rounded-sm px-2 py-0.5 text-muted hover:bg-hover hover:text-ink">
+          ›
+        </button>
+        <span className="ml-2 text-caption text-faint">按任务的截止日期展示</span>
+      </div>
+      <div className="grid grid-cols-7 border-t border-l border-line-soft text-caption text-faint">
+        {['一', '二', '三', '四', '五', '六', '日'].map(w => (
+          <div key={w} className="border-b border-r border-line-soft px-2 py-1">
+            {w}
+          </div>
+        ))}
+        {grid.map(d => {
+          const inMonth = d.slice(0, 7) === `${ym.y}-${String(ym.m).padStart(2, '0')}`
+          const items = byDate.get(d) ?? []
+          return (
+            <div
+              key={d}
+              data-date={d}
+              className={cls(
+                'min-h-20 border-b border-r border-line-soft p-1',
+                !inMonth && 'bg-paper-soft/60',
+                d === mark && 'bg-accent-soft/30',
+              )}
+            >
+              <span className={cls('text-caption tabular-nums', d === mark ? 'font-semibold text-accent-ink' : inMonth ? 'text-muted' : 'text-faint')}>
+                {Number(d.slice(8))}
+              </span>
+              {items.map(t => (
+                <div
+                  key={t.id}
+                  title={`${t.title}（${TASK_STATUS_LABELS[t.status]}）`}
+                  className="mt-0.5 flex w-full items-center gap-1 truncate rounded-xs px-1 py-0.5 text-left text-caption text-ink"
+                >
+                  <span className={cls('h-1.5 w-1.5 flex-none rounded-full', TASK_DOT[t.status] ?? 'bg-faint')} />
+                  <span className="min-w-0 truncate">{t.title}</span>
+                </div>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// ---------- 时间线（只读：Rust 写入，这里按 kind 渲染） ----------
+
+const KIND_LABELS: Record<ActivityView['kind'], string> = {
+  created: '创建了项目',
+  updated: '更新了项目信息',
+  status_changed: '状态变更',
+  task_changed: '任务变动',
+  research_completed: '研究报告完成',
+  doc_changed: '文档变动',
+  decision: '决策记录',
+  run: 'Agent 运行',
+}
+
+/** 运行事件的展示名（payload.event：orchestrator.rs 的活动写入） */
+const RUN_EVENT_LABELS: Record<string, string> = {
+  created: '发起运行',
+  planning: '开始规划',
+  planned: '计划生成',
+  approved: '计划确认',
+  executed: '执行完成',
+  delivered: '成果交付',
+  reviewed: '反馈提交',
+  memory_confirmed: '经验入库',
+  memory_reinforced: '经验强化',
+  learned: '经验沉淀',
+  cancelled: '运行取消',
+  failed: '运行失败',
+  interrupted: '运行中断',
+}
+
+function describeActivity(a: ActivityView): string {
+  const p = a.payload ?? {}
+  switch (a.kind) {
+    case 'status_changed':
+      return `${p.title ?? '项目'}：${p.from} → ${p.to}`
+    case 'task_changed':
+      return `${p.title ?? ''}${p.event === 'deleted' ? '（已删除）' : p.event === 'project_deleted' ? '（随项目删除落入我的任务）' : ''}`
+    case 'doc_changed':
+    case 'research_completed':
+      return `${p.path ?? ''}${p.event === 'unlinked' ? '（已解除关联）' : ''}`
+    case 'decision':
+      return String(p.text ?? '')
+    case 'created':
+      return String(p.name ?? '')
+    case 'run':
+      return `${RUN_EVENT_LABELS[String(p.event)] ?? String(p.event ?? '')}：${p.title ?? ''}`
+    default:
+      return ''
+  }
+}
+
+function Timeline({ root, project }: { root: string; project: ProjectView }) {
+  const [items, setItems] = useState<ActivityView[] | null>(null)
+  const [decideOpen, setDecideOpen] = useState(false)
+  const [decision, setDecision] = useState('')
+  useEffect(() => {
+    let alive = true
+    setItems(null)
+    void backend.projectListActivity(root, project.id, 100).then(v => alive && setItems(v))
+    return () => {
+      alive = false
+    }
+  }, [root, project.id])
+  const addDecision = () => {
+    const text = decision.trim()
+    if (!text) return
+    void backend
+      .projectAddDecision(root, project.id, text)
+      .then(a => {
+        setItems(cur => [a, ...(cur ?? [])])
+        setDecision('')
+        setDecideOpen(false)
+      })
+      .catch(e => toast(e instanceof Error ? e.message : String(e)))
+  }
+  return (
+    <div className="mt-4" aria-label="时间线">
+      <div className="mb-2 flex items-center gap-2">
+        <span className="text-caption text-faint">状态变更由命令层自动记录，这里只读</span>
+        <button
+          type="button"
+          onClick={() => setDecideOpen(v => !v)}
+          className="ml-auto rounded-sm border border-line px-2 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink"
+        >
+          记决策
+        </button>
+      </div>
+      {decideOpen && (
+        <div className="mb-3 flex gap-2">
+          <input
+            autoFocus
+            value={decision}
+            aria-label="决策内容"
+            placeholder="记录一条决策，例如：改用增量索引…"
+            onChange={e => setDecision(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') addDecision()
+            }}
+            className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+          />
+          <button type="button" onClick={addDecision} className="flex-none rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink">
+            记录
+          </button>
+        </div>
+      )}
+      {items === null ? (
+        <p className="text-small text-faint">加载中…</p>
+      ) : items.length === 0 ? (
+        <p className="text-small text-faint">还没有活动记录。</p>
+      ) : (
+        <ol className="space-y-0">
+          {items.map(a => (
+            <li key={a.id} className="flex gap-3 border-b border-line-soft py-2 last:border-b-0">
+              <span className="mt-1 h-1.5 w-1.5 flex-none rounded-full bg-accent" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-2">
+                  <span className="flex-none text-caption font-medium text-muted">{KIND_LABELS[a.kind] ?? a.kind}</span>
+                  <span className="min-w-0 flex-1 truncate text-small text-ink">{describeActivity(a)}</span>
+                </div>
+                <time className="text-caption text-faint tabular-nums">{new Date(a.created_at * 1000).toLocaleString()}</time>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="mt-4 text-caption text-faint">文档的关联与解除会记入时间线；文档本体在「文档」分区管理。</p>
+    </div>
+  )
+}
+
+// ---------- 文档关联区（不复制文件：实体仍在知识库，这里只是路径表） ----------
+
+function DocsArea({
+  root,
+  project,
+  metas,
+  onChanged,
+  onOpenDoc,
+}: {
+  root: string
+  project: ProjectView
+  metas: { path: string; title: string }[]
+  onChanged(): void
+  onOpenDoc(path: string): void
+}) {
+  const [docs, setDocs] = useState<string[] | null>(null)
+  const [picked, setPicked] = useState('')
+  useEffect(() => {
+    let alive = true
+    setDocs(null)
+    void backend.projectListDocs(root, project.id).then(v => alive && setDocs(v))
+    return () => {
+      alive = false
+    }
+  }, [root, project.id])
+  const err = (e: unknown) => toast(e instanceof Error ? e.message : String(e))
+  const link = () => {
+    if (!picked) return
+    void backend
+      .projectLinkDoc(root, project.id, picked)
+      .then(() => {
+        setPicked('')
+        return backend.projectListDocs(root, project.id).then(setDocs)
+      })
+      .then(onChanged)
+      .catch(err)
+  }
+  const unlink = (path: string) =>
+    void backend
+      .projectUnlinkDoc(root, project.id, path)
+      .then(() => backend.projectListDocs(root, project.id).then(setDocs))
+      .catch(err)
+  return (
+    <div className="mt-4" aria-label="文档关联">
+      <div className="mb-2 flex gap-2">
+        <select
+          value={picked}
+          aria-label="选择文档"
+          onChange={e => setPicked(e.target.value)}
+          className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2 py-1 text-small text-ink outline-none focus:border-accent"
+        >
+          <option value="">选择要关联的知识库文档…</option>
+          {metas.map(m => (
+            <option key={m.path} value={m.path}>
+              {m.title}（{m.path}）
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={link}
+          disabled={!picked}
+          className="flex-none rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-40"
+        >
+          关联文档
+        </button>
+      </div>
+      {docs === null ? (
+        <p className="text-small text-faint">加载中…</p>
+      ) : docs.length === 0 ? (
+        <p className="text-small text-faint">还没有关联文档。文档不复制，关联只是路径，知识库里的原文始终是唯一事实。</p>
+      ) : (
+        <ul className="space-y-1">
+          {docs.map(path => {
+            const meta = metas.find(m => m.path === path)
+            return (
+              <li key={path} className="flex items-center gap-2 rounded-sm border border-line bg-panel px-2.5 py-1.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenDoc(path)}
+                  className="min-w-0 flex-1 truncate text-left text-small text-ink hover:text-accent-ink"
+                  title={`${path}（点击打开）`}
+                >
+                  {meta?.title ?? path}
+                </button>
+                <span className="flex-none text-caption text-faint">{path}</span>
+                <button type="button" aria-label={`取消关联 ${path}`} onClick={() => unlink(path)} className="flex-none text-caption text-faint hover:text-danger">
+                  ×
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+// ---------- AI 项目助手（PRD §6 三件，全部走确认闸门） ----------
+
+function AiAssistant({ root, project, tasks, onChanged }: { root: string; project: ProjectView; tasks: TaskView[]; onChanged(): void }) {
+  const err = (e: unknown) => toast(e instanceof Error ? e.message : String(e))
+  /** 对话流（backend.aiStream 'write'）的一次运行：流式收集文本 */
+  const run = useCallback(
+    (prompt: string) =>
+      new Promise<string>((resolve, reject) => {
+        let out = ''
+        void backend
+          .aiStream(root, 'write', [{ role: 'user', content: prompt }], e => {
+            if (e.type === 'delta') out += e.text
+            else if (e.type === 'done') resolve(out)
+            else if (e.type === 'error') reject(new Error(e.message))
+          })
+          .catch(() => reject(new Error('模型调用失败，请检查 AI 设置')))
+      }),
+    [root],
+  )
+
+  // ---- ① 目标拆解：建议集卡片 → 勾选 → 批量创建；未确认零落库 ----
+  const [sugs, setSugs] = useState<Suggestion[] | null>(null)
+  const [checked, setChecked] = useState<Set<string>>(new Set())
+  const [creating, setCreating] = useState(false)
+  const breakDown = () => {
+    setSugs(null)
+    run(breakdownPrompt(project))
+      .then(text => {
+        const list = parseSuggestions(text)
+        if (list.length === 0) {
+          toast('模型没有给出可用建议，请重试')
+          return
+        }
+        setSugs(list)
+        setChecked(new Set(list.map(s => s.title)))
+      })
+      .catch(err)
+  }
+  const createChecked = () => {
+    const chosen = (sugs ?? []).filter(s => checked.has(s.title))
+    if (chosen.length === 0) return
+    setCreating(true)
+    void (async () => {
+      try {
+        for (const s of chosen) await backend.taskCreate(root, project.id, s.title, { priority: s.priority })
+        toast(`已创建 ${chosen.length} 个任务`)
+        setSugs(null)
+        setChecked(new Set())
+        onChanged()
+      } catch (e) {
+        err(e)
+      } finally {
+        setCreating(false)
+      }
+    })()
+  }
+
+  // ---- ② 优先级/依赖建议：只读文本，采纳才手动调整 ----
+  const [advice, setAdvice] = useState<string | null>(null)
+  const askAdvice = () => {
+    setAdvice(null)
+    run(priorityPrompt(project, tasks))
+      .then(setAdvice)
+      .catch(err)
+  }
+
+  // ---- ③ 进度总结：读项目+任务+关联文档 → 生成 md → 确认 → 落盘 + 自动关联 ----
+  const [summary, setSummary] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const askSummary = () => {
+    setSummary(null)
+    backend
+      .projectListDocs(root, project.id)
+      .then(docs => run(summaryPrompt(project, tasks, docs)))
+      .then(setSummary)
+      .catch(err)
+  }
+  const saveSummary = () => {
+    if (!summary?.trim()) return
+    setSaving(true)
+    void backend
+      .projectSaveSummary(root, project.id, summary)
+      .then(path => {
+        toast(`已保存并关联：${path}`)
+        setSummary(null)
+        onChanged()
+      })
+      .catch(err)
+      .finally(() => setSaving(false))
+  }
+
+  return (
+    <div className="mt-4 space-y-6" aria-label="AI 助手">
+      <section>
+        <div className="flex items-center gap-2">
+          <h3 className="text-title font-semibold text-ink">目标拆解</h3>
+          <button
+            type="button"
+            onClick={breakDown}
+            className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          >
+            AI 拆解目标
+          </button>
+        </div>
+        {sugs && (
+          <div className="mt-2 rounded-md border border-line bg-panel p-3">
+            <p className="mb-2 text-caption text-faint">勾选要创建的任务，未确认不会写入任何任务（确认闸门）。</p>
+            <ul className="space-y-1.5">
+              {sugs.map(s => (
+                <li key={s.title} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={checked.has(s.title)}
+                    aria-label={`建议任务 ${s.title}`}
+                    onChange={e =>
+                      setChecked(cur => {
+                        const next = new Set(cur)
+                        if (e.target.checked) next.add(s.title)
+                        else next.delete(s.title)
+                        return next
+                      })
+                    }
+                    className="accent-(--nova-color-accent-default)"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-small text-ink">{s.title}</span>
+                  <PriorityChip priority={s.priority} />
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" onClick={() => setSugs(null)} className="rounded-sm px-2.5 py-1 text-small text-muted hover:text-ink">
+                放弃
+              </button>
+              <button
+                type="button"
+                onClick={createChecked}
+                disabled={creating || checked.size === 0}
+                className="rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-40"
+              >
+                创建所选任务（{checked.size}）
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section>
+        <div className="flex items-center gap-2">
+          <h3 className="text-title font-semibold text-ink">优先级与依赖建议</h3>
+          <button
+            type="button"
+            onClick={askAdvice}
+            className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          >
+            生成建议
+          </button>
+        </div>
+        {advice !== null && (
+          <div className="mt-2 whitespace-pre-wrap rounded-md border border-line bg-panel p-3 text-small leading-relaxed text-muted">{advice || '（模型没有返回内容）'}</div>
+        )}
+        {advice !== null && <p className="mt-1 text-caption text-faint">只读建议：要采纳请手动改任务的优先级或在时间线里记决策。</p>}
+      </section>
+
+      <section>
+        <div className="flex items-center gap-2">
+          <h3 className="text-title font-semibold text-ink">进度总结</h3>
+          <button
+            type="button"
+            onClick={askSummary}
+            className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          >
+            生成本周总结
+          </button>
+        </div>
+        {summary !== null && (
+          <div className="mt-2 rounded-md border border-line bg-panel p-3">
+            <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-small leading-relaxed text-muted">{summary || '（模型没有返回内容）'}</pre>
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" onClick={() => setSummary(null)} className="rounded-sm px-2.5 py-1 text-small text-muted hover:text-ink">
+                放弃
+              </button>
+              <button
+                type="button"
+                onClick={saveSummary}
+                disabled={saving || !summary.trim()}
+                className="rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-40"
+              >
+                另存到知识库并关联
+              </button>
+            </div>
+          </div>
+        )}
+        {summary !== null && <p className="mt-1 text-caption text-faint">确认后才写入知识库（{project.name} 进度总结.md）并自动关联本项目。</p>}
+      </section>
+    </div>
+  )
+}

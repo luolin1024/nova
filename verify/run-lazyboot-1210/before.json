@@ -1,0 +1,69 @@
+{
+  "root": "C:/nova-bench-1209/vault-300k",
+  "exe": "D:/navo-target-lazyboot-1210/debug/nova-core.exe",
+  "tag": "before",
+  "startedAt": "2026-12-09T17:04:23.171Z",
+  "runs": [
+    {
+      "run": 1,
+      "boot_ms": 141.9,
+      "open_ms": 34792.8,
+      "first_page_ms": 2645.7,
+      "total_ms": 38049.7
+    },
+    {
+      "run": 2,
+      "boot_ms": 210,
+      "open_ms": 14642.3,
+      "first_page_ms": 2595,
+      "total_ms": 17521.2
+    },
+    {
+      "run": 3,
+      "boot_ms": 158.6,
+      "open_ms": 16643.7,
+      "first_page_ms": 3152.5,
+      "total_ms": 20021
+    },
+    {
+      "run": 4,
+      "boot_ms": 194.4,
+      "open_ms": 19067.7,
+      "first_page_ms": 3057.1,
+      "total_ms": 22387.2
+    },
+    {
+      "run": 5,
+      "boot_ms": 265.6,
+      "open_ms": 14990.9,
+      "first_page_ms": 2177,
+      "total_ms": 17513.2
+    }
+  ],
+  "stats": {
+    "boot": {
+      "n": 5,
+      "p50": 194.4,
+      "min": 141.9,
+      "max": 265.6
+    },
+    "open": {
+      "n": 5,
+      "p50": 16643.7,
+      "min": 14642.3,
+      "max": 34792.8
+    },
+    "first_page": {
+      "n": 5,
+      "p50": 2645.7,
+      "min": 2177,
+      "max": 3152.5
+    },
+    "total": {
+      "n": 5,
+      "p50": 20021,
+      "min": 17513.2,
+      "max": 38049.7
+    }
+  }
+}

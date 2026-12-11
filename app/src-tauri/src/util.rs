@@ -1,0 +1,210 @@
+//! 通用工具：错误类型、时间、路径、哈希、并行映射、分词器。
+
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::UNIX_EPOCH;
+
+use jieba_rs::Jieba;
+
+/// 命令与内部函数统一用可读字符串报错，经 IPC 原样返回前端
+pub type Res<T> = Result<T, String>;
+
+pub fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// mtime，毫秒：秒级粒度会漏掉同一秒内的两次保存
+pub fn mtime_millis(md: &fs::Metadata) -> i64 {
+    md.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+pub fn is_md(name: &str) -> bool {
+    name.get(name.len().saturating_sub(3)..).is_some_and(|s| s.eq_ignore_ascii_case(".md"))
+}
+
+/// 库内相对路径：'/' 分隔
+pub fn rel_path(root: &Path, full: &Path) -> String {
+    full.strip_prefix(root).unwrap_or(full).to_string_lossy().replace('\\', "/")
+}
+
+/// 去掉扩展名的文件名
+pub fn stem_of(rel: &str) -> String {
+    Path::new(rel)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| rel.to_string())
+}
+
+/// 去掉末尾 `.md` 与分隔符的相对路径（双链目标的形式）
+pub fn no_ext(rel: &str) -> String {
+    let r = rel.trim_end_matches(['/', '\\']);
+    if is_md(r) {
+        r[..r.len() - 3].to_string()
+    } else {
+        r.to_string()
+    }
+}
+
+/// 拼接库内相对路径：只接受普通路径段——拒绝绝对路径、`..`、点开头的目录，
+/// 以及 Windows 下的盘符与备用数据流（`a:b`）
+pub fn safe_join(root: &Path, rel: &str) -> Res<PathBuf> {
+    let mut full = root.to_path_buf();
+    let mut count = 0;
+    for c in Path::new(rel).components() {
+        let Component::Normal(seg) = c else {
+            return Err(format!("非法路径：{rel}"));
+        };
+        let name = seg.to_string_lossy();
+        if name.starts_with('.') || bad_segment(&name) {
+            return Err(format!("非法路径：{rel}"));
+        }
+        full.push(seg);
+        count += 1;
+    }
+    if count == 0 {
+        return Err(format!("非法路径：{rel}"));
+    }
+    Ok(full)
+}
+
+#[cfg(windows)]
+fn bad_segment(name: &str) -> bool {
+    name.contains(':')
+}
+
+#[cfg(not(windows))]
+fn bad_segment(_: &str) -> bool {
+    false
+}
+
+pub fn blake3_hex(data: &[u8]) -> String {
+    blake3::hash(data).to_string()
+}
+
+/// 知识库根的标识：忽略末尾分隔符。`C:` 这类盘符根保留原样，否则会变成盘符相对路径。
+pub fn root_key(root: &str) -> String {
+    let trimmed = root.trim_end_matches(['\\', '/']);
+    if trimmed.len() == 2 && trimmed.ends_with(':') {
+        root.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// 取锁。持锁线程崩溃（中毒）后继续使用原数据，不让一次崩溃级联。
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 并行映射：按下标分块，各线程处理一块，结果保持原顺序。任务很少或单核时直接串行。
+pub fn par_map<T: Send>(len: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let f = &f;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    if len < 64 || threads < 2 {
+        return (0..len).map(f).collect();
+    }
+    let chunk = len.div_ceil(threads);
+    let parts: Vec<Vec<T>> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                let (start, end) = (t * chunk, ((t + 1) * chunk).min(len));
+                s.spawn(move || (start..end).map(f).collect::<Vec<T>>())
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("par_map worker panicked"))
+            .collect()
+    });
+    parts.into_iter().flatten().collect()
+}
+
+/// jieba 词典全进程只加载一次（首次用到时，约几百毫秒）。调用方只有索引任务与搜索命令，都跑在工作线程上。
+static JIEBA: LazyLock<Jieba> = LazyLock::new(Jieba::new);
+
+pub fn jieba() -> &'static Jieba {
+    &JIEBA
+}
+
+#[derive(Default)]
+pub struct Tokenizer {
+    /// 已分词的正文数，用来验证「未变化的文件不重新分词」
+    pub tokenized: AtomicU64,
+}
+
+impl Tokenizer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 正文分词：cut_for_search，词元空格拼接（ADR-1：淘汰 trigram）
+    pub fn tokenize(&self, text: &str) -> String {
+        self.tokenized.fetch_add(1, Ordering::Relaxed);
+        jieba().cut_for_search(text, false).join(" ")
+    }
+
+    /// 查询分词：每个词元一个 FTS5 短语
+    pub fn query_terms(&self, query: &str) -> Vec<String> {
+        jieba()
+            .cut_for_search(query, false)
+            .into_iter()
+            .filter(|w| !w.trim().is_empty())
+            .map(|w| format!("\"{}\"", w.replace('"', "\"\"")))
+            .collect()
+    }
+}
+
+/// 测试用临时目录：`$TEMP/nova-rig/tests/<name>`，每次先清空
+#[cfg(test)]
+pub fn test_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join("nova-rig").join("tests").join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create test dir");
+    dir
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_join_accepts_relative_and_rejects_escapes() {
+        let root = Path::new("/v");
+        assert_eq!(safe_join(root, "a/b.md").unwrap(), PathBuf::from("/v/a/b.md"));
+        for bad in ["", "../x.md", "/etc/passwd", "a/../../x", ".nova/index.db", "a/.hidden.md"] {
+            assert!(safe_join(root, bad).is_err(), "{bad} should be rejected");
+        }
+        #[cfg(windows)]
+        assert!(safe_join(root, "C:/x.md").is_err());
+    }
+
+    #[test]
+    fn root_key_ignores_trailing_separator() {
+        assert_eq!(root_key("C:\\v\\"), "C:\\v");
+        assert_eq!(root_key("/home/me/v/"), "/home/me/v");
+        assert_eq!(root_key("C:\\"), "C:\\");
+    }
+
+    #[test]
+    fn par_map_keeps_order() {
+        let out = par_map(1000, |i| i * 2);
+        assert_eq!(out.len(), 1000);
+        assert!(out.iter().enumerate().all(|(i, v)| i * 2 == *v));
+    }
+
+    #[test]
+    fn md_detection_is_case_insensitive_and_boundary_safe() {
+        assert!(is_md("a.MD") && is_md(".md"));
+        assert!(!is_md("中") && !is_md("md") && !is_md("😀"));
+    }
+
+}

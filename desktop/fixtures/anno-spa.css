@@ -1,0 +1,7 @@
+/* 真实站特征样式（严格 CSP style-src 'self' 口径——页面全部样式走外链，无内联） */
+#framework-header { position: sticky; top: 0; z-index: 9999; background: #eee; height: 40px; line-height: 40px; padding: 0 12px; }
+main { padding: 12px; }
+main p { font-size: 16px; line-height: 1.8; }
+#view h1 { margin: 8px 0; }
+.route-nav a, .route-nav button { margin-right: 8px; }
+iframe { width: 100%; height: 80px; border: 1px solid #ccc; }

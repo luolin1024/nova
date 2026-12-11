@@ -1,0 +1,108 @@
+{
+  "root": "C:/nova-bench-1209/vault-1m",
+  "mode": "full",
+  "startedAt": "2026-12-10T02:58:38.999Z",
+  "open_vault_ms": 921.4,
+  "scan_bg_ms": 2371,
+  "index_build_ms": 0,
+  "cold_start": [
+    {
+      "run": 1,
+      "open_ms": 81.7,
+      "first_page_ms": 44.2,
+      "total_ms": 201.1,
+      "scan_done_ms": 1956
+    },
+    {
+      "run": 2,
+      "open_ms": 82.3,
+      "first_page_ms": 4.1,
+      "total_ms": 165.6,
+      "scan_done_ms": 2087
+    },
+    {
+      "run": 3,
+      "open_ms": 73.7,
+      "first_page_ms": 16,
+      "total_ms": 169.2,
+      "scan_done_ms": 1978
+    }
+  ],
+  "rss": {
+    "peak_mb": 470.1,
+    "settled_mb": 132,
+    "samples": 75
+  },
+  "counts": {
+    "nodes": null,
+    "edges": null,
+    "notes": 1000007,
+    "pages": [
+      {
+        "offset": 1000,
+        "ms": 32.9
+      },
+      {
+        "offset": 10000,
+        "ms": 27.8
+      },
+      {
+        "offset": 100000,
+        "ms": 41.8
+      },
+      {
+        "offset": 500000,
+        "ms": 78.7
+      }
+    ],
+    "first_page": {
+      "label": "list_notes 首页",
+      "n": 3,
+      "p50": 1.8,
+      "p95": 4,
+      "max": 4
+    },
+    "tree_root": {
+      "label": "get_tree 根层",
+      "n": 3,
+      "p50": 0.8,
+      "p95": 1,
+      "max": 1
+    },
+    "tree_walk": {
+      "top_ms": 0.6,
+      "sub_ms": 19
+    },
+    "search": {
+      "label": "search p50/p95",
+      "n": 100,
+      "p50": 73.6,
+      "p95": 202.5,
+      "max": 534.1
+    },
+    "save_note": {
+      "label": "save_note",
+      "n": 5,
+      "p50": 6,
+      "p95": 87.3,
+      "max": 87.3
+    },
+    "doc_saved_events": 5,
+    "concurrent_10": {
+      "wall_ms": 1731,
+      "ok": true,
+      "stream_p50_ms": 190,
+      "deltas_total": 955,
+      "search_during_p95_ms": 146.1
+    },
+    "concurrent_20": {
+      "wall_ms": 1741,
+      "ok": true,
+      "stream_p50_ms": 208,
+      "deltas_total": 3815,
+      "search_during_p95_ms": 147
+    },
+    "links": 10573480,
+    "resolved_edges": 10361213
+  }
+}

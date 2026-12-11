@@ -1,0 +1,97 @@
+{
+  "root": "C:/nova-bench-1209/vault-1m",
+  "mode": "full",
+  "startedAt": "2026-12-10T02:00:19.477Z",
+  "open_vault_ms": 7417.4,
+  "index_build_ms": 0,
+  "cold_start": [
+    {
+      "run": 1,
+      "open_ms": 6520.8,
+      "first_page_ms": 36.7,
+      "total_ms": 6639.9
+    },
+    {
+      "run": 2,
+      "open_ms": 4563.5,
+      "first_page_ms": 8.1,
+      "total_ms": 4632
+    },
+    {
+      "run": 3,
+      "open_ms": 4644.1,
+      "first_page_ms": 8,
+      "total_ms": 4706.3
+    }
+  ],
+  "rss": {
+    "peak_mb": 422.5,
+    "settled_mb": 95,
+    "samples": 71
+  },
+  "counts": {
+    "nodes": null,
+    "edges": null,
+    "notes": 1000003,
+    "pages": [
+      {
+        "offset": 1000,
+        "ms": 6.5
+      },
+      {
+        "offset": 10000,
+        "ms": 7.4
+      },
+      {
+        "offset": 100000,
+        "ms": 43.3
+      },
+      {
+        "offset": 500000,
+        "ms": 87.1
+      }
+    ],
+    "first_page": {
+      "label": "list_notes 首页",
+      "n": 3,
+      "p50": 3.8,
+      "p95": 9.3,
+      "max": 9.3
+    },
+    "tree_root": {
+      "label": "get_tree 根层",
+      "n": 3,
+      "p50": 1.1,
+      "p95": 3.2,
+      "max": 3.2
+    },
+    "tree_walk": {
+      "top_ms": 0.7,
+      "sub_ms": 55.3
+    },
+    "save_note": {
+      "label": "save_note",
+      "n": 5,
+      "p50": 12.1,
+      "p95": 1011.3,
+      "max": 1011.3
+    },
+    "doc_saved_events": 5,
+    "concurrent_10": {
+      "wall_ms": 2882,
+      "ok": true,
+      "stream_p50_ms": 188,
+      "deltas_total": 955,
+      "search_during_p95_ms": 411.4
+    },
+    "concurrent_20": {
+      "wall_ms": 2775,
+      "ok": true,
+      "stream_p50_ms": 248,
+      "deltas_total": 3810,
+      "search_during_p95_ms": 438.5
+    },
+    "links": 10573480,
+    "resolved_edges": 10361213
+  }
+}

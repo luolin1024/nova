@@ -1,0 +1,106 @@
+{
+  "root": "verify/run-pzr-bench-1210/vault-smoke",
+  "mode": "quick",
+  "startedAt": "2026-12-10T03:29:59.958Z",
+  "open_vault_ms": 108.3,
+  "scan_bg_ms": 8989,
+  "index_build_ms": 8989,
+  "index_last_progress": {
+    "root": "verify/run-pzr-bench-1210/vault-smoke"
+  },
+  "cold_start": [
+    {
+      "run": 1,
+      "open_ms": 25.8,
+      "first_page_ms": 12.1,
+      "total_ms": 109.7,
+      "scan_done_ms": 0
+    }
+  ],
+  "rss": {
+    "peak_mb": 76.8,
+    "settled_mb": 77,
+    "samples": 9
+  },
+  "counts": {
+    "nodes": 200,
+    "edges": null,
+    "notes": 2001,
+    "pages": [
+      {
+        "offset": 1000,
+        "ms": 5.7
+      },
+      {
+        "offset": 10000,
+        "ms": 0.7
+      },
+      {
+        "offset": 100000,
+        "ms": 0.8
+      },
+      {
+        "offset": 500000,
+        "ms": 0.5
+      }
+    ],
+    "first_page": {
+      "label": "list_notes 首页",
+      "n": 2,
+      "p50": 6,
+      "p95": 6,
+      "max": 6
+    },
+    "tree_root": {
+      "label": "get_tree 根层",
+      "n": 2,
+      "p50": 1.3,
+      "p95": 1.3,
+      "max": 1.3
+    },
+    "tree_walk": {
+      "top_ms": 0.7,
+      "sub_ms": 0.7
+    },
+    "search": {
+      "label": "search p50/p95",
+      "n": 12,
+      "p50": 8.6,
+      "p95": 9.9,
+      "max": 9.9
+    },
+    "graph_top200": {
+      "label": "get_graph top200",
+      "n": 3,
+      "p50": 11.9,
+      "p95": 12.3,
+      "max": 12.3
+    },
+    "graph_top5000_ms": 112.6,
+    "local_graph_ms": 49,
+    "save_note": {
+      "label": "save_note",
+      "n": 5,
+      "p50": 10.2,
+      "p95": 21.3,
+      "max": 21.3
+    },
+    "doc_saved_events": 5,
+    "concurrent_10": {
+      "wall_ms": 1081,
+      "ok": true,
+      "stream_p50_ms": 217,
+      "deltas_total": 955,
+      "search_during_p95_ms": 9.1
+    },
+    "concurrent_20": {
+      "wall_ms": 1083,
+      "ok": true,
+      "stream_p50_ms": 207,
+      "deltas_total": 3815,
+      "search_during_p95_ms": 9.6
+    },
+    "links": 20326,
+    "resolved_edges": 19920
+  }
+}

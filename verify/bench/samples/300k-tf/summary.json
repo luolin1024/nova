@@ -1,0 +1,113 @@
+{
+  "root": "C:/nova-bench-1209/vault-300k",
+  "mode": "full",
+  "startedAt": "2026-12-10T02:15:35.403Z",
+  "open_vault_ms": 1410.5,
+  "index_build_ms": 0,
+  "cold_start": [
+    {
+      "run": 1,
+      "open_ms": 1199.2,
+      "first_page_ms": 35,
+      "total_ms": 1308.8
+    },
+    {
+      "run": 2,
+      "open_ms": 1208.4,
+      "first_page_ms": 6.8,
+      "total_ms": 1290.9
+    },
+    {
+      "run": 3,
+      "open_ms": 1203.1,
+      "first_page_ms": 8.2,
+      "total_ms": 1275.6
+    }
+  ],
+  "rss": {
+    "peak_mb": 268.4,
+    "settled_mb": 102,
+    "samples": 100
+  },
+  "counts": {
+    "nodes": 200,
+    "edges": null,
+    "notes": 300016,
+    "pages": [
+      {
+        "offset": 1000,
+        "ms": 34.9
+      },
+      {
+        "offset": 10000,
+        "ms": 46.2
+      },
+      {
+        "offset": 100000,
+        "ms": 156.4
+      },
+      {
+        "offset": 500000,
+        "ms": 334.9
+      }
+    ],
+    "first_page": {
+      "label": "list_notes 首页",
+      "n": 5,
+      "p50": 3.7,
+      "p95": 7.2,
+      "max": 7.2
+    },
+    "tree_root": {
+      "label": "get_tree 根层",
+      "n": 5,
+      "p50": 1.2,
+      "p95": 1.3,
+      "max": 1.3
+    },
+    "tree_walk": {
+      "top_ms": 0.8,
+      "sub_ms": 15.9
+    },
+    "search": {
+      "label": "search p50/p95",
+      "n": 100,
+      "p50": 46.3,
+      "p95": 162.4,
+      "max": 187
+    },
+    "graph_top200": {
+      "label": "get_graph top200",
+      "n": 3,
+      "p50": 4.5,
+      "p95": 4.8,
+      "max": 4.8
+    },
+    "graph_top5000_ms": 53.6,
+    "local_graph_ms": 30518,
+    "save_note": {
+      "label": "save_note",
+      "n": 10,
+      "p50": 12.3,
+      "p95": 30.8,
+      "max": 30.8
+    },
+    "doc_saved_events": 10,
+    "concurrent_10": {
+      "wall_ms": 1237,
+      "ok": true,
+      "stream_p50_ms": 218,
+      "deltas_total": 955,
+      "search_during_p95_ms": 45.1
+    },
+    "concurrent_20": {
+      "wall_ms": 1242,
+      "ok": true,
+      "stream_p50_ms": 210,
+      "deltas_total": 3815,
+      "search_during_p95_ms": 39
+    },
+    "links": 2650506,
+    "resolved_edges": 2597012
+  }
+}

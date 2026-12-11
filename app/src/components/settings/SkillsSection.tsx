@@ -1,0 +1,165 @@
+import { useEffect, useState } from 'react'
+import { backend, type SkillView } from '../../lib/backend'
+import { enabledSkills } from '../../lib/skills'
+import { cls } from '../../lib/store'
+
+const smallButton =
+  'rounded-sm border border-line bg-paper px-2 py-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45'
+
+const ENTRY_LABEL: Record<string, string> = {
+  prompt: '提示词',
+  workflow: '工作流',
+  tool_allowlist: '工具白名单',
+}
+
+/** 目录发现技能（skills 交互重做 PRD 裁定 4）的来源徽标：放入即装即启用、删除即卸载（零按钮） */
+const ORIGIN_LABEL: Record<string, string> = {
+  vault_pi: '库级 .pi/skills',
+  vault_agent: '库级 .agent/skills',
+  global_pi: '全局 .pi/skills',
+  global_agent: '全局 .agent/skills',
+}
+
+const isDirSkill = (s: SkillView) => s.origin.startsWith('vault_') || s.origin.startsWith('global_')
+
+/** 设置 → 扩展：技能（N3b / 14 号 §9）。本地技能只有文件夹导入（市场与签名按 ADR-052 后置）；
+ *  `.pi/.agent` 目录发现的技能只读展示（零按钮），装/停/卸仅对导入技能。改动后派发
+ *  nova:skills-changed，AI 坞补全面板即时重建（0m CR① 同一刷新通道） */
+export function SkillsSection({ root }: { root: string | null }) {
+  const [list, setList] = useState<{ skills: SkillView[]; errors: string[] } | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const refresh = () => {
+    backend
+      .skillsList(root)
+      .then(setList)
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+  }
+
+  useEffect(refresh, [root])
+
+  /** 改动落盘后：设置页自身刷新（AI 坞补全面板由 Rust 广播的 skills-changed 事件驱动重建） */
+  const afterChange = () => {
+    refresh()
+  }
+
+  const install = async () => {
+    setError(null)
+    try {
+      const path = await backend.skillsPickFolder()
+      if (!path) return
+      await backend.skillsInstall(path)
+      afterChange()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const toggle = async (s: SkillView) => {
+    setError(null)
+    try {
+      await backend.skillsSetEnabled(s.id, !s.enabled)
+      afterChange()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const remove = async (id: string) => {
+    if (confirmRemove !== id) {
+      setConfirmRemove(id)
+      return
+    }
+    setConfirmRemove(null)
+    setError(null)
+    try {
+      await backend.skillsUninstall(id)
+      afterChange()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const enabled = enabledSkills(list)
+
+  return (
+    <div>
+      <div className="flex items-center justify-between pb-2 pt-1">
+        <h3 className="text-label font-semibold text-faint">技能（给 AI 助手装的提示词模板）</h3>
+        <button type="button" onClick={() => void install()} className={smallButton}>
+          导入技能文件夹
+        </button>
+      </div>
+
+      {error && (
+        <p role="alert" className="pb-2 text-caption text-danger">
+          {error}
+        </p>
+      )}
+
+      {list !== null && list.skills.length === 0 && list.errors.length === 0 && (
+        <p className="py-2 text-small leading-relaxed text-faint">
+          还没有技能。导入一个本地技能文件夹（内含 SKILL.md），或把含 SKILL.md 的文件夹放进 库/.pi/skills/（即装即用）。
+        </p>
+      )}
+
+      {list?.errors.length ? (
+        <p role="alert" className="mb-2 rounded-sm border border-line bg-warning-soft px-2.5 py-1.5 text-caption leading-relaxed text-warning">
+          {list.errors.length} 个技能文件夹加载失败，已跳过：
+          {list.errors.join('；')}
+        </p>
+      ) : null}
+
+      <div>
+        {list?.skills.map(s => (
+          <div key={`${s.origin}/${s.id}`} className="border-b border-line-soft py-3 last:border-b-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 truncate text-body-lg text-ink">{s.name}</span>
+              {s.version && (
+                <span className="flex-none text-caption text-faint" title="清单里的版本号">
+                  v{s.version}
+                </span>
+              )}
+              <span className="flex-none rounded-full border border-line bg-paper-deep px-1.5 py-0.5 text-caption text-faint">
+                {ENTRY_LABEL[s.entry_type] ?? s.entry_type}
+              </span>
+              {isDirSkill(s) ? (
+                // 目录发现技能（PRD 裁定 4）：零按钮、恒启用、不进 skills-state.json
+                <span className="flex-none rounded-full border border-line bg-paper-deep px-1.5 py-0.5 text-caption text-faint" title="放入即装即启用，删除即卸载，免重启">
+                  {ORIGIN_LABEL[s.origin] ?? s.origin}
+                </span>
+              ) : (
+                <span className="ml-auto flex flex-none items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void remove(s.id)}
+                    className={cls(
+                      'rounded-sm border px-2 py-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
+                      confirmRemove === s.id ? 'border-danger font-medium text-danger' : 'border-line bg-paper text-muted hover:border-accent hover:text-accent-ink',
+                    )}
+                  >
+                    {confirmRemove === s.id ? '再点一次确认删除' : '删除'}
+                  </button>
+                  <label className="text-caption text-muted">
+                    <input type="checkbox" checked={s.enabled} onChange={() => void toggle(s)} className="ml-1 accent-(--nova-color-accent-default)" />
+                    {s.enabled ? '已启用' : '已停用'}
+                  </label>
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-small leading-relaxed text-faint">
+              {s.shadowed ? '被同名覆盖：生效的是更高优先级来源那份。' : ''}
+              {s.description}
+              {s.triggers.length > 0 && `（触发词：${s.triggers.join('、')}）`}
+            </p>
+          </div>
+        ))}
+      </div>
+      <p className="pt-2 text-caption text-faint">
+        技能只产出提示词与工具白名单，不运行任何脚本；在 AI 坞输入 / 唤起，选中的技能只在那一轮生效，白名单外的工具本轮不可调用，
+        写类工具仍会逐次确认。当前 {enabled.length} 个已启用。
+      </p>
+    </div>
+  )
+}

@@ -1,0 +1,1806 @@
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
+import { backend, onMcpConfirm, onSkillsChanged, onVaultEvent, type AiStatus, type ChatMessage, type McpConfirmEvent, type NoteMeta, type ResearchTask, type SkillView, type SubQuestion, type ThinkingKey } from '../lib/backend'
+import { aiProviderOf, telemetry } from '../lib/telemetry'
+import { openLink } from '../lib/openLink'
+import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
+import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setAiOverride, shiftAiOutbox, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession, type LearningChatContext } from '../lib/store'
+import { buildChapterCiteContext, learningNoteTitle, socraticSystemPrompt } from '../lib/learning'
+import { buildCitationContext, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
+import { parseMentionToken, rankNotes, removeMention, type MentionToken } from '../lib/noteMatch'
+import { splitFrontmatter } from '../lib/frontmatter'
+import { summarizeArgs } from '../lib/mcp'
+import { chainLabel, reportTitle, resumeFromStage, runBreakdown, runRetrievalAndReport, type ResearchRunDeps, type ResearchStep } from '../lib/research'
+import { matchesTriggers, RESEARCH_SKILL_ID, slashCandidates, slashQuery, type SlashState } from '../lib/skills'
+import { btwPrompt, chatContextMessages, compactPrompt, historyContentOf, historyRoleOf, resolveSlashCommand, SLASH_COMMANDS, type BuiltinCommandId, type SlashCommand } from '../lib/chatCommands'
+import { BrandMark } from './BrandMark'
+import { AiMarkdown } from './AiMarkdown'
+import { DiffView } from './DiffView'
+import { ResearchCard } from './ResearchCard'
+import { sanitizeMd } from '../lib/aiMarkdown'
+
+interface Props {
+  root: string | null
+  /** 落点表面：dock = 知识库右坞（aside，历史下拉在此）；mode = AI 会话模式整屏（section）。
+   *  同一份会话流状态（store 单一活跃会话），只差呈现位置与引用点击的落点（坞交接 vs 当前标签页） */
+  surface: 'dock' | 'mode'
+  /** 会话键（会话 id）：本组件的一切会话流读写都指向 aiSessions[sessionKey]（按会话隔离） */
+  sessionKey: number
+  /** 该会话的会话流状态（aiSessionOf 的读数；store 单一事实） */
+  session: AiSession
+  /** 该库的会话清单镜像（store.aiConvs）：坞历史下拉与标题共用 */
+  conversations: AiConversationInfo[]
+  /** 点击引用：打开那篇笔记，并滚到被引用的那一节（落点由表面决定，App 绑定） */
+  onOpen(path: string, heading: string | null): void
+  /** 显式引用文档（右键「加入引用」或输入 @ 选择积累）；ask 时把内容附进上下文 */
+  citations: string[]
+  onRemoveCitation(path: string): void
+  /** 库内笔记清单：@ 引用补全的候选来源 */
+  metas: NoteMeta[]
+  /** 该表面此刻在显示（情境动作 S18 确认 / 补索引只在显示时发生） */
+  active: boolean
+  /** 打开已有会话 / 新线程（坞历史下拉、/fork 后切换、AI 会话模式列表共用） */
+  onOpenConversation(id: number | null): void
+  /** 学习讲解上下文（Learning Center PRD 2026-12-07）：非空时本轮带苏格拉底锁定提示 + 章节文本注入 +「记下来」 */
+  learning: LearningChatContext | null
+  /** 退出讲解模式（坞回到普通对话） */
+  onExitLearning(): void
+}
+
+const CITED = /\[(\d{1,3})\]/g
+
+/** 回答里引用了哪些编号，按首次出现的顺序 */
+function citedNumbers(text: string): number[] {
+  const out: number[] = []
+  for (const m of text.matchAll(CITED)) {
+    const n = Number(m[1])
+    if (!out.includes(n)) out.push(n)
+  }
+  return out
+}
+
+/** 双链目标 → 已有笔记路径：标题或文件名（去 .md）匹配，与 store.openByTitle 同口径 */
+function resolveWikiTitle(metas: NoteMeta[], target: string): string | null {
+  const t = target.trim()
+  const stem = (p: string) => (p.split('/').pop() ?? p).replace(/\.md$/i, '')
+  const meta = metas.find(m => m.title === t) ?? metas.find(m => stem(m.path) === t)
+  return meta?.path ?? null
+}
+
+/** @ 引用候选列表的条数上限（与编辑器 [[ 补全一致） */
+const MENTION_LIMIT = 10
+
+/** compact 摘要生成的 system 提示（一次性补全，不经对话通道） */
+const COMPACT_SYSTEM = '你是对话摘要助手。直接输出摘要正文，不写客套话。'
+/** btw 旁注快问的 system 提示 */
+const BTW_SYSTEM = '你是知识库里的旁注助手。简短直接地回答，不复述背景。'
+
+/** PRD §5：/fork 的前置不满足时统一给这条文案 */
+const FORK_BLOCKED = '当前回合尚未完成，暂不能分叉。等待回复结束后再试。'
+
+/**
+ * 对话表面（ChatReview 改造 2026-12-07，对标 Codex；PRD 2026-12-08 双表面同源）：
+ * 推理默认折叠（摘要行 + 按需展开）、/fork /compact /btw 内置命令（注册表优先于同名技能）、
+ * 会话流状态按会话隔离（store.aiSessions[sessionKey]，坞与各窗格同源呈现活跃会话）。
+ * 坞宽度 = 右栏宽（settings.ai_width，280–600 拖宽橡皮筋在 App 的 Splitter）。
+ */
+export function AIPanel({ root, surface, sessionKey, session, conversations, onOpen, citations, onRemoveCitation, metas, active, onOpenConversation, learning, onExitLearning }: Props) {
+  const [status, setStatus] = useState<AiStatus | null>(null)
+  /** 学习讲解模式的章节文本（上下文注入源；上下文变化时现取，取失败给提示不拦对话） */
+  const [chapterCtx, setChapterCtx] = useState<{ title: string; text: string } | null>(null)
+  /** 「记下来」确认门的草稿（null = 关闭；确认才落库——PRD §2 沉淀确认门） */
+  const [noteDraft, setNoteDraft] = useState<string | null>(null)
+  const [savingNote, setSavingNote] = useState(false)
+
+  // 会话流的可变状态（消息 / 会话 id / 流式 / 命令反馈 / 报错 / 提示）全在 aiSessions[sessionKey]：
+  // 同一会话在坞与窗格双挂载时读数一致（同源不分叉）。setter 保持 useState 同名，调用点零改动；
+  // 会话还不存在（坞无活跃会话的常驻挂载）时写入直接跳过——会话由 openConversation 创建，表面不凭空造
+  const { messages, conversationId, streaming, cmd: aiCmd, error, notice } = session
+  const upd = (fn: (s: AiSession) => AiSession) => {
+    if (getState().aiSessions[sessionKey]) aiUpdate(sessionKey, fn)
+  }
+  const setMessages = (patch: (prev: AiChatMsg[]) => AiChatMsg[]) => upd(s => ({ ...s, messages: patch(s.messages) }))
+  const setConversationId = (id: number | null) => upd(s => ({ ...s, conversationId: id }))
+  const setStreaming = (streaming: boolean) => upd(s => ({ ...s, streaming }))
+  const setCmd = (cmd: AiSession['cmd']) => upd(s => ({ ...s, cmd }))
+  const setError = (error: string | null) => upd(s => ({ ...s, error }))
+  const setNotice = (notice: string | null) => upd(s => ({ ...s, notice }))
+  const [index, setIndex] = useState<{ done: number; total: number } | null>(null)
+  const [listOpen, setListOpen] = useState(false)
+  /** 会话列表的行内改标题（可顺带项）：{id, 草稿}；null = 无编辑 */
+  const [renaming, setRenaming] = useState<{ id: number; value: string } | null>(null)
+  /** S18：非本机向量端点首次建索引前的一次性确认（记着要确认的端点地址） */
+  const [indexAsk, setIndexAsk] = useState<string | null>(null)
+  /** N3a：已连接的 MCP 工具数（徽标）与待确认的写类调用 */
+  const [mcpTools, setMcpTools] = useState(0)
+  const [confirm, setConfirm] = useState<McpConfirmEvent | null>(null)
+  /** N3b：已启用的技能与本轮显式技能（'' = 不使用；发送即消费，PRD「本轮生效，回答结束即失效」） */
+  const [skills, setSkills] = useState<SkillView[]>([])
+  const [skill, setSkill] = useState('')
+  /** skills 交互重做：输入框 `/` 补全面板态（候选含内置命令「命令」组 + 技能组），null = 关闭 */
+  const [slash, setSlash] = useState<SlashState | null>(null)
+  /** N3b：输入框正在打 @ 引用的补全（候选 + 键盘焦点），null = 关闭 */
+  const [mention, setMention] = useState<{ token: MentionToken; items: { title: string; dir: string; path: string }[]; idx: number } | null>(null)
+  /** ChatReview：推理细节展开态（每条助手消息一个开关；前端态不入库，默认全折叠） */
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set())
+  /** /compact 确认卡：待压缩的消息条数；null = 关闭 */
+  const [compactPending, setCompactPending] = useState<number | null>(null)
+  /** /btw 旁注卡片（PRD §2：open → asking → answered → closed，关闭即消失不落库） */
+  const [btw, setBtw] = useState<{ question: string; answer: string; state: 'open' | 'asking' | 'answered' } | null>(null)
+  // ---------- W1 Research（PRD docs/prd/2026-12-04-AI-Research-MVP-PRD.md） ----------
+  /** 研究任务（含历史：卡片给重新执行 / 再次研究；最近更新在前） */
+  const [researchTasks, setResearchTasks] = useState<ResearchTask[]>([])
+  /** 本次会话的编排步骤（卡片内联展示；按任务 id 分组） */
+  const [researchSteps, setResearchSteps] = useState<Record<string, ResearchStep[]>>({})
+  /** 输入区「研究」开关：激活后发送即建研究任务（拆解 → 检索 → 报告 → 确认落盘） */
+  const [researchMode, setResearchMode] = useState(false)
+  /** 报告确认的 DiffView（承载任务 id；null = 关闭） */
+  const [previewTaskId, setPreviewTaskId] = useState<string | null>(null)
+  /** 进行中的研究编排流（同库同时至多 1 条）：取消贯通到模型流与抓取 */
+  const researchAbort = useRef<AbortController | null>(null)
+
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const alive = useRef(true)
+  /** 坞是否在显示（ref 供 effect 读最新值） */
+  const activeRef = useRef(active)
+  activeRef.current = active
+  /** Ctrl+J 在对话目的地 = 聚焦 composer（store.focusComposer 的事件；显示中的表面响应） */
+  useComposerFocus(active, inputRef)
+  /** 运行中排队的 /compact（PRD §5：toast 排队，回合结束后弹确认卡） */
+  const queuedCompact = useRef(false)
+
+  /** 技能清单重建的唯一通道（PRD 裁定 4 / 0m CR①）：挂载换库、vault-fs-changed、设置页改动都汇到这里。
+   *  面板候选含被遮蔽条目（enabled 且标 shadowed 的仍列出，标注「被同名覆盖」） */
+  const reloadSkills = useCallback((vault: string | null) => {
+    void backend
+      .skillsList(vault)
+      .then(l => {
+        if (alive.current) setSkills(l.skills.filter(s => s.enabled))
+      })
+      .catch(() => {})
+  }, [])
+
+  /** 后台补语义索引；进度见 `ai-index-progress` */
+  const startIndex = useCallback(async (vault: string) => {
+    const queued = await backend.aiIndex(vault).catch(() => null)
+    if (!alive.current || !queued) return
+    setIndex(queued.queued > 0 ? { done: queued.done, total: queued.done + queued.queued } : null)
+  }, [])
+
+  // 挂载或换库：读状态、刷新会话清单镜像。会话流状态按会话隔离在 store，换库清理在 openVault——
+  // 多表面挂载（坞 / 目的地窗格 / 右列窗格）各自只是读数，互不清对方的会话
+  useEffect(() => {
+    alive.current = true
+    let cancelled = false
+    setError(null)
+    setListOpen(false)
+    void (async () => {
+      const st = await backend.aiStatus().catch(() => null)
+      if (cancelled) return
+      setStatus(st)
+      // N3a：已连接的 MCP 工具数（徽标）
+      void backend
+        .mcpStatus()
+        .then(s => {
+          if (!cancelled) setMcpTools(s.tools)
+        })
+        .catch(() => {})
+      // N3b：已启用的技能（`/` 唤起；安装与启停在 设置 → AI → 技能）
+      reloadSkills(root)
+      // weekly 的 ai_mode：配置了对话模型就按端点归出 local / byok（hosted 是平台密钥，M4+）
+      telemetry.setAiMode(st?.configured ? (aiProviderOf(st.base_url) ?? 'byok') : 'none')
+      if (!st?.configured || !root) return
+      void refreshAiConversations(root)
+    })()
+    return () => {
+      cancelled = true
+      alive.current = false
+    }
+    // 换库重来一遍，所以只跟 root 走
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [root])
+
+  // 坞打开（或换库时开着）：情境触发（ADR-048）的 S18 确认与补索引只在这里发生——
+  // 常驻挂载后若随启动跑，没做过远端索引选择的用户会在启动时被弹确认框
+  useEffect(() => {
+    if (!active || !root) return
+    void (async () => {
+      const st = await backend.aiStatus().catch(() => null)
+      if (!st?.configured) return
+      // S18：远端向量模型 + 非本机端点 + 没做过选择 → 先确认；拒绝过则不再自动建
+      if (needsRemoteIndexAsk(st)) setIndexAsk(st.base_url)
+      else if (remoteIndexAllowed(st)) void startIndex(root)
+      void refreshAiConversations(root)
+    })()
+  }, [active, root, startIndex])
+
+  // 语义索引进度：后台每向量化一批发一次；失败时停掉进度（界面提示由全局轻提示给）
+  useEffect(() => {
+    if (!root) return
+    let unlisten: (() => void) | null = null
+    let disposed = false
+    void onVaultEvent('ai-index-progress', p => {
+      if (p.done === undefined || p.total === undefined) return
+      setIndex(p.done >= p.total ? null : { done: p.done, total: p.total })
+    }).then(stop => {
+      if (disposed) stop()
+      else unlisten = stop
+    })
+    let unlistenError: (() => void) | null = null
+    void onVaultEvent('ai-index-error', () => {
+      setIndex(null)
+    }).then(stop => {
+      if (disposed) stop()
+      else unlistenError = stop
+    })
+    return () => {
+      disposed = true
+      unlisten?.()
+      unlistenError?.()
+    }
+  }, [root])
+
+  // 新消息到达时滚到底；重挂载（模式整屏切换）先还原会话滚动位（s23.1，PRD §4）：
+  // 位置按会话句柄存 store 映射，DOM 节点随表面卸载重建不丢；元素不可见（坞隐藏挂载）时跳过——
+  // display:none 下赋值无效也不发 scroll 事件，映射值保持
+  const restoredSession = useRef(-1)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    if (restoredSession.current !== sessionKey) {
+      restoredSession.current = sessionKey
+      const saved = aiScrollOf(sessionKey)
+      if (saved !== null && el.offsetParent) {
+        el.scrollTop = saved
+        return
+      }
+    }
+    el.scrollTop = el.scrollHeight
+  }, [messages, streaming, researchTasks, sessionKey])
+
+  // ---------- W1 Research ----------
+  // 启动清扫（PRD「中断」）：上次进程留下的 running / waiting_confirmation → failed(interrupted)，
+  // 卡片由此给出「重新执行」。坞随库挂载（关闭 = 只切显隐），清扫只在真正换进程/换库时发生；
+  // 换库卸载时打断在途编排流（已确认的数据都已在库里，重开可续跑）
+  useEffect(() => {
+    if (!root) {
+      setResearchTasks([])
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      await backend.researchSweep(root).catch(() => {})
+      const tasks = await backend.researchList(root).catch(() => [])
+      if (!cancelled) setResearchTasks(tasks)
+    })()
+    return () => {
+      cancelled = true
+      researchAbort.current?.abort()
+      researchAbort.current = null
+    }
+  }, [root])
+
+  // 设置里改过研究配置（保存/测试）后刷新状态：入口置灰与 provider 跟随最新值
+  useEffect(() => {
+    if (!active) return
+    const refresh = () => {
+      void backend
+        .aiStatus()
+        .then(st => {
+          if (alive.current) setStatus(st)
+        })
+        .catch(() => {})
+    }
+    window.addEventListener('nova:ai-config-changed', refresh)
+    return () => window.removeEventListener('nova:ai-config-changed', refresh)
+  }, [active])
+
+  // vault-fs-changed → 技能清单重扫（PRD 裁定 2，防抖：重扫是轻量目录读）：.pi/.agent 目录放入即装、删除即卸，免重启
+  useEffect(() => {
+    if (!root) return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let unlisten: (() => void) | null = null
+    let disposed = false
+    void onVaultEvent('vault-fs-changed', () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => reloadSkills(root), 500)
+    }).then(stop => {
+      if (disposed) stop()
+      else unlisten = stop
+    })
+    return () => {
+      disposed = true
+      if (timer) clearTimeout(timer)
+      unlisten?.()
+    }
+  }, [root, reloadSkills])
+
+  // 装/停/卸成功后 Rust 广播 skills-changed → 补全面板即时重建（0m CR①，同一刷新通道覆盖设置页与任何调用路径）
+  useEffect(() => {
+    let unlisten: (() => void) | null = null
+    let disposed = false
+    void onSkillsChanged(() => reloadSkills(root)).then(stop => {
+      if (disposed) stop()
+      else unlisten = stop
+    })
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [root, reloadSkills])
+
+  const updateTask = useCallback((task: ResearchTask) => {
+    setResearchTasks(prev => [task, ...prev.filter(t => t.id !== task.id)])
+  }, [])
+
+  const pushStep = useCallback((taskId: string, step: ResearchStep) => {
+    setResearchSteps(prev => ({ ...prev, [taskId]: [...(prev[taskId] ?? []), step] }))
+  }, [])
+
+  /** 编排器的 Rust/模型注入：模型走 Pi 通道（complete），搜索与抓取走 Rust 命令（Key 在 Rust） */
+  const researchDeps = useCallback(
+    async (task: ResearchTask, signal: AbortSignal, noteMetaList: NoteMeta[]): Promise<ResearchRunDeps> => {
+      const st = await backend.aiStatus().catch(() => null)
+      if (!st?.configured) throw new Error('还没有配置好模型服务：研究需要对话模型（设置 → AI → 模型对接）')
+      const { complete } = await import('../lib/piRuntime')
+      const hooks: ResearchRunDeps['hooks'] = { onTask: updateTask, onStep: step => pushStep(task.id, step), signal }
+      return {
+        root: root!,
+        provider: task.provider,
+        maxSources: st.research.max_sources,
+        noteTitles: noteMetaList.map(m => m.title),
+        complete: (system, prompt) => complete({ system, prompt, chatModel: st.chat_model, baseUrl: st.base_url, protocol: st.api_protocol, signal }),
+        search: async query => {
+          // 六项打磨：Rust 按启用引擎链自动降级；沿途跳过 / 降级提示进研究步骤，全部失败才抛终局文案
+          const r = await backend.researchSearch(query)
+          for (const notice of r.notices) hooks.onStep({ label: '搜索引擎链', detail: notice, ok: false })
+          if (r.error) throw new Error(r.error)
+          return r.hits
+        },
+        fetchPage: url => backend.researchFetch(url),
+        patch: (id, patch) => backend.researchPatch(root!, id, patch),
+        hooks,
+      }
+    },
+    [root, updateTask, pushStep],
+  )
+
+  /** 跑研究编排（首跑 / 确认子问题后续跑 / failed 重试续跑）；取消走 cancelled 终态 */
+  const runResearch = useCallback(
+    (task: ResearchTask, subs: SubQuestion[] | null, resume = false) => {
+      const controller = new AbortController()
+      researchAbort.current = controller
+      void (async () => {
+        try {
+          const deps = await researchDeps(task, controller.signal, metas)
+          if (resume) await resumeFromStage(task, deps)
+          else if (subs) await runRetrievalAndReport(task, subs, deps)
+          else await runBreakdown(task, deps)
+        } catch (e) {
+          if (!controller.signal.aborted && alive.current) {
+            // 模型服务没配置等启动期失败：按 failed 落库，卡片给重试入口
+            const message = e instanceof Error ? e.message : String(e)
+            await backend
+              .researchPatch(root!, task.id, { state: 'failed', error: message })
+              .then(updateTask)
+              .catch(() => {})
+          } else {
+            await backend.researchCancel(root!, task.id).then(updateTask).catch(() => {})
+          }
+        } finally {
+          if (researchAbort.current === controller) researchAbort.current = null
+        }
+      })()
+    },
+    [researchDeps, metas, root, updateTask],
+  )
+
+  /** 发起研究（研究开关打开后发送即走这里）。引擎链的缺配置在链内跳过（notices），不再整门拦下 */
+  const researchAsk = (question: string) => {
+    if (!question || !root || streaming || runningTask) return
+    setError(null)
+    const engines = status?.research.engines ?? ['duckduckgo']
+    void backend
+      .researchCreate(root, question, engines.join('>'))
+      .then(task => {
+        updateTask(task)
+        setMessages(prev => [...prev, { role: 'user', content: question, cites: [] }])
+        runResearch(task, null)
+      })
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+  }
+
+  // W2：研究开关打开，或选中「知识研究」技能（选中即入研究模式），都算研究模式
+  const researchActive = researchMode || skill === RESEARCH_SKILL_ID
+
+  /** `/` 补全候选（PRD 裁定 1 + ChatReview 命令组）：内置命令置顶 + 启用技能按优先级序，
+   *  子串不分大小写过滤；含遮蔽旁（标注「被同名覆盖」） */
+  const commandMatches = slash ? SLASH_COMMANDS.filter(c => c.name.includes(slash.query.toLowerCase()) || c.description.toLowerCase().includes(slash.query.toLowerCase())) : []
+  const skillMatches = slash ? slashCandidates(skills, slash.query) : []
+  const slashOptions: ({ kind: 'cmd'; cmd: SlashCommand } | { kind: 'skill'; skill: SkillView })[] = [
+    ...commandMatches.map(cmd => ({ kind: 'cmd' as const, cmd })),
+    ...skillMatches.map(skill => ({ kind: 'skill' as const, skill })),
+  ]
+
+  /** ---------- 斜杠内置命令（ChatReview PRD §3） ---------- */
+
+  /** /fork：克隆当前会话并切换；回合运行中或还没有已完成回复时给 PRD 文案 */
+  const runFork = () => {
+    if (!root) return
+    if (streaming || conversationId === null || !messages.some(m => m.role === 'assistant' && m.content)) {
+      setError(FORK_BLOCKED)
+      setCmd({ name: '/fork', state: 'err', text: '未能分叉' })
+      return
+    }
+    setCmd({ name: '/fork', state: 'run', text: '正在分叉…' })
+    void backend
+      .aiForkConversation(root, conversationId)
+      .then(async newId => {
+        await refreshAiConversations(root)
+        presentConversation(newId)
+        setCmd({ name: '/fork', state: 'ok', text: '已分叉新会话' })
+        toast('已分叉新会话')
+      })
+      .catch(e => setCmd({ name: '/fork', state: 'err', text: e instanceof Error ? e.message : String(e) }))
+  }
+
+  /** /compact 入口：运行中排队（PRD §5），否则弹确认卡（「摘要将替换 X 条消息的上下文」） */
+  const requestCompact = () => {
+    if (streaming) {
+      queuedCompact.current = true
+      toast('已排队，当前回合结束后自动压缩')
+      return
+    }
+    const count = chatContextMessages(messages).filter(m => m.role !== 'summary').length
+    if (!root || conversationId === null || count === 0) {
+      setNotice('当前会话还没有可压缩的消息。')
+      return
+    }
+    setCompactPending(count)
+  }
+
+  /** 确认压缩：模型生成摘要（一次性补全）→ role='summary' 落库 → 会话流插入摘要卡（原消息全保留） */
+  const confirmCompact = () => {
+    const count = compactPending
+    setCompactPending(null)
+    if (!root || conversationId === null || !count) return
+    setCmd({ name: '/compact', state: 'run', text: '正在生成摘要…' })
+    void (async () => {
+      try {
+        const st = await backend.aiStatus()
+        const { complete } = await import('../lib/piRuntime')
+        const ctx = chatContextMessages(messages).filter(m => m.role !== 'summary')
+        const summary = (await complete({ system: COMPACT_SYSTEM, prompt: compactPrompt(ctx), chatModel: st.chat_model, baseUrl: st.base_url, protocol: st.api_protocol })).trim()
+        if (!summary) throw new Error('模型没有返回摘要')
+        await backend.aiCompactConversation(root, conversationId, summary)
+        setMessages(prev => [...prev, { role: 'summary', content: summary, cites: [] }])
+        setCmd({ name: '/compact', state: 'ok', text: `上下文已压缩（${count} 条消息 → 摘要）` })
+      } catch (e) {
+        setCmd({ name: '/compact', state: 'err', text: e instanceof Error ? e.message : String(e) })
+      }
+    })()
+  }
+
+  /** /btw：旁注快问（PRD §2，主回合运行中可用）；空会话给 PRD 文案。rest 非空直接问，空则开卡片输入 */
+  const runBtw = (question: string) => {
+    if (!question) {
+      setBtw({ question: '', answer: '', state: 'open' })
+      return
+    }
+    if (messages.length === 0) {
+      setError('会话还没有上下文，先发送一条消息再旁注提问。')
+      return
+    }
+    setBtw({ question, answer: '', state: 'asking' })
+    void (async () => {
+      try {
+        const st = await backend.aiStatus()
+        const { complete } = await import('../lib/piRuntime')
+        const answer = (await complete({ system: BTW_SYSTEM, prompt: btwPrompt(chatContextMessages(messages), question), chatModel: st.chat_model, baseUrl: st.base_url, protocol: st.api_protocol })).trim()
+        if (alive.current) setBtw({ question, answer, state: 'answered' })
+      } catch (e) {
+        if (alive.current) setBtw({ question, answer: `（${e instanceof Error ? e.message : String(e)}）`, state: 'answered' })
+      }
+    })()
+  }
+
+  /** 旁注问答「收进会话」（裁定补充节 3）：作为带「旁注」徽标的独立消息轮落库（可删）；
+   *  运行中禁用（防插入流中消息）。线程里的旁注标记是前端态：落库后按内容尾对齐把库 id 回填，
+   *  删除按 id 连库一起删（不整段重载，避免把徽标冲掉） */
+  const keepBtw = () => {
+    if (!root || !btw || btw.state !== 'answered' || streaming) return
+    const pair = [
+      { role: 'user' as const, content: btw.question, cites: [], btw: true },
+      { role: 'assistant' as const, content: btw.answer, cites: [], btw: true },
+    ]
+    setMessages(prev => [...prev, ...pair])
+    setBtw(null)
+    let savedAt: number | null = null
+    void backend
+      .aiChatSave(root, { question: btw.question, answer: btw.answer, conversationId })
+      .then(id => {
+        savedAt = id ?? conversationId
+        if (id !== null && id !== conversationId) {
+          setConversationId(id)
+          return refreshAiConversations(root)
+        }
+        return undefined
+      })
+      .then(() => {
+        // 回填库 id（取库里尾部两条按内容对齐；对不上就保持无 id——就地删除仍可用）
+        if (!root || savedAt === null) return
+        void backend.aiMessages(root, savedAt).then(records => {
+          const tail = records.slice(-2)
+          setMessages(prev => {
+            if (prev.length < 2 || tail.length < 2) return prev
+            const lastQ = prev.at(-2)!
+            const lastA = prev.at(-1)!
+            if (lastQ.content !== tail[0].content || lastA.content !== tail[1].content) return prev
+            return [...prev.slice(0, -2), { ...lastQ, id: tail[0].id }, { ...lastA, id: tail[1].id }]
+          })
+        })
+      })
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+  }
+
+  /** 旁注轮删除（裁定补充节 3「可删」）：带 id 的从库与线程里都删；只在线程里的（落库失败残留）就地移除 */
+  const deleteMessage = (m: AiChatMsg) => {
+    setMessages(prev => prev.filter(x => x !== m))
+    if (root && m.id !== undefined && conversationId !== null) {
+      void backend.aiDeleteMessage(root, conversationId, m.id).catch(() => {})
+    }
+  }
+
+  /** 命令统一入口（send 的 builtin 分支与 `/` 菜单选中共用） */
+  const runCommand = (name: BuiltinCommandId, rest: string) => {
+    if (name === 'fork') runFork()
+    else if (name === 'compact') requestCompact()
+    else runBtw(rest)
+  }
+
+  /** 取消研究：abort 在途模型流与抓取，状态机收尾到 cancelled（外部调用不回退） */
+  const cancelResearch = (task: ResearchTask) => {
+    researchAbort.current?.abort()
+    researchAbort.current = null
+    void backend.researchCancel(root!, task.id).then(updateTask).catch(() => {})
+  }
+
+  /** failed 重试 / interrupted 重新执行：草稿已持久化直达报告确认步，否则自最近阶段续跑 */
+  const retryResearch = (task: ResearchTask) => {
+    setError(null)
+    if (task.report_draft.trim()) {
+      void backend
+        .researchPatch(root!, task.id, { state: 'running', stage: 'report' })
+        .then(t => backend.researchPatch(root!, t.id, { state: 'waiting_confirmation' }))
+        .then(updateTask)
+        .catch(e => setError(e instanceof Error ? e.message : String(e)))
+      return
+    }
+    runResearch(task, null, true)
+  }
+
+  /** 终态后再次研究：预填原问题、打开研究开关（completed/cancelled 不可逆，新任务） */
+  const againResearch = (task: ResearchTask) => {
+    setResearchMode(true)
+    if (inputRef.current) {
+      inputRef.current.value = task.question
+      inputRef.current.focus()
+    }
+  }
+
+  /** 报告 Diff 全确认 → 专用落盘命令（全流程唯一写库），成功后刷新清单与目录 */
+  const saveReport = (task: ResearchTask, content: string) => {
+    setPreviewTaskId(null)
+    void backend
+      .researchSaveReport(root!, task.id, content)
+      .then(path => {
+        toast(`报告已保存：${path}`)
+        void sync()
+        return backend.researchList(root!)
+      })
+      .then(tasks => {
+        if (alive.current) setResearchTasks(tasks)
+      })
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+  }
+
+  // N3a：写类 MCP 调用的确认弹窗（Rust 侧等待应答，120s 超时视为拒绝）
+  useEffect(() => {
+    let stop: (() => void) | null = null
+    let disposed = false
+    void onMcpConfirm(p => setConfirm(p)).then(un => {
+      if (disposed) un()
+      else stop = un
+    })
+    return () => {
+      disposed = true
+      stop?.()
+    }
+  }, [])
+
+  /** 应答写确认；关坞 = 拒绝一次。应答后刷新徽标（永远拒绝会摘掉该工具） */
+  const answerConfirm = (approved: boolean, denyForever: boolean) => {
+    const p = confirm
+    setConfirm(null)
+    if (p)
+      void backend
+        .mcpConfirm(p.request_id, approved, denyForever)
+        .catch(() => {})
+        .finally(() => {
+          void backend
+            .mcpStatus()
+            .then(s => setMcpTools(s.tools))
+            .catch(() => {})
+        })
+  }
+
+  /** 呈现一个会话（坞历史下拉 / 新线程 / /fork 后切换）：就地清界面态，会话流的装载与呈现归 store
+   *  （openConversation：呈现既有句柄或新建；运行中的会话不取消——按会话隔离） */
+  const presentConversation = (id: number | null) => {
+    setListOpen(false)
+    setRenaming(null)
+    setExpanded(new Set())
+    setError(null)
+    onOpenConversation(id)
+  }
+
+  // 学习讲解上下文：章节文本现取（换章 / 换资料即重取）；取失败清空并提示，不拦对话
+  useEffect(() => {
+    if (!root || !learning) {
+      setChapterCtx(null)
+      return
+    }
+    let alive = true
+    backend
+      .learningChapterText(root, learning.materialId, learning.chapterIdx)
+      .then(t => {
+        if (alive) setChapterCtx({ title: t.title, text: t.text })
+      })
+      .catch(e => {
+        if (alive) {
+          setChapterCtx(null)
+          setNotice(e instanceof Error ? e.message : String(e))
+        }
+      })
+    return () => {
+      alive = false
+    }
+  }, [root, learning])
+
+  const removeConversation = async (id: number) => {
+    if (!root) return
+    // store 删除：库里的会话与消息删除，其标签（主列与右列）与运行态随之摘除，无半态
+    await deleteAiConversation(root, id)
+    if (conversationId === id) presentConversation(null)
+  }
+
+  /** 会话改标题（PRD 可顺带项）：行内编辑，Enter 保存 / Esc 取消 */
+  const renameConversation = (id: number, title: string) => {
+    if (!root || !title.trim()) return setRenaming(null)
+    void backend
+      .aiRenameConversation(root, id, title)
+      .then(() => refreshAiConversations(root))
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+    setRenaming(null)
+  }
+
+  /** 一轮普通对话（显式技能 id 由 send 解析后传入；roundNotice = 本轮的前置提示，PRD 未知 /名称 文案）。
+   *  历史按 compact 装配（summary + 其后消息），summary 归位 user 注入 */
+  const ask = async (text: string, skillId: string, roundNotice?: string) => {
+    const question = text.trim()
+    if (!question || !root || streaming) return
+    setError(null)
+    setNotice(roundNotice ?? null)
+    // 情境触发（ADR-048）：首次用到 RAG 且内置向量模型未就绪时，弹一次性下载确认；
+    // 拒绝不拦对话——后端拿不到向量会自动降级为纯对话
+    await ensureEmbedReady().catch(() => false)
+    // 显式引用文档（N1 / P2 修复）：读出正文（frontmatter 不进上下文、单篇截断 4000 字符）。
+    // 落库与气泡只存问题原文 + 紧凑标记（withCiteMarkers）；全文走独立参数 citeContext，
+    // 由后端组提示词那一刻临时拼进本轮，发完即弃——不进库、不随历史重放重发。
+    const docs = await Promise.all(
+      citations.map(async p => {
+        try {
+          const r = await backend.readNote(root, p)
+          return { path: p, title: titleOf(p), content: splitFrontmatter(r.content).body }
+        } catch {
+          return { path: p, title: titleOf(p), content: '' }
+        }
+      }),
+    )
+    const stored = withCiteMarkers(question, docs.map(d => d.title))
+    // 学习讲解（Learning Center）：章节文本走引用通道拼进本轮（沿显式引用语义），苏格拉底提示
+    // 作为追加 system（socraticSystemPrompt 的三要素由 lib/learning.test.ts 锁定），普通对话零影响
+    const chapterBlock = learning && chapterCtx ? buildChapterCiteContext(chapterCtx.title, chapterCtx.text) : ''
+    const citeContext = learning ? [buildCitationContext(question, docs), chapterBlock].filter(Boolean).join('\n\n') : buildCitationContext(question, docs)
+    setStreaming(true)
+    const history: ChatMessage[] = chatContextMessages(messages).map(m => ({ role: historyRoleOf(m), content: historyContentOf(m) }))
+    setMessages(prev => [
+      ...prev,
+      { role: 'user', content: stored, cites: [], docs: docs.map(({ path, title }) => ({ path, title })) },
+      { role: 'assistant', content: '', cites: [], hits: [], steps: [] },
+    ])
+    const startedAt = Date.now()
+    let failed = false
+    try {
+      const id = await backend.aiStream(
+        root,
+        'chat',
+        [...history, { role: 'user', content: stored }],
+        event => {
+          // 事件全部写入 aiSessions[sessionKey]（store）：表面卸载/隐藏都不丢流式增量（PRD §0.3 切换不停轮）
+          if (event.type === 'retrieved') {
+            setMessages(prev => replaceLast(prev, m => ({ ...m, hits: event.hits })))
+          } else if (event.type === 'delta') {
+            setMessages(prev => replaceLast(prev, m => ({ ...m, content: m.content + event.text })))
+          } else if (event.type === 'tool') {
+            // 工具环一轮：记录进步骤（折叠态摘要行计数实时更新，展开按钮按需查看）
+            const step = { server: event.server, tool: event.tool, args: event.args, ok: event.ok, result: event.result }
+            setMessages(prev => replaceLast(prev, m => ({ ...m, steps: [...(m.steps ?? []), step] })))
+          } else if (event.type === 'notice') {
+            setNotice(event.message)
+          } else if (event.type === 'error') {
+            failed = true
+            setError(event.message)
+            // 一点内容都没收到：把那条空回答撤掉
+            setMessages(prev => (prev.at(-1)?.content ? prev : prev.slice(0, -1)))
+          }
+        },
+        conversationId,
+        citeContext,
+        skillId,
+        docs.map(d => d.title),
+        learning ? socraticSystemPrompt() : null,
+        learning ? learning.conversationTitle : null,
+        // 运行键 = 会话 id：取消登记按会话维度隔离，跨会话并行互不串扰
+        sessionKey,
+        // 会话级覆盖（条 15 快速切换器）：档案 id + 思考深度；缺省 = 跟随设置里的活跃档案
+        { profileId: session.modelOverride, thinking: session.thinkingOverride },
+      )
+      if (id !== null && id !== conversationId) {
+        setConversationId(id)
+        await refreshAiConversations(root)
+      }
+    } catch (e) {
+      failed = true
+      setError(e instanceof Error ? e.message : String(e))
+      setMessages(prev => (prev.at(-1)?.content ? prev : prev.slice(0, -1)))
+    } finally {
+      // M1b 埋点（03 §4 V3）：ai_request{kind:'chat'}；取消不算失败（收到多少留多少）
+      telemetry.aiRequest('chat', failed ? 'err' : 'ok', Date.now() - startedAt, { base_url: status?.base_url, chat_model: status?.chat_model })
+      setStreaming(false)
+      // 运行中排队的 /compact：回合结束后弹确认卡（PRD §5 排队语义）
+      if (queuedCompact.current && !failed) {
+        queuedCompact.current = false
+        requestCompact()
+      }
+    }
+  }
+
+  /** 输入框变化：光标处正打着 `/技能词`（输入开头，无空白）就给出补全（内置命令「命令」组 + 技能组），
+   *  或打着 `@关键词` 就给出库内笔记补全（N3b），否则收起 */
+  const onInputChange = () => {
+    const el = inputRef.current
+    if (!el) return
+    const caret = el.selectionStart ?? 0
+    const query = slashQuery(el.value, caret)
+    if (query !== null) {
+      setMention(null)
+      setSlash(prev => (prev?.query === query ? prev : { query, idx: 0 }))
+      return
+    }
+    if (slash) setSlash(null)
+    const token = parseMentionToken(el.value, caret)
+    if (!token) {
+      if (mention) setMention(null)
+      return
+    }
+    setMention({ token, items: rankNotes(metas, token.query, MENTION_LIMIT), idx: 0 })
+  }
+
+  /** 选中 @ 候选：删掉打了一半的 @词，笔记进显式引用（与右键菜单同一通道，chips 可移除） */
+  const pickMention = (path: string) => {
+    const el = inputRef.current
+    if (el && mention) {
+      const next = removeMention(el.value, mention.token)
+      el.value = next.value
+      el.setSelectionRange(next.caret, next.caret)
+    }
+    setMention(null)
+    if (path) addCitation(path)
+    el?.focus()
+  }
+
+  /** 选中 `/` 候选：内置命令立即执行（输入清空）；技能剥掉 `/词` 本轮生效——面板 Enter 是选中不是发送，
+   *  输入框留下剩余问题文本，用户继续编辑后 Enter 直发（send 里同一语义） */
+  const pickSlashOption = (opt: (typeof slashOptions)[number]) => {
+    const el = inputRef.current
+    if (opt.kind === 'cmd') {
+      // 内置命令：整条消费，立即执行
+      if (el) el.value = ''
+      setSlash(null)
+      runCommand(opt.cmd.name, '')
+      el?.focus()
+      return
+    }
+    if (el && slash) {
+      const caret = el.selectionStart ?? el.value.length
+      if (slashQuery(el.value, caret) !== null) {
+        el.value = el.value.slice(caret)
+        el.setSelectionRange(0, 0)
+      }
+    }
+    setSlash(null)
+    setSkill(opt.skill.id)
+    el?.focus()
+  }
+
+  const onInputKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    // 中文输入法合成期的 Enter 属于输入法
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    // @ 补全开着：方向键移动、Enter/Tab 选中、Esc 就地收起（不冒泡，避免顺手关掉坞）
+    if (mention && mention.items.length > 0) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const delta = e.key === 'ArrowDown' ? 1 : -1
+        setMention({ ...mention, idx: (mention.idx + delta + mention.items.length) % mention.items.length })
+        return
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        pickMention(mention.items[mention.idx]?.path ?? '')
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setMention(null)
+        return
+      }
+    }
+    // / 补全开着：方向键移动、Enter/Tab 选中（命令立即执行，技能剥前缀生效一轮）、Esc 就地收起（PRD AC1）；
+    // 无匹配时 Enter 直发走 send 的未知口径
+    if (slash) {
+      if (slashOptions.length > 0) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault()
+          const delta = e.key === 'ArrowDown' ? 1 : -1
+          setSlash({ ...slash, idx: (slash.idx + delta + slashOptions.length) % slashOptions.length })
+          return
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+          e.preventDefault()
+          const opt = slashOptions[slash.idx]
+          if (opt) pickSlashOption(opt)
+          return
+        }
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setSlash(null)
+        return
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      const value = e.currentTarget.value
+      e.currentTarget.value = ''
+      setMention(null)
+      setSlash(null)
+      send(value)
+    }
+  }
+
+  /** 发送统一入口（Enter 与按钮共用）。优先级（ChatReview PRD §4.4）：内置命令（注册表，先于同名技能）>
+   *  `/` 显式技能 > 面板选中的 pending > 触发词 > 普通对话。研究技能（显式/命中/开关）走 W1 流程。
+   *  技能本轮生效：发送即消费 pending。/compact 在运行中排队不拦。 */
+  const send = (value: string) => {
+    if (!value || !root) return
+    const parsed = resolveSlashCommand(skills, value)
+    if (parsed && 'builtin' in parsed) {
+      runCommand(parsed.builtin, parsed.rest)
+      return
+    }
+    if (streaming) return
+    if (parsed) {
+      if (parsed.id === null) {
+        // 未知 /名称：整段原文按普通对话发送（PRD 报错文案表）
+        void ask(value, '', `技能「${parsed.token}」不可用，本轮按普通对话发送。`)
+        return
+      }
+      if (parsed.rest === '') {
+        // 裸 /名称 直发 = 选中生效一轮（下一轮携带，PRD「直发=选中生效一轮」）
+        setSkill(parsed.id)
+        return
+      }
+      setSkill('')
+      if (parsed.id === RESEARCH_SKILL_ID) researchAsk(parsed.rest)
+      else void ask(parsed.rest, parsed.id)
+      return
+    }
+    if (researchActive) {
+      setSkill('')
+      researchAsk(value)
+      return
+    }
+    if (skill && skill !== RESEARCH_SKILL_ID) {
+      // 面板选中的显式技能优先于触发词（`/` 显式 > 触发词）
+      setSkill('')
+      void ask(value, skill)
+      return
+    }
+    const hit = skills.find(s => matchesTriggers(value, s.triggers))
+    if (hit && hit.id !== RESEARCH_SKILL_ID) {
+      setSkill('')
+      void ask(value, hit.id)
+      return
+    }
+    if (hit && researchReady) {
+      // 研究技能命中且研究可用：转 W1（PRD AC2）；无 Key 回落普通对话（既有语义）
+      setSkill('')
+      researchAsk(value)
+      return
+    }
+    void ask(value, '')
+  }
+
+  // 程序化外发（批注反馈等 pushAiOutbox 入队）：只有持有活跃会话的这个表面消费，空闲时逐条取出按普通消息发送
+  useEffect(() => {
+    if (streaming || getState().aiActiveId !== sessionKey) return
+    const next = shiftAiOutbox()
+    if (next) send(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages.length, streaming])
+
+  const configured = status?.configured ?? false
+  const newChat = () => presentConversation(null)
+  // W1 Research 派生态：同库同时至多 1 条进行中（单实例在 Rust 也校验）；两源 Key 全空 = 入口置灰
+  const runningTask = researchTasks.find(t => t.state === 'running' || t.state === 'pending') ?? null
+  // 引擎链口径（六项打磨）：DDG 免 key 直用、SearXNG 只需实例地址；全 BYOK 链（tavily/brave）才要求 Key 已配。
+  // engines 兜底：状态未带回 / 旧后端缺字段时按默认 DDG 链处理，绝不让入口崩掉
+  const researchReady = !!(status?.research.engines ?? ['duckduckgo']).some(e => e === 'duckduckgo' || e === 'searxng' || (e === 'tavily' && status?.research.tavily_key_set) || (e === 'brave' && status?.research.brave_key_set))
+  const previewTask = researchTasks.find(t => t.id === previewTaskId) ?? null
+
+  // 根元素按表面分化：坞保持 aside[aria-label="AI 坞"]（E2E 与右栏互斥逻辑的锚点）；
+  // 会话窗格（对话目的地中央 / 右列）是 section，不是坞——对话目的地内坞不可见（PRD s20.1）
+  const RootTag = (surface === 'dock' ? 'aside' : 'section') as 'aside' | 'section'
+  return (
+    <>
+      {/* N3a：写类 MCP 工具调用的本地确认（14 号 §5.4：确认永远在本地 UI；拒绝/超时都不写入） */}
+      {confirm && (
+        <div className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="nova-mcp-confirm"
+            className="nova-fade-in w-full max-w-100 rounded-lg border border-line bg-panel p-5 shadow-overlay"
+          >
+            <h2 id="nova-mcp-confirm" className="text-title font-semibold text-ink">
+              允许调用写类工具？
+            </h2>
+            <p className="pt-1 text-caption text-warning">
+              {confirm.server} / {confirm.tool} 会修改它所连接服务上的数据。请确认参数后再批准。
+            </p>
+            <pre className="mt-3 max-h-50 overflow-y-auto rounded-md border border-line bg-paper-deep p-2.5 text-caption leading-relaxed text-muted" aria-label="调用参数">
+              {summarizeArgs(confirm.arguments)}
+            </pre>
+            <div className="flex justify-end gap-2 pt-3">
+              <button
+                type="button"
+                onClick={() => answerConfirm(false, true)}
+                className="rounded-sm border border-line bg-panel px-3 py-1.5 text-body font-medium text-danger transition-colors duration-(--nova-duration-fast) ease-standard hover:border-danger"
+              >
+                永远拒绝该工具
+              </button>
+              <button
+                type="button"
+                onClick={() => answerConfirm(false, false)}
+                className="rounded-sm border border-line bg-panel px-3 py-1.5 text-body font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+              >
+                拒绝
+              </button>
+              <button
+                type="button"
+                onClick={() => answerConfirm(true, false)}
+                className="rounded-sm bg-accent-solid px-3 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+              >
+                批准一次
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* S18：非本机向量端点首次建索引前的一次性确认（写明会发送什么，选择持久化、之后不再问） */}
+      {indexAsk && root && (
+        <div className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="nova-index-ask"
+            className="nova-fade-in w-full max-w-90 rounded-lg border border-line bg-panel p-5 shadow-overlay"
+          >
+            <h2 id="nova-index-ask" className="text-title font-semibold text-ink">
+              建立语义索引
+            </h2>
+            <div className="py-3 text-small leading-relaxed text-muted">
+              <p>
+                语义索引会把库内笔记的切片文本（含标题路径）发送到你配置的模型服务（{indexAsk}，非本机地址），
+                用于回答引用与语义搜索。确认后应用不再逐次询问；也可以之后随时删除向量或改用本机模型。
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setRemoteIndexConsent('denied')
+                  setIndexAsk(null)
+                }}
+                className="rounded-sm border border-line bg-panel px-3 py-1.5 text-body font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+              >
+                暂不建立
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRemoteIndexConsent('granted')
+                  const vault = root
+                  setIndexAsk(null)
+                  void startIndex(vault)
+                }}
+                className="rounded-sm bg-accent-solid px-3 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+              >
+                建立索引
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* W1：报告确认闸门（AC13/AC14）——Diff 逐块接受/拒绝，「应用」才走专用落盘命令；
+          取消（Esc / 关闭）不落盘，任务停在 waiting_confirmation 可再次预览 */}
+      {previewTask && (
+        <DiffView
+          title={`研究报告 · ${reportTitle(previewTask.question)}`}
+          before=""
+          after={previewTask.report_draft}
+          mode="review"
+          onDone={text => {
+            if (text === null) setPreviewTaskId(null)
+            else saveReport(previewTask, text)
+          }}
+        />
+      )}
+      <RootTag aria-label={surface === 'dock' ? 'AI 坞' : '会话'} className="nova-fade-in relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-paper">
+        {!configured ? (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+            <BrandMark size={32} className="text-brand" />
+            <p className="max-w-60 text-small leading-relaxed text-muted">
+              还没连接模型服务。在设置里配置 OpenAI 兼容接口（本机 Ollama 无需 Key），问答与划线改写即可使用。
+            </p>
+            {error && <p className="text-small text-danger">{error}</p>}
+          </div>
+        ) : (
+          <>
+            <div data-tauri-drag-region className={cls('relative flex flex-none items-center gap-1 border-b border-line-soft px-3', surface === 'mode' ? 'h-10' : 'py-1.5')}>
+              <button
+                type="button"
+                onClick={newChat}
+                title="新对话"
+                className={cls(ghostButton, 'rounded-sm')}
+              >
+                ＋ 新对话
+              </button>
+              {/* 条 15：对话内快速切换器（模型档案 + 思考深度）——会话级覆盖，不写回设置；缺省跟随活跃档案 */}
+              {(status?.profiles.length ?? 0) > 0 && (
+                <span className="ml-1 flex items-center gap-1">
+                  <select
+                    aria-label="对话模型"
+                    value={session.modelOverride ?? status?.active_profile_id ?? ''}
+                    onChange={e => setAiOverride(sessionKey, { modelOverride: e.target.value || null })}
+                    className="h-7 max-w-36 rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
+                    title="对话模型（会话级覆盖，不写回设置）"
+                  >
+                    {(status?.profiles ?? []).map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="思考深度"
+                    value={session.thinkingOverride}
+                    onChange={e => setAiOverride(sessionKey, { thinkingOverride: e.target.value as ThinkingKey })}
+                    className="h-7 rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
+                    title="思考深度（会话级覆盖，不写回设置）"
+                  >
+                    <option value="default">思考：跟随档案</option>
+                    <option value="off">思考：关</option>
+                    <option value="low">思考：低</option>
+                    <option value="mid">思考：中</option>
+                    <option value="high">思考：高</option>
+                  </select>
+                </span>
+              )}
+              {streaming && (
+                <span aria-label="运行中" className="rounded-sm bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink">
+                  运行中
+                </span>
+              )}
+              {/* 学习讲解模式（Learning Center）：章节上下文 + 苏格拉底锁定提示，退出回到普通对话 */}
+              {learning && (
+                <span
+                  aria-label="学习讲解模式"
+                  title={`正在讲解：${learning.materialTitle} · ${learning.chapterTitle}`}
+                  className="ml-1 flex min-w-0 flex-none items-center gap-1 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-caption text-accent-ink"
+                >
+                  <span className="max-w-36 truncate">学习讲解 · {learning.chapterTitle}</span>
+                  <button type="button" aria-label="退出讲解" onClick={onExitLearning} className="rounded-full px-1 text-faint hover:text-danger">
+                    ✕
+                  </button>
+                </span>
+              )}
+              <span className="ml-auto flex items-center gap-1">
+                {/* N3a：MCP 工具徽标——设置 → AI → MCP 里连接与授权 */}
+                {mcpTools > 0 && (
+                  <span
+                    className="flex-none rounded-full border border-line bg-paper-deep px-2 py-0.5 text-caption text-accent-ink"
+                    title="已连接并授权的 MCP 工具数；写类工具调用前会逐次确认"
+                  >
+                    已连 {mcpTools} 个工具
+                  </span>
+                )}
+                {/* 会话下拉是坞专属 */}
+                {surface === 'dock' && (
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={listOpen}
+                    onClick={() => setListOpen(v => !v)}
+                    className="max-w-40 truncate rounded-sm px-2 py-1 text-small text-muted hover:bg-hover hover:text-ink"
+                  >
+                    {conversations.find(c => c.id === conversationId)?.title ?? '历史对话'}
+                    <span className="ml-1 text-faint">{listOpen ? '▴' : '▾'}</span>
+                  </button>
+                )}
+              </span>
+              {surface === 'dock' && listOpen && (
+                <div
+                  role="menu"
+                  aria-label="历史对话"
+                  className="absolute inset-x-2 top-full z-10 max-h-64 overflow-y-auto rounded-lg border border-line bg-panel p-1 shadow-card"
+                >
+                  {conversations.length === 0 && <p className="px-2 py-1.5 text-small text-faint">还没有历史对话</p>}
+                  {conversations.map(c => (
+                    <div key={c.id} className="group flex items-center rounded-md hover:bg-line-soft">
+                      {renaming?.id === c.id ? (
+                        <input
+                          value={renaming.value}
+                          aria-label="会话标题"
+                          autoFocus
+                          onChange={e => setRenaming({ id: c.id, value: e.target.value })}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') renameConversation(c.id, renaming.value)
+                            if (e.key === 'Escape') setRenaming(null)
+                          }}
+                          className="min-w-0 flex-1 rounded-sm border border-accent bg-paper px-2 py-1 text-small text-ink outline-none"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => presentConversation(c.id)}
+                          className={cls('min-w-0 flex-1 truncate px-2 py-1.5 text-left text-small', c.id === conversationId ? 'font-medium text-accent-ink' : 'text-ink')}
+                        >
+                          {c.title}
+                        </button>
+                      )}
+                      {renaming?.id !== c.id && (
+                        <>
+                          <button
+                            type="button"
+                            aria-label={`重命名对话：${c.title}`}
+                            title="重命名"
+                            onClick={() => setRenaming({ id: c.id, value: c.title })}
+                            className="rounded-sm px-1.5 py-1 text-caption text-faint hover:bg-line hover:text-ink"
+                          >
+                            ✎
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`删除对话：${c.title}`}
+                            onClick={() => void removeConversation(c.id)}
+                            className="mr-1 rounded-sm px-1.5 py-1 text-caption text-faint hover:bg-line hover:text-danger"
+                          >
+                            ✕
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div ref={scrollRef} aria-label="会话流" onScroll={e => aiScrollSave(sessionKey, e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              {messages.length === 0 && (
+                <p className="py-6 text-center text-small leading-relaxed text-faint">
+                  问点什么。回答会先查知识库，并在句末用 [n] 标注出处。
+                </p>
+              )}
+              {messages.map((m, i) => {
+                // 用户消息落库的是「问题原文 + [引用:《标题》] 紧凑标记」（P2 修复）：
+                // 气泡只显示正文，标记还原成引用 chip（实时消息带路径可点击，重载消息只有标题）
+                const parsed = m.role === 'user' ? splitCiteMarkers(m.content) : { text: m.content, titles: [] }
+                const shown = m.role === 'user' ? parsed.text : m.content
+                const citeTitles = m.role === 'user' ? (m.docs?.map(d => d.title) ?? parsed.titles) : []
+                // 历史库可能存在 role='cli' 落库消息（CLI 转交已撤，PRD §8.3）：降级为普通文本轮
+                const isLegacyCli = m.role === 'cli'
+                const steps = m.role === 'assistant' || isLegacyCli ? (m.steps ?? []) : []
+                const toolCount = new Set(steps.map(s => s.tool)).size
+                const open = expanded.has(i)
+                if (m.role === 'summary') {
+                  // /compact 摘要卡（PRD §3）：插在压缩点，原消息就在上方可回看
+                  return (
+                    <div key={i} className="mb-3">
+                      <div aria-label="压缩摘要" className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-small leading-relaxed text-accent-ink">
+                        <p className="text-caption font-medium">上下文摘要（此前的消息不再进入后续上下文，原文保留在上方可回看）</p>
+                        <div className="mt-1 whitespace-pre-wrap text-muted">{shown}</div>
+                      </div>
+                    </div>
+                  )
+                }
+                const isAssistantSide = m.role === 'assistant' || isLegacyCli
+                return (
+                  <div key={i} className={cls('mb-3', m.role === 'user' && 'flex justify-end')}>
+                    <div className="max-w-full">
+                      {/* 旁注收进轮（裁定补充节 3）：带「旁注」徽标，可删；删除连库一起删 */}
+                      {m.btw && (
+                        <p className="mb-1 flex items-center gap-1.5 text-caption text-faint">
+                          <span className="rounded-full border border-accent/40 bg-accent-soft px-1.5 py-0.5 text-accent-ink">旁注</span>
+                          收进的旁注问答
+                          <button
+                            type="button"
+                            aria-label="删除旁注"
+                            onClick={() => deleteMessage(m)}
+                            className="rounded-xs px-1 text-faint hover:text-danger"
+                          >
+                            ✕
+                          </button>
+                        </p>
+                      )}
+                      {/* 折叠态摘要行（PRD §3）：答案上方一行灰色小字，无步骤不显示 */}
+                      {isAssistantSide && steps.length > 0 && (
+                        <p aria-label="步骤摘要" className="mb-1 text-caption text-faint tabular-nums">
+                          {steps.length} 步 · {toolCount} 个工具调用
+                        </p>
+                      )}
+                      {/* 推理细节（展开态）：stepRows 按时序内联渲染，顶部浅分隔线 */}
+                      {m.role === 'assistant' && open && steps.length > 0 && (
+                        <ol aria-label="工具调用步骤" className="mb-1.5 space-y-1 border-t border-line-soft pt-1.5">
+                          {stepRows(steps).map((r, j) => (
+                            <li key={j} className="rounded-md border border-line bg-paper-deep px-2 py-1.5 text-caption">
+                              <span className={cls('font-medium', r.ok ? 'text-accent-ink' : 'text-warning')}>
+                                {r.ok ? '工具' : '工具失败'} · {r.title}
+                              </span>
+                              <div className="mt-0.5 whitespace-pre-wrap break-all leading-relaxed text-faint">{r.detail}</div>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                      {/* 用户消息保持原文（问题不做 Markdown 渲染）；AI 回答走白名单 Markdown 管线
+                          （打磨七波 3/4）：标题/列表/代码块/表格 + 双链 pill 可点 + 外链系统浏览器 */}
+                      {m.role === 'user' ? (
+                        <div className="whitespace-pre-wrap rounded-lg bg-accent-soft px-3 py-2 text-small leading-relaxed text-ink">
+                          {shown}
+                        </div>
+                      ) : shown || (i === messages.length - 1 && streaming) ? (
+                        <div className="rounded-lg bg-panel px-3 py-2 text-small leading-relaxed text-ink">
+                          {shown ? (
+                            <AiMarkdown
+                              blocks={sanitizeMd(shown)}
+                              resolveWiki={t => resolveWikiTitle(metas, t)}
+                              onOpenWiki={onOpen}
+                              onMissingWiki={t => toast(`「${t}」还没有这篇笔记，可先新建同名文档，之后点击即可跳转`)}
+                              onExternal={(url, shift) => void openLink(url, getState().settings, shift)}
+                            />
+                          ) : (
+                            '…'
+                          )}
+                        </div>
+                      ) : null}
+                      {/* 显式引用来源（N1）：这条提问附上了哪些文档；带路径的可点击打开 */}
+                      {m.role === 'user' && citeTitles.length > 0 && (
+                        <ul aria-label="引用文档" className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+                          {citeTitles.map((t, j) => {
+                            const p = m.docs?.[j]?.path
+                            return (
+                              <li key={j}>
+                                {p ? (
+                                  <button
+                                    type="button"
+                                    title={`打开「${p}」`}
+                                    onClick={() => onOpen(p, null)}
+                                    className="max-w-full truncate rounded-md border border-line bg-panel px-2 py-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                                  >
+                                    {t}
+                                  </button>
+                                ) : (
+                                  <span className="max-w-full truncate rounded-md border border-line bg-panel px-2 py-1 text-caption text-muted">
+                                    {t}
+                                  </span>
+                                )}
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                      {m.role === 'assistant' && m.content && (
+                        <Citations
+                          message={m}
+                          onOpen={onOpen}
+                        />
+                      )}
+                      {/* 推理细节开关（PRD §3）：气泡底部元信息行，默认折叠，历史消息同样可展开 */}
+                      {m.role === 'assistant' && steps.length > 0 && (
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          aria-label={open ? '收起推理' : '展开推理'}
+                          onClick={() =>
+                            setExpanded(prev => {
+                              const next = new Set(prev)
+                              if (next.has(i)) next.delete(i)
+                              else next.add(i)
+                              return next
+                            })
+                          }
+                          className="mt-1 rounded-sm text-caption text-faint transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+                        >
+                          {open ? '▾ 收起推理' : '▸ 推理细节'}（{steps.length} 步）
+                        </button>
+                      )}
+                      {/* 学习讲解（Learning Center §5 沉淀）：这条回答可「记下来」——确认门后才落库 */}
+                      {m.role === 'assistant' && m.content && learning && !streaming && (
+                        <div className="mt-1 flex justify-end">
+                          <button
+                            type="button"
+                            aria-label="记下来"
+                            onClick={() => setNoteDraft(m.content)}
+                            className="rounded-sm border border-line bg-panel px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                          >
+                            记下来
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+              {/* 斜杠内置命令反馈（Codex 式折叠态）：单行命令回显 + 状态点 */}
+              {aiCmd && (
+                <p aria-label="命令反馈" className="mb-3 flex items-center gap-1.5 text-caption text-muted">
+                  <span
+                    className={cls(
+                      'h-1.5 w-1.5 flex-none rounded-full',
+                      aiCmd.state === 'ok' ? 'bg-ok' : aiCmd.state === 'err' ? 'bg-danger' : 'animate-pulse bg-faint',
+                    )}
+                  />
+                  <span className="font-medium">/{aiCmd.name}</span>
+                  <span>{aiCmd.text}</span>
+                </p>
+              )}
+              {notice && <p role="status" className="mb-3 text-small text-warning">{notice}</p>}
+              {error && <p role="alert" className="mb-3 text-small text-danger">{error}</p>}
+              {/* 研究任务卡（W1）：对话流内，按发起先后排；进行中的在最后并自动滚到 */}
+              {[...researchTasks]
+                .sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id))
+                .map(task => (
+                  <ResearchCard
+                    key={task.id}
+                    task={task}
+                    steps={researchSteps[task.id] ?? []}
+                    busy={runningTask !== null}
+                    metas={metas}
+                    onOpen={onOpen}
+                    onConfirmSubs={subs => runResearch(task, subs)}
+                    onPreviewReport={() => setPreviewTaskId(task.id)}
+                    onCancel={() => cancelResearch(task)}
+                    onRetry={() => retryResearch(task)}
+                    onAgain={() => againResearch(task)}
+                  />
+                ))}
+            </div>
+
+            {/* /btw 旁注卡片（PRD §3）：composer 上方浮出，可关闭；回答可「收进会话」确认后落库 */}
+            {btw && (
+              <div aria-label="旁注快问" className="flex-none border-t border-line-soft bg-paper-deep px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-caption font-medium text-accent-ink">旁注快问 · 不落库</span>
+                  <button
+                    type="button"
+                    aria-label="关闭旁注"
+                    onClick={() => setBtw(null)}
+                    className="ml-auto rounded-sm px-1.5 text-caption text-faint hover:bg-hover hover:text-danger"
+                  >
+                    ✕
+                  </button>
+                </div>
+                {btw.state === 'open' ? (
+                  <div className="mt-1.5 flex gap-2">
+                    <input
+                      aria-label="旁注问题"
+                      autoFocus
+                      placeholder="临时问一句（关闭即丢弃）…"
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && e.currentTarget.value.trim()) runBtw(e.currentTarget.value.trim())
+                      }}
+                      className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+                    />
+                    <button
+                      type="button"
+                      onClick={e => {
+                        const v = (e.currentTarget.previousElementSibling as HTMLInputElement).value.trim()
+                        if (v) runBtw(v)
+                      }}
+                      className={cls(primaryButton, 'flex-none')}
+                    >
+                      问
+                    </button>
+                  </div>
+                ) : (
+                  <div className="mt-1.5">
+                    <p className="text-caption text-muted">问：{btw.question}</p>
+                    <p className="mt-1 whitespace-pre-wrap text-small leading-relaxed text-ink">
+                      {btw.state === 'asking' ? '…' : btw.answer}
+                    </p>
+                    {btw.state === 'answered' && (
+                      <div className="mt-1.5 flex gap-2">
+                        <button
+                          type="button"
+                          disabled={streaming}
+                          title={streaming ? '当前回合结束后可收进会话' : '作为普通问答对并入会话并落库'}
+                          onClick={keepBtw}
+                          className={cls(primaryButton, 'flex-none')}
+                        >
+                          收进会话
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* /compact 确认卡（PRD §3）：先确认再生成摘要 */}
+            {compactPending !== null && (
+              <div role="dialog" aria-label="压缩确认" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/30 p-4">
+                <div className="w-full max-w-sm rounded-lg border border-line bg-panel p-4 shadow-card">
+                  <h3 className="text-small font-semibold text-ink">压缩上下文</h3>
+                  <p className="mt-1 text-small leading-relaxed text-muted">
+                    摘要将替换 {compactPending} 条消息的上下文；原消息全部保留可回看，只影响后续提问携带的历史。
+                  </p>
+                  <div className="mt-3 flex justify-end gap-2">
+                    <button type="button" onClick={() => setCompactPending(null)} className={ghostButton}>
+                      取消
+                    </button>
+                    <button type="button" onClick={confirmCompact} className={primaryButton}>
+                      压缩
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex-none border-t border-line-soft p-2">
+              {/* 引用文档区（N1）：右键「加入 AI 对话引用」或输入 @ 选择积累的显式引用，ask 时附进上下文；可移除 */}
+              {citations.length > 0 && (
+                <div aria-label="引用文档" className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                  <span className="text-caption text-faint">引用文档</span>
+                  {citations.map(p => (
+                    <span
+                      key={p}
+                      title={p}
+                      className="flex max-w-full items-center gap-1 rounded-md border border-line bg-panel py-1 pl-2 pr-1 text-caption text-muted"
+                    >
+                      <span className="max-w-40 truncate">{titleOf(p)}</span>
+                      <button
+                        type="button"
+                        aria-label={`移除引用：${titleOf(p)}`}
+                        onClick={() => onRemoveCitation(p)}
+                        className="rounded-xs px-1 text-faint hover:bg-line hover:text-danger"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {/* 技能选择器（N3b）：选中的技能本轮生效——提示词模板注入 + 工具白名单收窄；管理在 设置 → AI → 技能。
+                  常驻可见（打磨六波 5）：没有已启用的技能时置灰并指路，不再整行消失 */}
+              <div className="mb-1.5 flex items-center gap-1.5">
+                {/* W1 研究开关：激活后发送即建研究任务。两源 Key 全空时入口置灰样式、仍可点——
+                    点了就按 PRD 报错文案表给出带「去设置」直达的引导（验收 1：2 秒内直达研究搜索子节）。
+                    技能下拉已移除（skills 交互重做 PRD 裁定 1）：输入 / 唤起补全，管理在 设置 → AI → 技能 */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={researchActive}
+                  title={
+                    researchReady
+                      ? '研究模式：发送即发起研究（拆解 → 检索 → 报告 → 确认落盘）；/knowledge-research 同样生效'
+                      : '已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → AI → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。'
+                  }
+                  onClick={() => {
+                    // W2：研究技能选中也会点亮研究——从技能切出研究时一并退回，否则开关看着关不掉
+                    const next = !researchActive
+                    setResearchMode(next)
+                    if (!next && skill === RESEARCH_SKILL_ID) setSkill('')
+                    if (!researchReady) {
+                      setError('已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → AI → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。')
+                    } else {
+                      setError(null)
+                    }
+                  }}
+                  className={cls(
+                    'flex-none rounded-sm px-1.5 py-0.5 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
+                    researchActive && researchReady ? 'bg-accent-soft font-medium text-accent-ink' : 'text-muted hover:bg-hover hover:text-ink',
+                    !researchReady && 'text-faint hover:text-faint',
+                  )}
+                >
+                  研究
+                </button>
+                {skill && (
+                  <span
+                    className="min-w-0 truncate rounded-sm bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink"
+                    title="本轮显式技能：发送后失效（回答结束即失效，不持久）"
+                  >
+                    /{skills.find(s => s.id === skill)?.name ?? skill}
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                {/* `/` 补全（ChatReview）：「命令」组（fork/compact/btw，置顶）+「技能」组，方向键 + Enter/Tab 选中，
+                    Esc 收起；命令选中立即执行，技能选中剥掉 /词 生效一轮 */}
+                {slash && (
+                  <div
+                    role="listbox"
+                    aria-label="技能补全"
+                    className="absolute bottom-full left-0 z-10 mb-1 max-h-50 w-full overflow-y-auto rounded-md border border-line bg-panel p-1 shadow-card"
+                  >
+                    {slashOptions.length === 0 && (
+                      <p className="px-2 py-1.5 text-small leading-relaxed text-faint">
+                        {skills.length === 0
+                          ? `没有匹配「${slash.query}」的命令或技能：把含 SKILL.md 的文件夹放进 库/.pi/skills/ 即装即用；或到 设置 → AI → 技能 安装。`
+                          : `没有匹配「${slash.query}」的命令或技能。`}
+                      </p>
+                    )}
+                    {commandMatches.length > 0 && <p className="px-2 pt-1 text-caption text-faint">命令</p>}
+                    {commandMatches.map(c => {
+                      const i = commandMatches.indexOf(c)
+                      return (
+                        <button
+                          key={`cmd-${c.name}`}
+                          type="button"
+                          role="option"
+                          aria-selected={i === slash.idx}
+                          onMouseDown={e => {
+                            e.preventDefault()
+                            pickSlashOption({ kind: 'cmd', cmd: c })
+                          }}
+                          onMouseEnter={() => setSlash({ ...slash, idx: i })}
+                          className={cls(
+                            'flex w-full items-baseline gap-1.5 rounded-sm px-2 py-1.5 text-left text-small',
+                            i === slash.idx ? 'bg-accent-soft text-accent-ink' : 'text-ink hover:bg-hover',
+                          )}
+                        >
+                          <span className="flex-none font-medium">/{c.name}</span>
+                          <span className="min-w-0 flex-1 truncate text-caption">{c.description}</span>
+                        </button>
+                      )
+                    })}
+                    {skillMatches.length > 0 && <p className="px-2 pt-1 text-caption text-faint">技能</p>}
+                    {skillMatches.map(s => {
+                      const i = commandMatches.length + skillMatches.indexOf(s)
+                      return (
+                        <button
+                          key={`${s.origin}/${s.id}`}
+                          type="button"
+                          role="option"
+                          aria-selected={i === slash.idx}
+                          onMouseDown={e => {
+                            e.preventDefault()
+                            pickSlashOption({ kind: 'skill', skill: s })
+                          }}
+                          onMouseEnter={() => setSlash({ ...slash, idx: i })}
+                          className={cls(
+                            'flex w-full items-baseline gap-1.5 rounded-sm px-2 py-1.5 text-left text-small',
+                            i === slash.idx ? 'bg-accent-soft text-accent-ink' : 'text-ink hover:bg-hover',
+                          )}
+                        >
+                          <span className="flex-none font-medium">/{s.id}</span>
+                          <span className="min-w-0 flex-1 truncate text-caption">
+                            {s.shadowed ? '被同名覆盖：生效的是更高优先级那份' : s.description}
+                          </span>
+                        </button>
+                      )
+                    })}
+                    <p className="px-2 pt-0.5 pb-1 text-caption text-faint">↑↓ 选择 · Enter 选中 · Esc 关闭</p>
+                  </div>
+                )}
+                {/* @ 引用补全（N3b）：键入 @ 触发，方向键 + Enter/Tab 选中，Esc 就地收起 */}
+                {mention && mention.items.length > 0 && (
+                  <div
+                    role="listbox"
+                    aria-label="引用文档补全"
+                    className="absolute bottom-full left-0 z-10 mb-1 max-h-50 w-full overflow-y-auto rounded-md border border-line bg-panel p-1 shadow-card"
+                  >
+                    {mention.items.map((it, i) => (
+                      <button
+                        key={it.path}
+                        type="button"
+                        role="option"
+                        aria-selected={i === mention.idx}
+                        onMouseDown={e => {
+                          e.preventDefault()
+                          pickMention(it.path)
+                        }}
+                        onMouseEnter={() => setMention({ ...mention, idx: i })}
+                        className={cls(
+                          'flex w-full items-baseline gap-1.5 rounded-sm px-2 py-1.5 text-left text-small',
+                          i === mention.idx ? 'bg-accent-soft text-accent-ink' : 'text-ink hover:bg-hover',
+                        )}
+                      >
+                        <span className="min-w-0 flex-1 truncate">{it.title}</span>
+                        {it.dir && <span className="flex-none truncate text-caption text-faint">{it.dir}</span>}
+                      </button>
+                    ))}
+                    <p className="px-2 pt-0.5 pb-1 text-caption text-faint">↑↓ 选择 · Enter 加入引用 · Esc 关闭</p>
+                  </div>
+                )}
+                <textarea
+                  ref={inputRef}
+                  rows={3}
+                  placeholder={researchActive ? '输入研究问题…  Enter 开始研究（拆解 → 检索 → 报告 → 确认落盘）' : '提问…  输入 / 用命令或技能，@ 引用笔记，Enter 发送'}
+                  onKeyDown={onInputKey}
+                  onInput={onInputChange}
+                  onBlur={() => {
+                    setMention(null)
+                    setSlash(null)
+                  }}
+                  className="w-full resize-none rounded-md border border-line bg-panel px-2.5 py-2 text-small leading-relaxed text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
+                />
+              </div>
+              <div className="mt-1.5 flex items-center gap-2">
+                <span className="text-caption text-faint tabular-nums">
+                  {researchActive
+                    ? runningTask
+                      ? '已有研究任务进行中'
+                      : `研究模式 · ${chainLabel(status?.research.engines ?? ['duckduckgo'])}`
+                    : index
+                      ? `语义索引 ${index.done}/${index.total}`
+                      : '语义索引就绪'}
+                </span>
+                {streaming ? (
+                  <button type="button" onClick={() => void backend.aiCancelChat(sessionKey).catch(() => {})} className={cls(primaryButton, 'ml-auto')}>
+                    停止
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = inputRef.current
+                      if (!el) return
+                      const value = el.value
+                      el.value = ''
+                      send(value)
+                    }}
+                    className={cls(primaryButton, 'ml-auto')}
+                  >
+                    {researchActive ? '开始研究' : '发送'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 学习讲解模式的「记下来」确认门（Learning Center PRD §2）：确认才写知识库 md + 关联学习项目 */}
+            {noteDraft !== null && learning && root && (
+              <div role="dialog" aria-label="记下来确认" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/30 p-4">
+                <div className="flex w-full max-w-md flex-col gap-2 rounded-lg border border-line bg-paper p-3 shadow-card">
+                  <p className="text-small font-medium text-ink">
+                    把这段回答记下来（存知识库，并关联学习项目「学习：{learning.materialTitle}」）
+                  </p>
+                  <textarea
+                    value={noteDraft}
+                    aria-label="笔记内容"
+                    rows={8}
+                    onChange={e => setNoteDraft(e.target.value)}
+                    className="w-full resize-none rounded-sm border border-line bg-panel p-2 text-small leading-relaxed text-ink outline-none focus:border-accent"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={savingNote}
+                      onClick={() => {
+                        setSavingNote(true)
+                        backend
+                          .learningSaveNote(root, learning.materialId, learningNoteTitle(learning.materialTitle, learning.chapterTitle), noteDraft)
+                          .then(path => {
+                            toast(`已存到 ${path}`)
+                            setNoteDraft(null)
+                          })
+                          .catch(e => toast(e instanceof Error ? e.message : String(e)))
+                          .finally(() => setSavingNote(false))
+                      }}
+                      className={primaryButton}
+                    >
+                      {savingNote ? '落盘中…' : '确认保存'}
+                    </button>
+                    <button type="button" onClick={() => setNoteDraft(null)} className={ghostButton}>
+                      取消
+                    </button>
+                  </div>
+                  <p className="text-caption text-faint">确认后才写知识库 md 并关联学习项目；未确认零落库。</p>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </RootTag>
+    </>
+  )
+}
+
+/** 坞与窗格的 composer 焦点请求（对话目的地内 Ctrl+J = 聚焦当前会话 composer，PRD §1）：显示中的表面响应 */
+export function useComposerFocus(active: boolean, inputRef: RefObject<HTMLTextAreaElement | null>): void {
+  useEffect(() => {
+    const focus = () => {
+      if (active) inputRef.current?.focus()
+    }
+    window.addEventListener('nova:focus-composer', focus)
+    return () => window.removeEventListener('nova:focus-composer', focus)
+  }, [active, inputRef])
+}
+
+function replaceLast(list: AiChatMsg[], change: (m: AiChatMsg) => AiChatMsg): AiChatMsg[] {
+  if (list.length === 0) return list
+  return [...list.slice(0, -1), change(list[list.length - 1])]
+}
+
+const primaryButton =
+  'rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45'
+const ghostButton =
+  'rounded-sm border border-line bg-panel px-3 py-1.5 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45'
+
+/** 回答下面的引用卡片：这次回答检索到的资料（按回答里出现的编号），或历史消息里记下的引用 */
+function Citations({ message, onOpen }: { message: AiChatMsg; onOpen: Props['onOpen'] }) {
+  const items: { n: number; path: string; title: string; heading: string | null; stale: boolean }[] = []
+  if (message.hits) {
+    for (const n of citedNumbers(message.content)) {
+      const hit = message.hits[n - 1]
+      if (hit) items.push({ n, path: hit.path, title: hit.title, heading: hit.heading, stale: false })
+    }
+  } else {
+    message.cites.forEach((c, i) => items.push({ n: i + 1, path: c.path, title: c.title, heading: c.heading, stale: c.stale }))
+  }
+  if (items.length === 0) return null
+  return (
+    <ul aria-label="引用" className="mt-1.5 flex flex-wrap gap-1.5">
+      {items.map(c => (
+        <li key={c.n}>
+          <button
+            type="button"
+            title={c.stale ? '被引用的内容在回答之后改过了' : `打开「${c.path}」`}
+            onClick={() => onOpen(c.path, c.heading)}
+            className={cls(
+              'max-w-full truncate rounded-md border border-line bg-panel px-2 py-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink',
+              c.stale ? 'text-warning' : 'text-muted',
+            )}
+          >
+            [{c.n}] {c.title}
+            {c.heading ? ` › ${c.heading.split(' > ').at(-1)}` : ''}
+            {c.stale && ' · 已过期'}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}

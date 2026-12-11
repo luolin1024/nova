@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN" data-variant="">
+<head><meta charset="UTF-8" /><title>划线验证页</title></head>
+<body>
+  <!-- 易变广告段：变体注入 N 条（撑开正文前的全文偏移，模拟 DOM 变化/投放轮换）；
+       变体由 fixture 服务端以 data-variant 下发（同 URL 模拟 7 天后 DOM 变化，不改存储键） -->
+  <section id="ad">
+    <p id="ad-p0">广告位：限时促销与推广内容，随时轮换。</p>
+  </section>
+  <article>
+    <!-- 稳定 id 段落：划线目标短语所在 -->
+    <p id="p1">稳定段落一：嵌入式浏览器的划线收藏必须跨会话还原，本句含第一处划线目标短语A。</p>
+    <p id="p2">稳定段落二：中段补充说明，用于隔开两处划线目标。</p>
+    <p id="p3">稳定段落三：文章后段含第二处划线目标短语B，验证位置漂移回退。</p>
+  </article>
+  <script>
+    const cfg = JSON.parse(document.documentElement.getAttribute('data-variant') || '{}')
+    const n = Number(cfg.ad || 0)
+    const ad = document.getElementById('ad')
+    for (let i = 1; i <= n; i++) {
+      const p = document.createElement('p')
+      p.id = 'ad-p' + i
+      p.textContent = '动态广告第' + i + '条：限时优惠与推广内容，用于撑开正文之前的文本偏移。'
+      ad.appendChild(p)
+    }
+    if (cfg.drop) {
+      const el = document.getElementById(cfg.drop)
+      if (el) el.remove()
+    }
+  </script>
+</body>
+</html>

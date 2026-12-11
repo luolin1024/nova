@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8" /><title>SPA Shell</title></head>
+<body>
+  <div id="app"></div>
+  <script>
+    // 纯客户端渲染：静态 HTML 只有空 #app 壳——HTTP 抓取器拿到的是本文件原文（无内容），
+    // 只有真浏览器执行 JS 后才有完整正文（立项动机「抓取器 ≠ 浏览器」的最小机制证明）
+    const routes = {
+      '#/': '<h1>SPA 首页</h1><p>这段内容由 JavaScript 在运行时渲染，静态抓取拿不到。</p>',
+      '#/doc': '<h1>SPA 文档页</h1><p>路由、渲染、交互全部发生在客户端视口内。</p>',
+    }
+    function render() { document.getElementById('app').innerHTML = routes[location.hash || '#/'] || '(404)' }
+    window.addEventListener('hashchange', render)
+    render()
+  </script>
+</body>
+</html>

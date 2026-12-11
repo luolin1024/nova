@@ -1,0 +1,1698 @@
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type DragEvent as ReactDragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
+import { aiRetrieveCancellable, backend, onVaultEvent, type NoteInfo, type NoteRef, type TagCount } from './lib/backend'
+import { diffPieces } from './lib/diff'
+import { escapeLayer } from './lib/escapeChain'
+import { getCloudStatus, subscribeCloudStatus } from './lib/cloudStatus'
+import {
+  AI,
+  PANEL,
+  SIDEBAR,
+  activateRightTab,
+  activateTab,
+  aiSessionOf,
+  applyEditorPrefs,
+  applyTheme,
+  boot,
+  clamp,
+  closeFind,
+  closeRightTab,
+  closeSplit,
+  closeTab,
+  cls,
+  createByTitle,
+  createDirIn,
+  createIn,
+  cycleTab,
+  deleteAiConversation,
+  deletePermanent,
+  detachToMain,
+  dismissToast,
+  ensureEmbedReady,
+  expandCol1,
+  favoritesOf,
+  flush,
+  formatDoc,
+  focusDocTab,
+  go,
+  handoffToKnowledge,
+  insertFileLink,
+  lastNotePath,
+  loadSampleLibrary,
+  movePath,
+  moveTabToRight,
+  newNote,
+  newVaultFolder,
+  onEdit,
+  onFsChanged,
+  onIndexDone,
+  onIndexProgress,
+  onScanDone,
+  onSerializeError,
+  onSerializeOk,
+  openBesideByTitle,
+  openByTitle,
+  openConversation,
+  openFind,
+  openJournalDate,
+  openPath,
+  onWebState,
+  openToolTab,
+  openSplit,
+  openTodayNote,
+  openVault,
+  overwrite,
+  pickVault,
+  quickNewNote,
+  recreateNote,
+  reload,
+  rememberDoc,
+  rememberLayout,
+  removeCitation,
+  renamePath,
+  restoreVersionSafe,
+  revealActiveNote,
+  revealPath,
+  saveSettings,
+  setEditor,
+  setMode,
+  setNoteProps,
+  setPane,
+  setRightSlot,
+  setUpdateReady,
+  setWidth,
+  sync,
+  titleOf,
+  toast,
+  toggle,
+  toggleAiDock,
+  toggleCol1,
+  toggleRightSlot,
+  toggleFavorite,
+  toggleFocusAi,
+  toggleVersionStar,
+  trashPath,
+  closeLearningChat,
+  useStore,
+  vaultName,
+  versionStarKey,
+} from './lib/store'
+import { isWebPath } from './lib/web'
+import { previewKind } from './lib/fileTypes'
+import { isToolPath, toolKind } from './lib/tabLayout'
+import { AIPanel } from './components/AIPanel'
+import { ConversationList } from './components/ConversationList'
+import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
+import { DiffView } from './components/DiffView'
+import { BrowserBar } from './components/BrowserBar'
+import { DocBar } from './components/DocBar'
+import { EmbedPrompt } from './components/EmbedPrompt'
+import { DocFind } from './components/DocFind'
+import { BrandMark } from './components/BrandMark'
+import { DocPanel, type PanelComponent } from './components/DocPanel'
+import { OutlineFloat } from './components/OutlineFloat'
+import { PluginPanel } from './components/PluginPanel'
+import { PropsBar } from './components/PropsBar'
+import { TabStrip } from './components/TabStrip'
+import { WindowChrome } from './components/WindowChrome'
+import { TodosView } from './components/TodosView'
+import { HoverPreview } from './components/HoverPreview'
+import { VersionsDialog } from './components/VersionsDialog'
+import { EmptyState } from './components/EmptyState'
+import { GraphView } from './components/GraphView'
+import { HomeView } from './components/HomeView'
+import { LeftSidebar } from './components/LeftSidebar'
+import { MarkdownEditor, setAssetRoot, type AiWriteKind } from './components/MarkdownEditor'
+import { Ribbon } from './components/Ribbon'
+import { SearchDialog } from './components/SearchDialog'
+import { SettingsDialog } from './components/SettingsDialog'
+import type { GroupKey } from './lib/settingsGroups'
+import { SplitPane } from './components/SplitPane'
+import { StatusBar } from './components/StatusBar'
+import { aiWritePrompt } from './lib/aiWrite'
+import { feedbackPrompt, type ReviewNote } from './lib/chatCommands'
+import { commitAiWidth, rubberAiWidth } from './lib/aiPanel'
+import { effectiveBindings, matchCommand } from './lib/shortcuts'
+import { Suspense, lazy } from 'react'
+import { officialEnabled } from './lib/pluginRegistry'
+import { OFFICIAL_PLUGIN_VIEWS } from './plugins'
+import { contributedViews, OFFICIAL_PLUGINS } from './lib/pluginRegistry'
+import { AutomationView } from './plugins/official.automation/AutomationView'
+import { getSession } from './lib/plugins/bridge'
+import { normalizeLedger } from './lib/sync/cloud'
+import { telemetry } from './lib/telemetry'
+
+/** 非 md 可见类型的预览视图（六项打磨）：整组件动态 import，pdf.js / mammoth / SheetJS 只进惰性 chunk */
+const FilePreview = lazy(() => import('./components/FilePreview'))
+
+/** 三栏之间的 5px 分隔线：拖动或 ← → 调整相邻一栏的宽度，双击复位 */
+function SlotHeadButton({ label, on, onClick, children }: { label: string; on?: boolean; onClick(): void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={on}
+      onClick={onClick}
+      className={cls(
+        'flex h-7 w-7 flex-none items-center justify-center rounded-md transition-colors duration-(--nova-duration-fast) ease-standard active:scale-95',
+        on ? 'bg-accent-soft text-accent-ink' : 'text-muted hover:bg-line-soft hover:text-ink',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+function Splitter({
+  side,
+  width,
+  min,
+  max,
+  def,
+  label,
+  onChange,
+  rubber,
+}: {
+  /** 被调宽的那一栏在哪一侧 */
+  side: 'left' | 'right'
+  width: number
+  min: number
+  max: number
+  def: number
+  label: string
+  onChange(width: number, commit: boolean): void
+  /** 拖动越界按 0.25 阻尼延续（橡皮筋手感，AI 坞沿旧实现），松手由 commit 夹回 */
+  rubber?: boolean
+}) {
+  const drag = useRef<{ startX: number; startWidth: number; last: number } | null>(null)
+  const toward = (delta: number) => clamp(width + (side === 'left' ? delta : -delta), min, max)
+
+  // 不用 setPointerCapture：WebView2 里它可能不生效（调用成功但 pointermove 不再重定向到本元素），
+  // 而分隔条本身随拖动移动，一旦光标滑出这 5px 就再也收不到事件。窗口级捕获监听不依赖重定向。
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    drag.current = { startX: e.clientX, startWidth: width, last: width }
+    document.body.classList.add('nova-resizing')
+    const move = (ev: PointerEvent) => {
+      const d = drag.current
+      if (!d) return
+      const delta = side === 'left' ? ev.clientX - d.startX : d.startX - ev.clientX
+      d.last = rubber ? rubberAiWidth(d.startWidth + delta, min, max) : clamp(d.startWidth + delta, min, max)
+      onChange(d.last, false)
+    }
+    const up = () => {
+      const d = drag.current
+      drag.current = null
+      document.body.classList.remove('nova-resizing')
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+      if (d) onChange(rubber ? commitAiWidth(d.last, min, max) : d.last, true)
+    }
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+  }
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    onChange(toward(e.key === 'ArrowRight' ? 16 : -16), true)
+  }
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      title={`${label}（拖动调整，双击复位）`}
+      tabIndex={0}
+      onPointerDown={onDown}
+      onDoubleClick={() => onChange(def, true)}
+      onKeyDown={onKey}
+      className="group relative w-splitter flex-none cursor-col-resize bg-line-soft transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-soft-2"
+    />
+  )
+}
+
+/** 文档最下方的链接区（用户裁定：反链与外链不再放右侧面板）：只读，不写入 .md 文件。
+ * 悬空的外链（目标已删除或尚未创建）以虚线芯片展示，点击一键重建（F4）。 */
+function LinksFooter({ info, onOpen, onRecreate }: { info: NoteInfo; onOpen(path: string): void; onRecreate(target: string): void }) {
+  const group = (title: string, refs: NoteRef[]) =>
+    refs.length > 0 && (
+      <div className="mt-3 first:mt-0">
+        <h3 className="mb-1.5 text-label font-medium text-muted">
+          {title} <span className="ml-1 text-caption font-normal text-faint tabular-nums">{refs.length}</span>
+        </h3>
+        <div className="flex flex-wrap gap-1.5">
+          {refs.map(r => (
+            <button
+              key={r.path}
+              type="button"
+              title={r.dangling ? `${r.path}（悬空链接，点击重建）` : r.path}
+              onClick={() => (r.dangling ? onRecreate(r.path) : onOpen(r.path))}
+              className={cls(
+                'max-w-full truncate rounded-full border border-line bg-panel px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink',
+                r.dangling && 'border-dashed text-faint',
+              )}
+            >
+              {r.title}
+              {r.dangling && <span className="ml-1 text-caption text-warning">悬空</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+    )
+  return (
+    <section aria-label="反向链接" className="mt-10 border-t border-line-soft pt-4">
+      {group('反向链接', info.backlinks)}
+      {group('本篇外链', info.forward)}
+    </section>
+  )
+}
+
+/** 需要用户处理时占住正文顶部的一条提示 */
+function Banner({ text, actions }: { text: ReactNode; actions: { label: string; onClick(): void }[] }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-none items-center gap-3 border-b border-line bg-warning-soft px-4 py-2 text-small"
+    >
+      <span className="min-w-0 flex-1 truncate text-warning">{text}</span>
+      {actions.map(a => (
+        <button
+          key={a.label}
+          type="button"
+          onClick={a.onClick}
+          className="flex-none rounded-sm border border-line bg-panel px-2.5 py-1 font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+        >
+          {a.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** 按标签筛选全库：盖在正文上（编辑器不卸载），点开一篇或按 Esc 即退出 */
+function TagFilter({
+  tag,
+  notes,
+  onOpen,
+  onClose,
+}: {
+  tag: string
+  /** null = 还在加载 */
+  notes: NoteRef[] | null
+  onOpen(path: string): void
+  onClose(): void
+}) {
+  return (
+    <div className="nova-fade-in absolute inset-0 z-10 overflow-y-auto bg-paper px-7.5 pb-30 pt-8.5" aria-label={`标签 #${tag}`}>
+      <div className="mx-auto max-w-measure">
+        <div className="mb-4 flex items-baseline gap-3">
+          <h2 className="text-headline font-semibold text-ink">#{tag}</h2>
+          {notes && <span className="text-small text-faint">{notes.length} 篇</span>}
+          <button
+            type="button"
+            onClick={onClose}
+            className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          >
+            退出筛选
+            <span className="ml-1 text-caption text-faint">Esc</span>
+          </button>
+        </div>
+        {notes === null && <p className="text-small text-faint">加载中…</p>}
+        {notes?.length === 0 && <p className="text-small text-faint">这个标签下还没有笔记。</p>}
+        <ul>
+          {notes?.map(n => (
+            <li key={n.path} className="border-b border-line-soft">
+              <button
+                type="button"
+                onClick={() => onOpen(n.path)}
+                className="block w-full rounded-sm px-2 py-2 text-left transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover"
+              >
+                <span className="block truncate text-body-lg font-medium text-ink">{n.title}</span>
+                <span className="block truncate text-caption text-faint">{n.path}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+}
+
+const countWords = (markdown: string) => markdown.replace(/\s|[#>*`\-[\]()!]/g, '').length
+
+/**
+ * 首启遥测同意（02 §F1 / D-5 / D-7）：独立文案、显式勾选、默认关闭。
+ * 勾选并继续 = 允许；不勾直接继续 = 拒绝，发一条 consent_outcome{denied} 后不再发任何事件，可随时在设置里打开。
+ */
+function TelemetryConsent({ onDecide }: { onDecide(granted: boolean): void }) {
+  const [optIn, setOptIn] = useState(false)
+  return (
+    <div className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="nova-consent-title"
+        className="nova-fade-in w-full max-w-100 rounded-lg border border-line bg-panel p-5 shadow-overlay"
+      >
+        <h2 id="nova-consent-title" className="text-title font-semibold text-ink">
+          匿名使用统计
+        </h2>
+        <div className="py-3 text-small leading-relaxed text-muted">
+          <p>Nova 希望收集匿名的功能使用统计，帮助我们把改进花在真实需求上：</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            <li>只上报：随机生成的安装标识、应用版本、系统平台、功能计数与数值区间（如库规模区间）、每周汇总</li>
+            <li>永不采集：笔记正文、标题、标签、文件名、库路径、查询词、AI 对话内容</li>
+            <li>默认关闭；发送失败直接丢弃、不重试；随时可在 设置 → 隐私 关闭并清除本地数据</li>
+          </ul>
+        </div>
+        <label className="flex items-start gap-2 py-2 text-body text-ink">
+          <input type="checkbox" checked={optIn} onChange={e => setOptIn(e.target.checked)} className="mt-1 accent-(--nova-color-accent-default)" />
+          <span>允许匿名使用统计（不影响任何本地功能，可随时关闭）</span>
+        </label>
+        <div className="flex justify-end pt-2">
+          <button
+            type="button"
+            onClick={() => onDecide(optIn)}
+            className="rounded-sm bg-accent-solid px-3.5 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+          >
+            继续
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 兜底：子组件抛异常时不让整窗变白。状态在 store 里，重置界面后未保存的内容还在 */
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null }
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="flex h-full flex-col">
+        <EmptyState
+          title="界面出了点问题"
+          desc={this.state.error.message}
+          action={{ label: '重新加载界面', onClick: () => this.setState({ error: null }) }}
+        />
+        <StatusBar words={null} mode="journal" index={null} saveState="saved" />
+      </div>
+    )
+  }
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <Shell />
+    </ErrorBoundary>
+  )
+}
+
+/**
+ * 应用外壳（工作模式重构 PRD §7/§8 贴顶布局）：工作模式栏 ｜ 列1 面板列 ｜ 列2（标签条 + 正文）｜ 列3 组件区/坞（右槽）｜ 状态栏；窗口 chrome 浮层。
+ * 这里是 store 的唯一订阅者：状态与动作都在 `lib/store.ts`，子组件只拿 props。
+ * 三条不变量（`HANDOFF` 6.1）落在 store 与 `rebuildKey` 上：读到正文后才切路径（同一次渲染），编辑器按 `loadSeq` 重建，
+ * 只有真实修改才上报，保存冲突时由横幅让用户选「重新加载 / 覆盖」。
+ */
+function Shell() {
+  const s = useStore()
+  const root = s.root
+  const tick = s.infoTick
+  const tab = useMemo(() => s.tabs.find(t => t.id === s.activeId) ?? null, [s.tabs, s.activeId])
+  /** 激活标签的工具 kind（统一标签页架构 2026-12-10）：null = 笔记/预览/网页标签（doc 基座） */
+  const tool = tab && isToolPath(tab.path) ? toolKind(tab.path) : null
+  /** 笔记/预览/网页标签的路径；工具标签为 null（编辑器、字数、关联信息等 doc 通道全部不在场） */
+  const path = tab && !isToolPath(tab.path) ? tab.path : null
+  /** 活跃会话（坞与 AI 会话模式同源呈现的就是它；store 单一活跃会话） */
+  const activeSessionKey = s.aiActiveId
+  const activeSession = aiSessionOf(activeSessionKey ?? -1)
+  /** 专注模式：收起除正文以外的全部区块，组件不卸载 */
+  const hide = s.focus ? 'hidden' : undefined
+  /** 列1 收起（布局七件 4）：左栏连宽度分隔条整列隐藏，组件不卸载（面板态保持） */
+  const col1Hide = s.focus || s.col1Collapsed ? 'hidden' : undefined
+  const [consentAsk, setConsentAsk] = useState(false)
+  /** 槽激活组件（PRD §11.3）：右槽头部四组件钮驱动，comp 态显示对应组件 */
+  const [panelComponent, setPanelComponent] = useState<PanelComponent>('graph')
+  /** 活跃标签的浏览器会话态（非网页标签 = null）；BrowserBar 与占位块按它在位 */
+  const webState = tab !== null ? s.webTabs[tab.id] ?? null : null
+  const isWeb = webState !== null
+  /** 网页视图占位块：主进程 WebContentsView 的 bounds 锚（DOM 只留这块，真页面浮在其上） */
+  const webHostRef = useRef<HTMLDivElement | null>(null)
+
+  // ---------- 浏览器视图 bounds（REBUILD-PLAN v2 阶段 1）：占位块矩形（CSS px = DIP）随渲染/窗口/分栏变化推给主进程；
+  // 非网页标签或占位块不在场（模式整屏切换）= 全零隐藏。rAF 合帧：ResizeObserver 连发只发最后一次 ----------
+  useEffect(() => {
+    if (!isWeb) {
+      void backend.webBounds(0, 0, 0, 0).catch(() => {})
+      return
+    }
+    const host = webHostRef.current
+    if (!host) return
+    let raf = 0
+    const send = () => {
+      const r = host.getBoundingClientRect()
+      void backend.webBounds(r.x, r.y, Math.max(0, r.width), Math.max(0, r.height)).catch(() => {})
+    }
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(send)
+    })
+    ro.observe(host)
+    send()
+    return () => {
+      cancelAnimationFrame(raf)
+      ro.disconnect()
+    }
+  }, [isWeb, s.activeId, s.focus])
+
+  // ---------- 启动与知识库事件 ----------
+  useEffect(() => {
+    let disposed = false
+    const unsubs: (() => void)[] = []
+    void (async () => {
+      // 先挂监听再启动：后台索引在 open_vault 返回前后就会发进度事件
+      unsubs.push(await onVaultEvent('vault-index-progress', onIndexProgress))
+      unsubs.push(await onVaultEvent('vault-index-done', onIndexDone))
+      unsubs.push(await onVaultEvent('vault-fs-changed', onFsChanged))
+      unsubs.push(await onVaultEvent('vault-scan-done', onScanDone))
+      unsubs.push(await onVaultEvent('ai-index-error', p => toast(p.message ?? '向量服务暂不可用')))
+      // S15①：索引带 message（如「N 个文件不是 UTF-8，已跳过」）时轻提示一次；store 的 onIndexDone 不管 message
+      unsubs.push(await onVaultEvent('vault-index-done', p => p.message && toast(p.message)))
+      unsubs.push(await backend.onWebState(onWebState))
+      unsubs.push(await backend.onWebToast(toast))
+      if (disposed) return unsubs.forEach(u => u())
+      void boot().then(() => {
+        // 首启还没做过遥测选择：弹独立同意框（默认关闭，显式勾选）
+        if (telemetry.needsConsent()) setConsentAsk(true)
+      })
+    })()
+    return () => {
+      disposed = true
+      unsubs.forEach(u => u())
+    }
+  }, [])
+
+  // ---------- 自动更新（条 17/18）：开关默认开；启动静默检查一次，发现新版只提示不打扰。
+  // 检查失败（无发布产物 404 / 网络不通）静默——「已是最新」语义，与设置「关于」手动检查同一容错口径
+  const updateChecked = useRef(false)
+  useEffect(() => {
+    if (updateChecked.current || !s.settings.auto_update) return
+    updateChecked.current = true
+    void backend
+      .checkUpdate()
+      .then(u => {
+        setUpdateReady(u)
+        if (u) toast(`发现新版本 v${u.version}：右上角 ⬇ 或 设置 → 关于 可更新`)
+      })
+      .catch(() => {})
+  }, [s.settings.auto_update])
+
+  // ---------- 主题：设置是事实来源；跟随系统时监听系统切换 ----------
+  const theme = s.settings.theme
+  useEffect(() => {
+    applyTheme(theme)
+    if (theme !== 'system') return
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const follow = () => applyTheme('system')
+    media.addEventListener('change', follow)
+    return () => media.removeEventListener('change', follow)
+  }, [theme])
+
+  // ---------- 编辑器偏好（条 12）：字号/行高/字体族写根节点 CSS 变量，设置保存即生效（boot 侧由 store.applyEditorPrefs 初值） ----------
+  useEffect(() => {
+    applyEditorPrefs(s.settings)
+    // 只随三个偏好字段走，不随整个 settings 对象（保存任何设置都会换引用）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.settings.editor_font_size, s.settings.editor_line_height, s.settings.editor_font_family])
+
+  // ---------- ADR-058 图片管线：nova-asset 协议 URL 的库根上下文（编辑器图片 src 归一与渲染） ----------
+  useEffect(() => setAssetRoot(root ?? ''), [root])
+
+  // ---------- 当前笔记的关联信息与全库标签 ----------
+  const [info, setInfo] = useState<{ path: string; data: NoteInfo } | null>(null)
+  const [tagCounts, setTagCounts] = useState<TagCount[]>([])
+  useEffect(() => {
+    if (!root) {
+      setInfo(null)
+      setTagCounts([])
+      return
+    }
+    let alive = true
+    void Promise.all([path ? backend.getNoteInfo(root, path) : Promise.resolve(null), backend.getTags(root)])
+      .then(([i, tags]) => {
+        if (!alive) return
+        setInfo(i && path ? { path, data: i } : null)
+        setTagCounts(tags)
+      })
+      .catch(() => {
+        if (!alive) return
+        setInfo(null)
+        setTagCounts([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [root, path, tick])
+  // 换了笔记就不给看上一篇的关联信息
+  const noteInfo = info?.path === path ? info.data : null
+
+  /** 演示模式下「标签 → 笔记」的全量映射；桌面版是空对象，文档面板改走 getTagNotes */
+  const [demoTagNotes, setDemoTagNotes] = useState<Record<string, NoteRef[]>>({})
+  useEffect(() => {
+    let alive = true
+    void backend.getTagIndex().then(index => alive && setDemoTagNotes(index))
+    return () => {
+      alive = false
+    }
+  }, [root, tick])
+
+  // ---------- 按标签筛选 ----------
+  const [tagFilter, setTagFilter] = useState<{ tag: string; notes: NoteRef[] | null } | null>(null)
+  const filterSeq = useRef(0)
+  const filterTag = useCallback(
+    async (tag: string) => {
+      if (!root) return
+      const seq = ++filterSeq.current
+      setTagFilter({ tag, notes: null })
+      const notes = await backend
+        .getTagNotes(root, tag)
+        .then(r => r.notes)
+        .catch(() => [] as NoteRef[])
+      if (seq === filterSeq.current) setTagFilter({ tag, notes })
+    },
+    [root],
+  )
+  useEffect(() => {
+    filterSeq.current++
+    setTagFilter(null)
+  }, [root])
+
+  // 记住「这个知识库上次打开的笔记」与标签条布局（工作模式重构 PRD §2：布局只含笔记标签）
+  useEffect(() => {
+    rememberDoc()
+    rememberLayout()
+  }, [root, s.activeId, s.tabs, s.splitPaths, s.splitActive])
+
+  // ---------- 云同步角标可用性（B12）：云同步开关在 设置 → 账号 里改；settingsOpen 翻转后重读一次账本保持标志新鲜 ----------
+  const [cloudEnabled, setCloudEnabled] = useState(false)
+  useEffect(() => {
+    if (!root) {
+      setCloudEnabled(false)
+      return
+    }
+    let alive = true
+    void backend
+      .cloudLedgerGet(root)
+      .then(v => {
+        if (alive) setCloudEnabled(normalizeLedger(v).enabled)
+      })
+      .catch(() => {
+        if (alive) setCloudEnabled(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [root, s.settingsOpen])
+  // ---------- 云同步角标（B12 / `23` §9）：仅启用云同步时占位；失败与冲突点击直达设置的云同步区 ----------
+  const cloudStatus = useSyncExternalStore(subscribeCloudStatus, getCloudStatus)
+  const [settingsGroup, setSettingsGroup] = useState<GroupKey | undefined>(undefined)
+  const openSettings = useCallback(
+    (group?: GroupKey) => {
+      setSettingsGroup(group)
+      if (!s.settingsOpen) toggle('settingsOpen')
+    },
+    [s.settingsOpen],
+  )
+  const cloudChip = root && cloudEnabled ? cloudStatus : null
+  /** 命令面板的 useMemo 不追设置开合：经 ref 取最新的 openSettings */
+  const openSettingsRef = useRef<(group?: GroupKey) => void>(() => {})
+  openSettingsRef.current = openSettings
+
+  // ---------- 快捷键（`23` §7.2 注册表）：键位 = 默认 + settings.shortcuts 的用户覆盖，改键即时生效 ----------
+  const bindings = useMemo(() => effectiveBindings(s.settings.shortcuts), [s.settings.shortcuts])
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {})
+  onKey.current = e => {
+    const mod = e.ctrlKey || e.metaKey
+    if (!mod) {
+      if (e.key === 'Escape') {
+        // Esc 自上而下收起（escapeChain）：命令面板/设置聚焦时在输入框里 stopPropagation 就地关闭；
+        // 焦点不在浮层里时这里按顶层优先兜底收最上层——旧的「有浮层开着就整段跳过」会让焦点
+        // 丢失后的 Esc 变成死键，分屏永远收不起来（真机狗粮 P2）。diff 层 DiffView 在 window
+        // 自收（App 的监听注册在前，必须跳过），这里不动它。
+        switch (escapeLayer(
+          {
+            paletteOpen: s.paletteOpen,
+            settingsOpen: s.settingsOpen,
+            aiOpen: s.rightSlotOpen && s.rightSlot === 'dock' && (tool === null || tool === 'learning'),
+            searchOpen: s.searchOpen,
+            vaultMenuOpen: s.vaultMenuOpen,
+            focusAiOpen: s.focusAiOpen,
+            splitPath: s.splitPaths[0] ?? null,
+            tagFilterOpen: tagFilter !== null,
+            focus: s.focus,
+          },
+          aiDiff !== null || versionDiff !== null,
+        )) {
+          case 'palette': toggle('paletteOpen'); break
+          case 'settings': toggle('settingsOpen'); break
+          case 'focus-ai': toggleFocusAi(); break
+          case 'ai': toggleAiDock(); break
+          case 'split': void closeSplit(); break
+          case 'tag': setTagFilter(null); break
+          case 'search': toggle('searchOpen'); break
+          case 'focus': toggle('focus'); break
+          case 'vault': toggle('vaultMenuOpen'); break
+        }
+      }
+      return
+    }
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault()
+      void go(e.key === 'ArrowLeft' ? -1 : 1)
+    } else if (e.key === 'Tab' || e.key === 'PageUp' || e.key === 'PageDown') {
+      e.preventDefault()
+      cycleTab(e.key === 'PageUp' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1)
+    } else if (e.shiftKey && e.key === 'Enter') {
+      e.preventDefault()
+      toggle('focus')
+    } else {
+      const command = matchCommand(e, bindings)
+      if (!command) return
+      // Ctrl+K 搜索弹窗（Notion 式居中 overlay）；Ctrl+Shift+F 命令面板（搜索与命令混排，s3 基线）；
+      // Ctrl+F 文内查找（无文档时也拦下，不弹 WebView2 原生查找）；Ctrl+Shift+P 只看命令
+      e.preventDefault()
+      switch (command) {
+        case 'global-search':
+          openPalette()
+          break
+        case 'search-modal':
+          toggle('searchOpen')
+          break
+        case 'command-mode':
+          openPalette('>')
+          break
+        case 'doc-find':
+          openFind()
+          break
+        case 'graph':
+          openToolTab('graph')
+          break
+        case 'ai-panel':
+          // Ctrl+J：知识库模式 = 切换 AI 坞开合（与文档面板同位互斥）；专注模式收放右侧覆盖浮层；
+          // AI 会话模式内无坞：聚焦当前会话 composer（PRD §1 字段表）；其余模式无坞语义（store 内 no-op）
+          if (s.focus) toggleFocusAi()
+          else toggleAiDock()
+          break
+        case 'mode':
+          setMode(s.settings.mode === 'journal' ? 'vault' : 'journal')
+          break
+        case 'save':
+          void flush()
+          break
+        case 'close-tab':
+          if (s.activeId !== null) void closeTab(s.activeId)
+          break
+        case 'focus':
+          toggle('focus')
+          break
+        case 'col1':
+          toggleCol1()
+          break
+        case 'settings':
+          openSettings()
+          break
+        // 六项打磨 2026-12-06：五项新快捷键
+        case 'reveal-file':
+          revealActiveNote()
+          break
+        case 'delete-note':
+          // 删除快捷键（负责人 2026-12-11）：Ctrl+D 删除当前笔记——快捷键即明确意图，直接执行
+          //（按删除方式配置；toast 反馈）。二次确认走文件树 Del 键/右键通道。
+          {
+            if (path && !s.focus) {
+              e.preventDefault()
+              const { delete_mode: mode } = s.settings
+              void (mode === 'permanent' ? deletePermanent(path) : trashPath(path))
+            }
+          }
+          break
+        // 六项打磨 2026-12-06：五项新快捷键
+        case 'quick-new':
+          void quickNewNote()
+          break
+        case 'quick-open':
+          // 快速切换器：按名模糊打开 = 命令面板的笔记候选（同一套模糊匹配，零双实现）
+          openPalette()
+          break
+        case 'new-journal':
+          void openTodayNote()
+          break
+        case 'new-sub':
+          // 就地新建子笔记：当前笔记同目录；没有活动笔记时无语义（无操作）
+          if (path) void createIn(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
+          break
+      }
+    }
+  }
+  useEffect(() => {
+    const handle = (e: KeyboardEvent) => onKey.current(e)
+    window.addEventListener('keydown', handle)
+    return () => window.removeEventListener('keydown', handle)
+  }, [])
+
+  const words = useMemo(() => (path ? countWords(s.content) : null), [path, s.content])
+  const open = useCallback((target: string, newTab: boolean, focus = true) => void openPath(target, newTab, focus), [])
+  /** 悬空链接一键重建（F4）：稳定引用，图谱的 effect 不因它重跑 */
+  const recreate = useCallback((target: string) => void recreateNote(target), [])
+  const newVault = () => void pickVault()
+
+  // ---------- 官方插件视图（ADR-056 / 33 规范 W-P1）：经注册表动态挂载，停用即摘除 ----------
+  // 工作模式重构（PRD §0.1/§11）：插件视图不再占顶栏——projects/home/learning 经顶栏贡献图标进入；
+  // automation 视图升格为顶层「定时任务」模式（数据链不变，界面等价迁移）。
+  const officialViews = useMemo(() => OFFICIAL_PLUGIN_VIEWS.filter(p => officialEnabled(s.settings, p.id)), [s.settings.official_plugins])
+  /** 顶栏贡献区（贡献点 v0，PRD §7.3）：核心主页 + 启用插件的 manifest 声明，registry 聚合排序 */
+  const contributions = useMemo(
+    () => contributedViews(s.settings, OFFICIAL_PLUGINS.map(e => ({ id: e.id, contributes: e.contributes }))),
+    [s.settings.official_plugins],
+  )
+  const openDoc = useCallback((p: string) => {
+    void openPath(p, true)
+  }, [])
+
+  // ---------- 命令面板 ----------
+  const journal = s.settings.mode === 'journal'
+  const commands = useMemo<PaletteCommand[]>(
+    () => [
+      { id: 'new', label: journal ? '新建今日日志' : '新建笔记', run: () => void newNote() },
+      { id: 'mode', label: journal ? '切换到知识库模式' : '切换到日志流模式', hint: 'Ctrl+\\', run: () => setMode(journal ? 'vault' : 'journal') },
+      { id: 'graph', label: '打开知识图谱', hint: 'Ctrl+G', run: () => openToolTab('graph') },
+      // 工具标签（统一标签页架构 2026-12-10）：六钮全部开标签（单实例，已有即聚焦）
+      { id: 'ai', label: '打开 AI 助手', hint: 'Ctrl+J', run: () => (s.focus ? toggleFocusAi() : toggleAiDock()) },
+      { id: 'chat', label: '打开 AI助手', run: () => openToolTab('ai') },
+      { id: 'timers', label: '打开定时任务', run: () => openToolTab('timers') },
+      { id: 'todos', label: '打开任务清单', run: () => openToolTab('todos') },
+      { id: 'vault', label: '切换知识库', run: () => toggle('vaultMenuOpen') },
+      ...contributions.map(c => ({
+        id: `contribution:${c.view}`,
+        label: `打开${c.label ?? c.view}`,
+        run: () => openToolTab(c.view),
+      })),
+      ...(officialViews.some(p => p.view === 'projects')
+        ? [{ id: 'project-new', label: '新建项目', run: () => openToolTab('projects') }]
+        : []),
+      { id: 'format', label: '格式化当前文档', run: () => void formatDoc() },
+      { id: 'focus', label: s.focus ? '退出专注模式' : '进入专注模式', hint: 'Ctrl+Shift+Enter', run: () => toggle('focus') },
+      { id: 'settings', label: '打开设置', hint: 'Ctrl+,', run: () => openSettingsRef.current() },
+      // 插件经桥登记的命令（ADR-052）：执行 = 向对应插件会话推 command 事件
+      ...s.pluginCommands.map(c => ({
+        id: `plugin:${c.pluginId}:${c.command.id}`,
+        label: `${c.pluginName}：${c.command.title}`,
+        run: () => getSession(c.pluginId)?.post({ nova: 'event', event: 'command', id: c.command.id }),
+      })),
+    ],
+    [journal, s.focus, s.pluginCommands, officialViews, contributions],
+  )
+  /** 最近打开：各标签的历史按时间铺开，新的在前 */
+  const recent = useMemo(() => [...new Set(s.tabs.flatMap(t => t.history.slice(0, t.index + 1)).reverse())], [s.tabs])
+  /** 打开命令面板；seed 非空时播种查询（Ctrl+Shift+P 的 `>` = 只看命令） */
+  const [paletteSeed, setPaletteSeed] = useState('')
+  const openPalette = (seed = '') => {
+    setPaletteSeed(seed)
+    if (!s.paletteOpen) toggle('paletteOpen')
+  }
+
+  // ---------- 两列标签栏（`24` §7.2 SplitPane 两列简化版）：文件树条目拖到主列右半屏或右列打开第二篇；
+  // 标签可跨列拖拽（主区标签 → 右列 = 搬家并替换右列显示；右列标签 → 主区 = 回主列，关空即回单列） ----------
+  const [dropRight, setDropRight] = useState(false)
+  const dropHintRef = useRef(false)
+  const setDropHint = (v: boolean) => {
+    if (dropHintRef.current === v) return
+    dropHintRef.current = v
+    setDropRight(v)
+  }
+  const isNovaDrag = (e: ReactDragEvent) =>
+    e.dataTransfer.types.includes('application/x-nova-path') || e.dataTransfer.types.includes('application/x-nova-tab')
+  const onEditorDragOver = (e: ReactDragEvent) => {
+    if (!isNovaDrag(e)) return // 外部文件拖拽不接，走浏览器默认
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    const rect = e.currentTarget.getBoundingClientRect()
+    setDropHint(e.clientX >= rect.left + rect.width / 2)
+  }
+  const onEditorDrop = (e: ReactDragEvent) => {
+    if (!isNovaDrag(e)) return
+    e.preventDefault()
+    setDropHint(false)
+    // 右列标签拖回主编辑区 = 这篇回主列（右列关空即收起）
+    const tab = e.dataTransfer.getData('application/x-nova-tab')
+    if (tab) {
+      void detachToMain(tab)
+      return
+    }
+    const p = e.dataTransfer.getData('application/x-nova-path')
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (p && e.clientX >= rect.left + rect.width / 2) openSplit(p)
+  }
+  /** 右列开着（两列布局与专注模式的判据） */
+  const splitOpen = s.splitPaths.length > 0
+  const splitActive = s.splitActive ?? s.splitPaths.at(-1) ?? null
+
+  // ---------- AI ----------
+  /** 语义检索，给命令面板的「语义」分组。没配置向量功能时返回空，面板只做关键词搜索。
+   * 走带取消标记的封装（B5）：被更新的查询作废旧结果，配合面板里的单飞门不堆积请求 */
+  const semanticSearch = useCallback(
+    async (query: string) => {
+      if (!root) return []
+      // 情境触发（ADR-048）：首次用语义搜索且内置向量模型未就绪 → 一次性下载确认；拒绝则只有关键词结果
+      await ensureEmbedReady().catch(() => false)
+      return aiRetrieveCancellable(root, query, 6)
+    },
+    [root],
+  )
+  /** 坞的引用落点：坞在知识库模式，点引用 = 当前标签页打开 + 滚到那一节（埋点记引用回跳，03 §4 V3） */
+  const openCite = useCallback(
+    (target: string, heading: string | null) => {
+      const at = Date.now()
+      void openPath(target, false)
+        .then(() => {
+          if (heading) window.dispatchEvent(new CustomEvent('nova:goto-heading', { detail: heading.split(' > ').at(-1) }))
+          telemetry.aiCitationJump(Date.now() - at)
+        })
+        .catch(() => {})
+    },
+    [],
+  )
+  /** AI 会话模式的引用落点（PRD §0.4 坞交接）：切知识库 + 笔记进当前标签页 + 文件树定位 + 会话收进右坞 */
+  const openCiteHandoff = useCallback((target: string, heading: string | null) => handoffToKnowledge(target, heading), [])
+  /** AI 写入确认（划线场景）：kind/text 留档供行批注反馈重跑（裁定补充节 2 批注入口在 DiffView review 模式） */
+  const [aiDiff, setAiDiff] = useState<{ title: string; before: string; after: string; kind: AiWriteKind; text: string } | null>(null)
+  /** 版本对比：要展示的版本与它的正文 */
+  const [versionDiff, setVersionDiff] = useState<{ id: number; text: string } | null>(null)
+  const [versionsOpen, setVersionsOpen] = useState(false)
+  /** 版本面板的目标文档（A1）：null = 当前活动文档（状态栏入口）；目录树右键带任意路径打开 */
+  const [versionsTarget, setVersionsTarget] = useState<string | null>(null)
+  const versionsPath = versionsTarget ?? path
+  const openVersions = useCallback((target: string | null) => {
+    setVersionsTarget(target)
+    setVersionsOpen(true)
+  }, [])
+  /** 划线写通道的一次模型生成（write；aiWrite 与行批注反馈共用） */
+  const writeModel = useCallback(
+    async (kind: AiWriteKind, text: string, instruction?: string): Promise<string> => {
+      if (!root) return ''
+      // 提示词模板在 lib/aiWrite.ts（打磨轮 3 N2：产出人性化 + 禁编造 [[双链]]）
+      const prompt = aiWritePrompt(kind, text, instruction)
+      const startedAt = Date.now()
+      let failed = false
+      const answer = await new Promise<string>(resolve => {
+        let out = ''
+        void backend
+          .aiStream(
+            root,
+            'write',
+            [{ role: 'user', content: prompt }],
+            e => {
+              if (e.type === 'delta') out += e.text
+              else if (e.type === 'done') resolve(out)
+              else if (e.type === 'error') {
+                failed = true
+                resolve(out || `（${e.message}）`)
+              }
+            },
+            null,
+          )
+          .catch(() => {
+            failed = true
+            resolve('')
+          })
+      })
+      // M1b 埋点（03 §4 V3）：划线改写也是一次 ai_request；provider 沿用遥测里最近记录的 ai_mode
+      telemetry.aiRequest('write', failed || !answer.trim() ? 'err' : 'ok', Date.now() - startedAt)
+      return answer
+    },
+    [root],
+  )
+  /** 编辑器选区上的「总结 / 改写 / 扩写」：模型给出草稿，用户在 Diff 里逐块确认后才动文档（ADR-021） */
+  const aiWrite = useCallback(
+    async (kind: AiWriteKind, text: string, instruction?: string): Promise<string | null> => {
+      const answer = await writeModel(kind, text, instruction)
+      if (!answer.trim()) return null
+      // 展示给用户确认；确认之后替换选中那段
+      return new Promise(resolve => {
+        setAiDiff({
+          title: kind === 'custom' ? `AI 指令：${instruction ?? ''}` : { summarize: 'AI 总结', rewrite: 'AI 润色', expand: 'AI 扩写' }[kind],
+          before: text,
+          after: answer.trim(),
+          kind,
+          text,
+        })
+        aiResolve.current = resolve
+      })
+    },
+    [writeModel],
+  )
+  const aiResolve = useRef<(text: string | null) => void>(() => {})
+
+  /** 划线场景的行批注反馈（ChatReview PRD §3 反馈动作）：批注组装成追加指令重新生成草稿——
+   *  同一个确认门保持打开（旧 promise 不放行），新草稿替换 after、标题改指回批注指令，
+   *  DiffView 按 key 重挂载（pins 清零）；「应用」仍走原确认门落到原选区（二次修改落盘） */
+  const aiDiffFeedback = useCallback(
+    (notes: ReviewNote[]) => {
+      const diff = aiDiffRef.current
+      if (!diff || !root || notes.length === 0) return
+      // PRD §5：批注所基于的原文已不在当前文档里（被外部改过）→ 提示重批，不发送
+      if (path && !s.content.includes(diff.text)) {
+        toast('文件内容已变化，批注基于旧版本。请核对新 diff 后重新批注。')
+        return
+      }
+      const instruction = feedbackPrompt(path ?? diff.title, notes)
+      void writeModel('custom', diff.text, instruction).then(answer => {
+        if (!answer.trim()) return
+        setAiDiff(cur => (cur && cur.text === diff.text ? { ...cur, after: answer.trim(), title: `AI 指令：${instruction}` } : cur))
+      })
+    },
+    [root, writeModel, path, s.content],
+  )
+  const aiDiffRef = useRef(aiDiff)
+  aiDiffRef.current = aiDiff
+
+  return (
+    <div className={cls('flex h-full flex-col', s.focus && 'nova-focus')}>
+      {/* 窗口 chrome（PRD §7.1 贴顶）：三键浮于窗口右上（列3/最右内容之上）；拖拽区在列2 标签条空白段 */}
+      {/* 横向工作带（PRD §7.1 贴顶）：模式栏 + 列1 + 主区 + 坞/面板/右缘工具条全高铺满；
+          状态栏不属于本行——它在带外做全宽底行（放进本行会被当成一根右列，挤扁主区） */}
+      <div className="flex min-h-0 flex-1">
+      <Ribbon
+        className={hide}
+        activeTool={tool}
+        onTool={openToolTab}
+        onKnowledge={() => {
+          // 布局七件 4：列1 收起态下点「知识库」先展开列1（进知识库必见列1）
+          if (s.col1Collapsed) expandCol1()
+          void focusDocTab()
+        }}
+        contributions={contributions}
+        onSettings={() => openSettings()}
+        root={root}
+        recent={s.settings.recent_vaults}
+        onOpenVault={r => void openVault(r)}
+        onPickVault={newVault}
+        vaultMenuOpen={s.vaultMenuOpen}
+        onVaultMenu={() => toggle('vaultMenuOpen')}
+      />
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        {/* 列1（统一标签页架构）：笔记/网页标签 = 面板列（含组织轴）；AI 标签 = 会话列表左栏；其余工具标签无左栏 */}
+        {root && tool === 'ai' ? (
+          <ConversationList
+            className={col1Hide}
+            conversations={s.aiConvs}
+            activeConversationId={activeSession.conversationId}
+            streaming={activeSession.streaming}
+            style={{ width: s.settings.sidebar_width }}
+            onOpen={id => openConversation(root, id)}
+            onNew={() => openConversation(root, null)}
+            onDelete={id => void deleteAiConversation(root, id)}
+          />
+        ) : root && tool === null ? (
+          <LeftSidebar
+            className={col1Hide}
+            root={root}
+            pane={s.settings.left_pane}
+            activePath={path}
+            metas={s.metas}
+            tick={tick}
+            favorites={favoritesOf().filter(p => s.metas.some(m => m.path === p))}
+            style={{ width: s.settings.sidebar_width }}
+            onPane={setPane}
+            onSearch={() => toggle('searchOpen')}
+            onCollapse={toggleCol1}
+            onTodayNote={() => void openTodayNote()}
+            onOpen={open}
+            onCreateIn={createIn}
+            onCreateDir={() => {
+              void createDirIn('')
+              void sync()
+            }}
+            onRename={renamePath}
+            onTrash={trashPath}
+            onPermanent={p => deletePermanent(p)}
+            onMove={(p, dir) => movePath(p, dir)}
+            onToggleFavorite={toggleFavorite}
+            onReveal={p => void revealPath(p)}
+            onVersions={p => openVersions(p)}
+            onRevealActive={revealActiveNote}
+          />
+        ) : null}
+        {/* 列1 宽度拖柄（负责人指令①，2026-12-10）：与右槽同一 Splitter 机制，宽度 200–420 随设置落盘；AI 标签的会话列表同宽同柄 */}
+        {root && (tool === null || tool === 'ai') && !s.focus && !s.col1Collapsed && (
+          <Splitter
+            side="left"
+            width={s.settings.sidebar_width}
+            min={SIDEBAR.min}
+            max={SIDEBAR.max}
+            def={SIDEBAR.def}
+            label="调整文件栏宽度"
+            onChange={(w, commit) => setWidth('sidebar_width', w, commit)}
+          />
+        )}
+
+        {root ? (
+          /* 右区（统一标签页架构）：顶部带两格（标签条带｜三键专属盒）+ 内容行（列2｜右槽——右槽只在笔记/网页标签在场） */
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {/* 顶部带（PRD §11.1 两格并排）：标签条带（＋紧跟末标签、空白段拖拽区）｜窗口三键专属盒——盒内嵌，三键结构上永不浮于内容 */}
+            <div className={cls('flex h-10 flex-none', hide)}>
+              <TabStrip
+                variant="main"
+                tabs={s.tabs}
+                activeId={s.activeId}
+                dirty={!!path && s.content !== s.savedContent}
+                titleOf={titleOf}
+                onActivate={id => void activateTab(id)}
+                onCloseMain={id => void closeTab(id)}
+                onNew={() => void newNote()}
+              />
+              {/* 标签条带补白段：拖拽区（TabStrip 根可收缩 min-w-0：标签挤不下时条内滚动，三键盒恒在） */}
+              <div data-tauri-drag-region className="min-w-10 flex-1 self-stretch border-b border-line bg-paper-deep" />
+              <div className="flex h-10 flex-none items-stretch border-b border-line bg-paper-deep">
+                {/* 窗口控制专属盒（PRD §11.7）：四键盒——⛶ 面板开/收只在有右槽的标签在场（工具标签无右槽，学习标签例外：讲解坞在这挂） */}
+                <WindowChrome panel={tool === null || tool === 'learning' ? { on: s.rightSlotOpen, onToggle: toggleRightSlot } : undefined} />
+              </div>
+            </div>
+            <div className="flex min-h-0 min-w-0 flex-1">
+              <main className="relative flex min-w-0 flex-1 flex-col">
+          {tool === 'graph' ? (
+            /* 全局图谱标签（PRD §9.6）：全屏形态；「返回编辑」/Esc 关标签回笔记；节点在笔记标签打开 */
+            <GraphView
+              root={root}
+              indexing={s.index !== null}
+              onClose={() => {
+                if (s.activeId !== null) void closeTab(s.activeId)
+              }}
+              onOpen={p => void openPath(p, false, true, 'graph')}
+              onRecreate={recreate}
+              onNew={() => void newNote()}
+            />
+          ) : tool === 'timers' ? (
+            /* 定时任务标签（PRD §0.8）：沿 automation 既有数据链与视图做界面等价迁移 */
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <AutomationView root={root} />
+            </div>
+          ) : tool === 'todos' ? (
+            <TodosView
+              root={root}
+              metas={s.metas}
+              onJump={p => {
+                void openPath(p, false).then(() => revealActiveNote())
+              }}
+            />
+          ) : tool === 'home' ? (
+            /* 主页标签（work-os §B）：进行中 Run / 待确认经验 / 最近成果 */
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <HomeView root={root} onOpenDoc={openDoc} onOpenProjects={() => openToolTab('projects')} />
+            </div>
+          ) : tool === 'ai' ? (
+            /* AI 标签（PRD §0.3）：左栏会话列表 + transcript/composer；引用点击 = 坞交接（切笔记标签 + 右坞） */
+            <AIPanel
+              surface="mode"
+              root={root}
+              sessionKey={activeSessionKey ?? -1}
+              session={activeSession}
+              conversations={s.aiConvs}
+              active={!s.focus}
+              onOpen={openCiteHandoff}
+              citations={s.pendingCitations}
+              onRemoveCitation={removeCitation}
+              metas={s.metas}
+              onOpenConversation={id => root && openConversation(root, id)}
+              learning={s.learningChat}
+              onExitLearning={closeLearningChat}
+            />
+          ) : tool ? (
+            /* 其余贡献视图（projects/learning…）：官方插件视图注册表挂载；停用插件 = 标签随之摘除（store.setPluginEnabled） */
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {officialViews.find(p => p.view === tool)?.render({ root, metas: s.metas, openDoc }) ?? null}
+            </div>
+          ) : (
+            <>
+            {webState !== null ? (
+            /* 浏览器工具栏（阶段 1）：←/→/⟳/□ + URL 回车跳转 + 存入知识库 + 系统浏览器逃生 */
+            <BrowserBar state={webState} />
+          ) : (
+            <DocBar
+              className={hide}
+              vaultName={root ? vaultName(root) : ''}
+              path={path}
+              canBack={!!tab && tab.index > 0}
+              canForward={!!tab && tab.index < tab.history.length - 1}
+              onBack={() => void go(-1)}
+              onForward={() => void go(1)}
+              onFocus={() => toggle('focus')}
+            />
+          )}
+          {path && s.saveState === 'conflict' && (
+            <Banner
+              text={
+                s.conflictCurrent === null
+                  ? '这篇笔记在磁盘上已不存在，编辑器里的内容还没有保存。'
+                  : '这篇笔记在磁盘上被外部修改，编辑器里的内容还没有保存。'
+              }
+              actions={[
+                { label: '重新加载', onClick: () => void reload() },
+                { label: '覆盖磁盘', onClick: () => void overwrite() },
+              ]}
+            />
+          )}
+          {path && s.saveState === 'error' && (
+            <Banner
+              text={`保存失败：${s.error ?? '未知原因'}`}
+              actions={[{ label: '重试', onClick: () => void flush() }]}
+            />
+          )}
+
+          <div className="flex min-h-0 min-w-0 flex-1">
+            <div
+              className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+              onDragOver={onEditorDragOver}
+              onDragLeave={e => {
+                if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget as Node)) setDropHint(false)
+              }}
+              onDrop={onEditorDrop}
+            >
+              {path && !s.focus && !isWebPath(path) && <OutlineFloat markdown={s.content} />}
+              {dropRight && (
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-0 right-0 z-10 flex w-1/2 items-center justify-center border-2 border-dashed border-accent bg-accent-soft/40"
+                >
+                  <span className="rounded-sm bg-panel px-3 py-1.5 text-body font-medium text-accent-ink">松开，在旁边窗格打开</span>
+                </div>
+              )}
+              <div className="relative min-h-0 h-full overflow-y-auto">
+              {path && isWebPath(path) ? (
+                /* 网页伪标签（阶段 1）：DOM 只留占位块，真页面在主进程 WebContentsView（bounds 随占位块） */
+                <div ref={webHostRef} aria-label="网页视图" className="h-full w-full" />
+              ) : path && previewKind(path, s.settings.visible_types) ? (
+                /* 非 md 可见类型：预览视图（六项打磨），复用标签页框架；chunk 按需加载 */
+                <Suspense fallback={<p className="px-7.5 pt-8.5 text-small text-faint">加载预览…</p>}>
+                  <FilePreview root={root!} path={path} canInsert={lastNotePath() !== null} onInsertLink={() => void insertFileLink(path)} />
+                </Suspense>
+              ) : path ? (
+                <div className={cls('mx-auto px-7.5 pb-30', s.focus ? 'max-w-measure-focus pt-14' : 'max-w-measure pt-8.5')}>
+                  {/* 属性条（打磨轮 2 ②）：开关打开时 frontmatter 以 chips 呈现在正文最上方 */}
+                  {s.settings.show_props_top && noteInfo && <PropsBar info={noteInfo} />}
+                  {/* 不加 key：组件按 `path` / `rebuildKey` 在实例内重建编辑器；每次装载 loadSeq 都会变 */}
+                  <MarkdownEditor
+                    ref={setEditor}
+                    path={path}
+                    rebuildKey={String(s.loadSeq)}
+                    markdown={s.content}
+                    autoFocus={s.focusEditor}
+                    notes={s.metas}
+                    root={root!}
+                    pastePolicy={s.settings.paste_image_policy}
+                    deleteMode={s.settings.delete_mode}
+                    linkFormat={s.settings.link_format}
+                    onToast={toast}
+                    onChange={md => onEdit(s.loadSeq, md)}
+                    onSerializeError={onSerializeError}
+                    onSerializeOk={onSerializeOk}
+                    onCreateNote={createByTitle}
+                    onOpenNote={p => void openPath(p, false)}
+                    onOpenByTitle={openByTitle}
+                    onAiWrite={root ? aiWrite : undefined}
+                  />
+                  {noteInfo && noteInfo.backlinks.length + noteInfo.forward.length > 0 && (
+                    <LinksFooter info={noteInfo} onOpen={p => void openPath(p, false)} onRecreate={recreate} />
+                  )}
+                </div>
+              ) : (
+                /* 已开库但所有标签都关掉了：给「新建文档」提示页，不是首启三选一（PRD 验收 2） */
+                <EmptyState
+                  title="没有打开的文档"
+                  desc="新建一篇，或从左侧文件栏里选一篇打开。"
+                  action={{ label: '新建文档', onClick: () => void newNote() }}
+                />
+              )}
+              </div>
+            {tagFilter && (
+              <TagFilter
+                tag={tagFilter.tag}
+                notes={tagFilter.notes}
+                onClose={() => setTagFilter(null)}
+                onOpen={p => {
+                  setTagFilter(null)
+                  void openPath(p, false)
+                }}
+              />
+            )}
+            </div>
+            {/* 右列（手动分屏保留，PRD §0.5）：主列之外的第二个窗格实例，独立滚动 / 光标 / 保存门，
+                自己的窄标签条在列顶。专注模式整体收起。整列是拖放落点：文件树条目拖进来打开，
+                主列标签拖进来 = 搬家替换当前显示 */}
+            {root && splitOpen && !s.focus && splitActive && (
+              <div
+                className="flex h-full min-h-0 w-1/2 min-w-70 max-w-[620px] flex-none flex-col border-l border-line"
+                onDragOver={e => {
+                  if (!isNovaDrag(e)) return
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = e.dataTransfer.types.includes('application/x-nova-tab') ? 'move' : 'copy'
+                }}
+                onDrop={e => {
+                  if (!isNovaDrag(e)) return
+                  e.preventDefault()
+                  const tab = e.dataTransfer.getData('application/x-nova-tab')
+                  if (tab) {
+                    moveTabToRight(tab)
+                    return
+                  }
+                  const p = e.dataTransfer.getData('application/x-nova-path')
+                  if (p) openSplit(p)
+                }}
+              >
+                <TabStrip
+                  variant="pane"
+                  tabs={s.splitPaths}
+                  activePath={splitActive}
+                  paneDirty={s.paneDirty}
+                  titleOf={titleOf}
+                  onActivatePath={activateRightTab}
+                  onClosePath={p => void closeRightTab(p)}
+                />
+                <SplitPane
+                  root={root}
+                  path={splitActive}
+                  titleOf={titleOf}
+                  metas={s.metas}
+                  focusSeq={s.splitFocusSeq}
+                  linkFormat={s.settings.link_format}
+                  pastePolicy={s.settings.paste_image_policy}
+                  deleteMode={s.settings.delete_mode}
+                  onCloseTab={p => void closeRightTab(p)}
+                  onOpenNote={q => void openPath(q, false)}
+                  onOpenByTitle={openBesideByTitle}
+                />
+              </div>
+            )}
+          </div>
+          {tagFilter && (
+            <TagFilter
+              tag={tagFilter.tag}
+              notes={tagFilter.notes}
+              onClose={() => setTagFilter(null)}
+              onOpen={p => {
+                setTagFilter(null)
+                void openPath(p, false)
+              }}
+            />
+          )}
+          {s.focus && (
+            <button
+              type="button"
+              aria-label="退出专注"
+              title="退出专注（Esc）"
+              onClick={() => toggle('focus')}
+              className="absolute right-6 top-4 rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+            >
+              退出专注
+              <span className="ml-1 text-caption text-faint">Esc</span>
+            </button>
+          )}
+            </>
+          )}
+              </main>
+              {/* 右槽分隔与容器（PRD §11.3）：右槽常驻（无收起态），两态共用一根分隔，宽度随态切设置项；
+                  工具标签整列不在场，唯一例外 = 学习标签（学习中心的「讲解」把坞挂在学习标签右缘） */}
+              {(tool === null || tool === 'learning') && !s.focus && s.rightSlotOpen && (
+                <Splitter
+                  side="right"
+                  width={s.rightSlot === 'dock' ? s.settings.ai_width : s.settings.panel_width}
+                  min={s.rightSlot === 'dock' ? AI.min : PANEL.min}
+                  max={s.rightSlot === 'dock' ? AI.max : PANEL.max}
+                  def={s.rightSlot === 'dock' ? AI.def : PANEL.def}
+                  label="调整右槽宽度"
+                  rubber
+                  onChange={(w, commit) => setWidth(s.rightSlot === 'dock' ? 'ai_width' : 'panel_width', w, commit)}
+                />
+              )}
+              {(tool === null || tool === 'learning') && (
+              <aside
+                aria-label="右槽"
+                className={cls('flex h-full min-w-0 flex-none flex-col border-l border-line bg-paper', hide, !s.rightSlotOpen && 'hidden')}
+                style={{ width: s.rightSlot === 'dock' ? s.settings.ai_width : s.settings.panel_width }}
+              >
+                {/* 右槽头部六钮横排（PRD §11.3 / 修订七 / CONTEXT「右缘图标条与面板」）：✦=开/收坞；五组件钮=槽切对应组件；与列2 路径行同排 */}
+                <div role="group" aria-label="右槽头部" className="flex h-docbar flex-none items-center gap-1 border-b border-line-soft px-2">
+                  <SlotHeadButton
+                    on={s.rightSlot === 'dock'}
+                    label="AI 对话坞（Ctrl+J）"
+                    onClick={() => setRightSlot('dock')}
+                  >
+                    <BrandMark size={14} className={cls('flex-none', s.rightSlot === 'dock' ? 'text-brand' : 'text-faint')} />
+                  </SlotHeadButton>
+                  <SlotHeadButton
+                    on={s.rightSlot === 'comp' && panelComponent === 'graph'}
+                    label="局部图谱"
+                    onClick={() => {
+                      setRightSlot('comp')
+                      setPanelComponent('graph')
+                    }}
+                  >
+                    <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+                      <circle cx="4" cy="4" r="2" />
+                      <circle cx="12.2" cy="5" r="2" />
+                      <circle cx="8" cy="12" r="2" />
+                      <path d="M5.9 4.6l4.4.3M4.7 5.9l2.5 4.3M11 6.9l-2 3.2" />
+                    </svg>
+                  </SlotHeadButton>
+                  <SlotHeadButton
+                    on={s.rightSlot === 'comp' && panelComponent === 'tags'}
+                    label="标签"
+                    onClick={() => {
+                      setRightSlot('comp')
+                      setPanelComponent('tags')
+                    }}
+                  >
+                    <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M2.5 8.2V3.5A1 1 0 0 1 3.5 2.5h4.7a1 1 0 0 1 .7.3l4.8 4.8a1 1 0 0 1 0 1.4l-4.2 4.2a1 1 0 0 1-1.4 0z" />
+                      <circle cx="6" cy="6" r="1.2" />
+                    </svg>
+                  </SlotHeadButton>
+                  <SlotHeadButton
+                    on={s.rightSlot === 'comp' && panelComponent === 'backlinks'}
+                    label="反链"
+                    onClick={() => {
+                      setRightSlot('comp')
+                      setPanelComponent('backlinks')
+                    }}
+                  >
+                    <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M9 2.5h4.5V7" />
+                      <path d="M13.2 2.8L7 9" />
+                      <path d="M12.5 9.5v3a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3" />
+                    </svg>
+                  </SlotHeadButton>
+                  <SlotHeadButton
+                    on={s.rightSlot === 'comp' && panelComponent === 'props'}
+                    label="属性"
+                    onClick={() => {
+                      setRightSlot('comp')
+                      setPanelComponent('props')
+                    }}
+                  >
+                    <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+                      <circle cx="8" cy="8" r="2.2" />
+                      <path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M3.6 12.4l1.2-1.2M11.2 4.8l1.2-1.2" />
+                    </svg>
+                  </SlotHeadButton>
+                  <SlotHeadButton
+                    on={s.rightSlot === 'comp' && panelComponent === 'date'}
+                    label="日期"
+                    onClick={() => {
+                      setRightSlot('comp')
+                      setPanelComponent('date')
+                    }}
+                  >
+                    <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+                      <rect x="2.5" y="3.5" width="11" height="10" rx="1" />
+                      <path d="M2.5 6.5h11M5.5 1.8v3M10.5 1.8v3" />
+                    </svg>
+                  </SlotHeadButton>
+                </div>
+                <div className="relative min-h-0 min-w-0 flex-1">
+                  {/* 两态常驻挂载、只切显隐：坞的对话不因切换丢失，流式回合不因互切丢事件 */}
+                  <div className={cls('h-full min-h-0', s.rightSlot !== 'comp' && 'hidden')}>
+                    <DocPanel
+                      root={root}
+                      path={path}
+                      info={noteInfo}
+                      tagCounts={tagCounts}
+                      demoTagNotes={demoTagNotes}
+                      active={panelComponent}
+                      onOpen={(p, tag) => {
+                        void openPath(p, false).then(() => {
+                          // 标签列表点进来：定位到该标签所在行（编辑器滚到垂直居中）
+                          if (tag) window.dispatchEvent(new CustomEvent('nova:goto-tag', { detail: `#${tag}` }))
+                        })
+                      }}
+                      onTagFilter={tag => void filterTag(tag)}
+                      onRecreate={recreate}
+                      onSetProps={setNoteProps}
+                      onOpenJournal={d => void openJournalDate(d)}
+                      width="100%"
+                    />
+                  </div>
+                  <div className={cls('h-full min-h-0', s.rightSlot !== 'dock' && 'hidden')}>
+                    <AIPanel
+                      surface="dock"
+                      root={root}
+                      sessionKey={activeSessionKey ?? -1}
+                      session={activeSession}
+                      conversations={s.aiConvs}
+                      active={s.rightSlotOpen && s.rightSlot === 'dock'}
+                      onOpen={openCite}
+                      citations={s.pendingCitations}
+                      onRemoveCitation={removeCitation}
+                      metas={s.metas}
+                      onOpenConversation={id => openConversation(root, id)}
+                      learning={s.learningChat}
+                      onExitLearning={closeLearningChat}
+                    />
+                  </div>
+                </div>
+              </aside>
+            )}
+          </div>
+          </div>
+        ) : (
+          <main className="relative flex min-w-0 flex-1 flex-col">
+            {s.booted ? (
+              /* 首启三选一改版（PRD 验收 2 的落点）：打开文件夹 / 示例库 / 新建 */
+              <EmptyState
+                title="打开一个知识库"
+                desc="选择一个装着 Markdown 笔记的文件夹即可，Obsidian 库可以直接打开。数据就是这个文件夹本身。"
+                action={{ label: '打开知识库文件夹', onClick: newVault }}
+                secondary={{ label: '没有笔记？载入示例库先逛逛', onClick: () => void loadSampleLibrary() }}
+                tertiary={{ label: '新建文件夹建库', onClick: () => void newVaultFolder() }}
+              />
+            ) : null}
+          </main>
+        )}
+
+
+        {/* 悬浮预览（PRD §0.5）：双链 hover 3s → 白名单 md 渲染浮窗 + 视口避让；点击即开即收 */}
+        <HoverPreview
+          root={root}
+          metas={s.metas}
+          onOpen={p => void openPath(p, false)}
+        />
+
+        {/* 插件面板（ADR-052）：每个启用的插件一个沙箱 iframe；入口在 设置 → 插件 */}
+        <PluginPanel />
+
+        {/* 版本历史（状态栏「保存」片段进入，或目录树右键带目标路径打开——A1）；星标（C8④）只进 settings，不碰版本表 */}
+        <VersionsDialog
+          open={versionsOpen}
+          root={root}
+          path={versionsPath}
+          tick={tick}
+          stars={root && versionsPath ? (s.settings.version_stars[versionStarKey(root, versionsPath)] ?? []) : []}
+          onToggleStar={id => {
+            if (root && versionsPath) void saveSettings({ version_stars: toggleVersionStar(s.settings.version_stars, versionStarKey(root, versionsPath), id) })
+          }}
+          onReload={() => {
+            // 面板目标就是活动文档时重读进编辑器；否则增量同步让清单与基线跟上
+            if (versionsPath === path) void reload()
+            else void sync()
+          }}
+          onDiff={id => {
+            if (!root) return
+            void backend
+              .readVersion(root, versionsPath ?? '', id)
+              .then(text => setVersionDiff({ id, text }))
+              .catch(() => {})
+          }}
+          onClose={() => {
+            setVersionsOpen(false)
+            setVersionsTarget(null)
+          }}
+        />
+
+        {/* AI 写入前的确认：应用才替换选区，取消什么都不动。埋点记确认结果（03 §4 V3 采纳率）。
+            行批注（ChatReview M2）：review 模式变更行可加批注，「反馈给 Agent」组装追加指令重新生成 */}
+        {aiDiff && (
+          <DiffView
+            key={`${aiDiff.after.slice(0, 24)}|${aiDiff.title}`}
+            title={aiDiff.title}
+            before={aiDiff.before}
+            after={aiDiff.after}
+            mode="review"
+            feedbackTarget={path ?? undefined}
+            onFeedback={aiDiffFeedback}
+            onDone={text => {
+              const decision = text === null ? 'rejected' : text === aiDiff.after ? 'applied_all' : 'applied_partial'
+              const blocks = diffPieces(aiDiff.before, aiDiff.after).filter(p => p.kind === 'change').length
+              telemetry.aiDiffDecision(decision, blocks)
+              setAiDiff(null)
+              aiResolve.current(text)
+            }}
+          />
+        )}
+        {/* 版本对比（只读）：「恢复此版本」走恢复流程（目标可能是右键打开的那篇，不一定是活动文档） */}
+        {versionDiff && (
+          <DiffView
+            title="版本对比"
+            before={s.content}
+            after={versionDiff.text}
+            mode="compare"
+            onDone={text => {
+              setVersionDiff(null)
+              if (text !== null && root && versionsPath) {
+                const target = versionDiff
+                void (async () => {
+                  // S20：恢复前先落盘未保存输入，落不了就不恢复（防丢稿）
+                  if (!(await restoreVersionSafe(root, versionsPath, target.id))) {
+                    toast('有未保存的更改，恢复已取消')
+                    return
+                  }
+                  if (versionsPath === path) void reload()
+                  else void sync()
+                })()
+              }
+            }}
+          />
+        )}
+
+      </div>
+
+      {/* 专注模式 AI 浮层（六项打磨）：右侧覆盖层，Esc / 再按 Ctrl+J 收回，专注模式不退出 */}
+      {root && s.focus && s.focusAiOpen && (
+        <div
+          className="nova-fade-in fixed inset-y-0 right-0 z-(--nova-z-popover) flex flex-col border-l border-line bg-panel shadow-overlay"
+          style={{ width: clamp(s.settings.ai_width, AI.min, AI.max) }}
+        >
+          <div className="flex flex-none items-center justify-between border-b border-line-soft px-4 py-2">
+            <span className="text-label font-medium text-muted">AI 助手（专注浮层 · Ctrl+J 收回）</span>
+            <button
+              type="button"
+              aria-label="收回"
+              title="收回（Esc）"
+              onClick={() => toggleFocusAi()}
+              className="flex h-6 w-6 items-center justify-center rounded-xs text-muted hover:bg-line-soft hover:text-ink"
+            >
+              <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </div>
+          <AIPanel
+            surface="dock"
+            root={root}
+            sessionKey={activeSessionKey ?? -1}
+            session={activeSession}
+            conversations={s.aiConvs}
+            active
+            onOpen={openCite}
+            citations={s.pendingCitations}
+            onRemoveCitation={removeCitation}
+            metas={s.metas}
+            onOpenConversation={id => root && openConversation(root, id)}
+            learning={s.learningChat}
+            onExitLearning={closeLearningChat}
+          />
+        </div>
+      )}
+
+      </div>
+
+      <StatusBar
+        className={hide}
+        words={words}
+        mode={s.settings.mode}
+        index={s.index}
+        saveState={path ? s.saveState : 'saved'}
+        onVersions={path ? () => openVersions(null) : undefined}
+        cloud={cloudChip}
+        onCloudClick={() => openSettings('account')}
+      />
+
+      {/* 文内查找浮层（Ctrl+F）：全局单份，位置锚在当前激活窗格（editorFind 的激活视图）右上角 */}
+      {s.findOpen && (
+        <DocFind
+          focusSeq={s.findSeq}
+          onClose={closeFind}
+        />
+      )}
+
+      {/* 浮层：搜索结果新建标签打开；反链等在当前标签打开 */}
+      <CommandPalette
+        root={root}
+        open={s.paletteOpen}
+        initialQuery={paletteSeed}
+        recent={recent}
+        metas={s.metas}
+        titleOf={titleOf}
+        tags={tagCounts.map(t => t.tag)}
+        commands={commands}
+        onClose={() => toggle('paletteOpen')}
+        onOpen={(p, newTab, heading, source) => {
+          void openPath(p, newTab, true, source).then(() => {
+            if (heading) window.dispatchEvent(new CustomEvent('nova:goto-heading', { detail: heading.split(' > ').at(-1) }))
+          })
+        }}
+        onTag={tag => void filterTag(tag)}
+        onSemantic={semanticSearch}
+        onCreate={async title => {
+          const created = await createByTitle(title)
+          if (created) void openPath(created, true)
+        }}
+      />
+
+      {/* 全局搜索弹窗（Notion 式）：列1 搜索图标 / Ctrl+K 同通道；搜索逻辑沿列1 面板零改动，只换壳 */}
+      <SearchDialog open={s.searchOpen} root={root} onClose={() => toggle('searchOpen')} onOpen={open} />
+      <SettingsDialog open={s.settingsOpen} settings={s.settings} initialGroup={settingsGroup} onClose={() => toggle('settingsOpen')} onSave={saveSettings} root={root} />
+
+      {/* 内置向量模型的一次性下载确认（情境触发，永不自动，ADR-048） */}
+      {s.embedPrompt && <EmbedPrompt />}
+
+      {consentAsk && (
+        <TelemetryConsent
+          onDecide={granted => {
+            telemetry.decide(granted)
+            setConsentAsk(false)
+          }}
+        />
+      )}
+
+      {s.toast && (
+        <div
+          key={s.toast.id}
+          role="status"
+          onClick={dismissToast}
+          className="nova-fade-in fixed bottom-10 left-1/2 z-(--nova-z-toast) -translate-x-1/2 cursor-pointer rounded-md bg-ink px-4 py-2 text-small text-inverse shadow-card"
+        >
+          {s.toast.text}
+        </div>
+      )}
+    </div>
+  )
+}

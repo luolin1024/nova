@@ -1,0 +1,821 @@
+//! MCP 客户端核心（N3a，14 号 §2/§4/§6）：连接管理状态机、P5 权限网关、配置持久化与命令。
+//! 权限默认拒绝；写类工具需单独授权且每次调用本地确认（IPC 弹窗，超时视为拒绝）；
+//! 审计日志只记 server/tool/耗时/结果大小/结果码，不含参数正文。
+//! AI 接入：工具摘要经 `tools_brief` 暴露，调用经 `ai_tool_execute` 桥入 Pi 工具环；授权与写类确认仍在本层完成。
+
+pub mod transport;
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tauri::Manager;
+
+use crate::mcp::transport::{McpTransport, ToolInfo};
+use crate::util::{lock, Res};
+
+/// 工具调用的轮数上限（AI 工具环）
+pub const MAX_TOOL_ROUNDS: usize = 5;
+/// 注入对话的工具结果上限（字符）：超限截断并标记
+const RESULT_CAP: usize = 20_000;
+/// 只读工具失败重试次数（14 号 §4：重试 2 次）；写类不自动重试
+const RETRIES: usize = 2;
+const RETRY_DELAYS: [Duration; 2] = [Duration::from_millis(200), Duration::from_millis(600)];
+/// 每 Server 并发上限（14 号 §4/§7：并发 4）
+const MAX_CONCURRENT: usize = 4;
+
+// ---------- 配置与持久化 ----------
+
+/// 每个外部 Server 的配置（settings.json 的 `mcp.servers`，按 name 唯一）
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpServerConfig {
+    pub name: String,
+    /// `stdio` | `http`
+    pub transport: String,
+    /// stdio：可执行文件；argv 数组启动，禁 shell（14 号 §7）
+    pub command: String,
+    pub args: Vec<String>,
+    /// http：Streamable HTTP 地址（仅 https 与回环 http）
+    pub url: String,
+    /// stdio 子进程的环境变量（白名单传递）；本期本地明文落盘——技术债登记见 src/mcp/README.md
+    pub env: HashMap<String, String>,
+    pub enabled: bool,
+    /// 每工具授权（P5 默认拒绝）：tool → `read` / `write` / `deny`；缺失 = 未授权。
+    /// write 是单独授权，且每次调用还要本地确认
+    pub allowed_tools: HashMap<String, String>,
+}
+
+impl Default for McpServerConfig {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            transport: "stdio".into(),
+            command: String::new(),
+            args: Vec::new(),
+            url: String::new(),
+            env: HashMap::new(),
+            enabled: false,
+            allowed_tools: HashMap::new(),
+        }
+    }
+}
+
+impl McpServerConfig {
+    pub fn sanitize(mut self) -> Self {
+        self.name = self.name.trim().to_string();
+        if self.transport != "http" {
+            self.transport = "stdio".into();
+        }
+        for grant in self.allowed_tools.values_mut() {
+            if grant != "read" && grant != "write" {
+                *grant = "deny".into(); // 只有 read/write/deny 三态，未知值按未授权
+            }
+        }
+        self
+    }
+
+    pub fn validate(&self) -> Res<()> {
+        if self.name.trim().is_empty() {
+            return Err("名称不能为空".into());
+        }
+        if self.name.contains('/') || self.name.contains('\\') {
+            return Err("名称不能包含路径分隔符".into());
+        }
+        match self.transport.as_str() {
+            "stdio" if self.command.trim().is_empty() => Err("stdio 命令不能为空".into()),
+            "http" if self.url.trim().is_empty() => Err("http 地址不能为空".into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// 工具的授权（P5）：缺失按默认拒绝
+    fn grant(&self, tool: &str) -> Option<&str> {
+        self.allowed_tools.get(tool).map(String::as_str)
+    }
+}
+
+/// settings.json 的 mcp 段
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpSettings {
+    pub servers: Vec<McpServerConfig>,
+}
+
+impl McpSettings {
+    pub fn sanitize(mut self) -> Self {
+        self.servers = self.servers.into_iter().map(McpServerConfig::sanitize).collect();
+        self
+    }
+
+    pub fn upsert(&mut self, server: McpServerConfig) {
+        self.servers.retain(|s| s.name != server.name);
+        self.servers.push(server);
+    }
+
+    pub fn remove(&mut self, name: &str) {
+        self.servers.retain(|s| s.name != name);
+    }
+}
+
+pub fn load_settings_dir(home: &std::path::Path) -> Res<McpSettings> {
+    crate::settings::load_mcp_dir(home)
+}
+
+pub fn save_settings_dir(home: &std::path::Path, settings: &McpSettings) -> Res<()> {
+    crate::settings::save_mcp_dir(home, settings)
+}
+
+/// settings.json 的 mcp 段：只读这一段（settings::set 的整对象保存不碰它，见 settings.rs）
+pub fn load_settings(handle: &tauri::AppHandle) -> Res<McpSettings> {
+    crate::settings::load_mcp(handle)
+}
+
+fn save_settings(handle: &tauri::AppHandle, settings: &McpSettings) -> Res<()> {
+    crate::settings::save_mcp(handle, settings)
+}
+
+/// 更新一个 Server 的一份授权并落盘（永久拒绝等授权变化走这里）
+fn persist_grant(home: &std::path::Path, server: &str, tool: &str, grant: &str) -> Res<()> {
+    let mut settings = load_settings_dir(home)?;
+    let cfg = settings.servers.iter_mut().find(|s| s.name == server).ok_or(format!("Server「{server}」不存在"))?;
+    cfg.allowed_tools.insert(tool.to_string(), grant.to_string());
+    save_settings_dir(home, &settings)
+}
+
+
+// ---------- 状态机 ----------
+
+/// 每 Server 状态机（14 号 §4）：stopped → starting → discovering → ready → degraded / failed
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Stopped,
+    Starting,
+    Discovering,
+    Ready,
+    Degraded,
+    Failed,
+}
+
+impl State {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            State::Stopped => "stopped",
+            State::Starting => "starting",
+            State::Discovering => "discovering",
+            State::Ready => "ready",
+            State::Degraded => "degraded",
+            State::Failed => "failed",
+        }
+    }
+}
+
+/// 超时（14 号 §4 表）：连接 10s、普通调用 60s、写类 ≥120s；确认等待 120s 超时视为拒绝
+#[derive(Clone, Copy, Debug)]
+pub struct Timeouts {
+    pub connect: Duration,
+    pub call: Duration,
+    pub write: Duration,
+    pub confirm: Duration,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_secs(10),
+            call: Duration::from_secs(60),
+            write: Duration::from_secs(120),
+            confirm: Duration::from_secs(120),
+        }
+    }
+}
+
+struct Live {
+    state: State,
+    detail: String,
+    version: String,
+    transport: Option<Arc<dyn McpTransport>>,
+    tools: Vec<ToolInfo>,
+    failures: u32,
+}
+
+/// 一条连接：配置 + 运行态 + 并发槽
+struct Connection {
+    name: String,
+    cfg: Mutex<McpServerConfig>,
+    live: Mutex<Live>,
+    timeouts: Timeouts,
+    free: Mutex<usize>,
+    slot: Condvar,
+}
+
+impl Connection {
+    fn new(cfg: McpServerConfig, timeouts: Timeouts) -> Self {
+        Self {
+            name: cfg.name.clone(),
+            cfg: Mutex::new(cfg),
+            live: Mutex::new(Live { state: State::Stopped, detail: String::new(), version: String::new(), transport: None, tools: Vec::new(), failures: 0 }),
+            timeouts,
+            free: Mutex::new(MAX_CONCURRENT),
+            slot: Condvar::new(),
+        }
+    }
+
+    /// 占一个并发槽；Drop 释放
+    fn acquire(&self) -> SlotGuard<'_> {
+        let mut free = lock(&self.free);
+        while *free == 0 {
+            free = self.slot.wait(free).unwrap_or_else(|e| e.into_inner());
+        }
+        *free -= 1;
+        SlotGuard { conn: self }
+    }
+}
+
+struct SlotGuard<'a> {
+    conn: &'a Connection,
+}
+
+impl Drop for SlotGuard<'_> {
+    fn drop(&mut self) {
+        *lock(&self.conn.free) += 1;
+        self.conn.slot.notify_one();
+    }
+}
+
+/// 写确认的等待者：应答通道 + 目标（永久拒绝要改授权）
+struct PendingConfirm {
+    tx: mpsc::Sender<bool>,
+    server: String,
+    tool: String,
+}
+
+static SINK: std::sync::OnceLock<Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>> = std::sync::OnceLock::new();
+
+/// 壳不在线时的事件出口（nova-core sidecar 在 main 里登记一次）：Hub 的事件（mcp-confirm /
+/// mcp-state）经它桥到 stdout。壳进程不登记 = 只有 Tauri emit 一路，行为不变。
+pub fn set_event_sink(f: Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>) {
+    let _ = SINK.set(f);
+}
+
+/// Hub：全局唯一，Tauri manage；单元测试直接 new
+pub struct Hub {
+    conns: Mutex<HashMap<String, Arc<Connection>>>,
+    confirms: Mutex<HashMap<i64, PendingConfirm>>,
+    next_confirm: AtomicI64,
+}
+
+#[derive(Clone, Serialize)]
+struct StateEvent {
+    name: String,
+    state: &'static str,
+    #[serde(default)]
+    detail: String,
+}
+
+/// 写确认弹窗的事件负载（`mcp-confirm`）
+#[derive(Clone, Serialize)]
+pub struct ConfirmEvent {
+    pub request_id: i64,
+    pub server: String,
+    pub tool: String,
+    /// 完整参数 JSON（弹窗展示用；不进审计日志）
+    pub arguments: Value,
+}
+
+fn emit(handle: Option<&tauri::AppHandle>, event: &str, payload: &impl Serialize) {
+    if let Ok(value) = serde_json::to_value(payload) {
+        if let Some(f) = SINK.get() {
+            f(event, value);
+        }
+    }
+    if let Some(h) = handle {
+        if let Err(e) = tauri::Emitter::emit(h, event, payload) {
+            tracing::warn!("emit {event}: {e}");
+        }
+    }
+}
+
+/// 审计（14 号 §4/§11）：server/tool/耗时/结果码/结果大小；不含参数正文
+fn audit(server: &str, tool: &str, started: Instant, outcome: &str, result_bytes: usize) {
+    tracing::info!(
+        target: "mcp::audit",
+        server = server,
+        tool = tool,
+        duration_ms = started.elapsed().as_millis() as u64,
+        result_bytes = result_bytes,
+        outcome = outcome,
+        "mcp call"
+    );
+}
+
+/// 界面的一条 Server 视图：配置 + 状态机 + 工具与授权
+#[derive(Serialize)]
+pub struct ServerView {
+    #[serde(flatten)]
+    pub server: McpServerConfig,
+    pub state: &'static str,
+    pub detail: String,
+    pub version: String,
+    pub tools: Vec<ToolView>,
+}
+
+#[derive(Serialize)]
+pub struct ToolView {
+    pub name: String,
+    pub description: String,
+    /// `read` / `write` / `deny` / ""（未授权，默认拒绝）
+    pub grant: String,
+}
+
+/// AI 面板徽标：就绪 Server 数与工具数
+#[derive(Serialize)]
+pub struct McpSummary {
+    pub servers: usize,
+    pub tools: usize,
+}
+
+impl Hub {
+    pub fn new() -> Self {
+        Self { conns: Mutex::new(HashMap::new()), confirms: Mutex::new(HashMap::new()), next_confirm: AtomicI64::new(1) }
+    }
+
+    fn conn(&self, name: &str) -> Option<Arc<Connection>> {
+        lock(&self.conns).get(name).cloned()
+    }
+
+    fn set_state(&self, handle: Option<&tauri::AppHandle>, name: &str, state: State, detail: &str) {
+        if let Some(conn) = self.conn(name) {
+            let mut live = lock(&conn.live);
+            live.state = state;
+            live.detail = detail.to_string();
+            if state == State::Ready {
+                live.failures = 0;
+            }
+        }
+        emit(handle, "mcp-state", &StateEvent { name: name.into(), state: state.as_str(), detail: detail.into() });
+    }
+
+    /// 建连（默认超时）：spawn → negotiate → tools/list，任何一步失败进 failed
+    pub fn connect(&self, handle: Option<&tauri::AppHandle>, cfg: McpServerConfig) -> Res<()> {
+        self.connect_with(handle, cfg, Timeouts::default())
+    }
+
+    pub fn connect_with(&self, handle: Option<&tauri::AppHandle>, cfg: McpServerConfig, timeouts: Timeouts) -> Res<()> {
+        if let Err(e) = cfg.validate() {
+            return Err(e);
+        }
+        let name = cfg.name.clone();
+        let conn = Arc::new(Connection::new(cfg.clone(), timeouts));
+        lock(&self.conns).insert(name.clone(), conn.clone());
+        self.set_state(handle, &name, State::Starting, "");
+
+        let built = if cfg.transport == "http" {
+            transport::HttpTransport::new(&cfg.url).map(|t| t as Arc<dyn McpTransport>)
+        } else {
+            // 固定工作目录（14 号 §4）：应用内 = 配置目录；无句柄（单元测试）= 临时目录
+            let cwd = match handle {
+                Some(h) => crate::settings::config_dir(h).map_err(transport::McpError::Config),
+                None => Ok(std::env::temp_dir()),
+            };
+            match cwd {
+                Ok(cwd) => transport::StdioTransport::spawn(&cfg.command, &cfg.args, &cfg.env, &cwd).map(|t| t as Arc<dyn McpTransport>),
+                Err(e) => Err(e),
+            }
+        };
+        let transport = match built {
+            Ok(t) => t,
+            Err(e) => {
+                self.set_state(handle, &name, State::Failed, &e.message());
+                return Err(e.message());
+            }
+        };
+        self.set_state(handle, &name, State::Discovering, "");
+
+        let version = match transport::negotiate(transport.as_ref(), timeouts.connect) {
+            Ok(v) => v,
+            Err(e) => {
+                transport.close();
+                self.set_state(handle, &name, State::Failed, &e.message());
+                return Err(e.message());
+            }
+        };
+        let tools = match transport::list_tools(transport.as_ref(), timeouts.connect) {
+            Ok(tools) => tools,
+            Err(e) => {
+                transport.close();
+                self.set_state(handle, &name, State::Failed, &e.message());
+                return Err(e.message());
+            }
+        };
+        {
+            let mut live = lock(&conn.live);
+            live.transport = Some(transport);
+            live.version = version;
+            live.tools = tools;
+            live.failures = 0;
+            live.state = State::Ready;
+        }
+        self.set_state(handle, &name, State::Ready, "");
+        Ok(())
+    }
+
+    /// 停止并终止子进程（14 号 §4：停止必须终止子进程）
+    pub fn stop(&self, handle: Option<&tauri::AppHandle>, name: &str) {
+        if let Some(conn) = self.conn(name) {
+            if let Some(t) = lock(&conn.live).transport.take() {
+                t.close();
+            }
+            let mut live = lock(&conn.live);
+            live.state = State::Stopped;
+            live.detail.clear();
+            live.version.clear();
+            live.tools.clear();
+            live.failures = 0;
+        }
+        emit(handle, "mcp-state", &StateEvent { name: name.into(), state: "stopped", detail: String::new() });
+    }
+
+    /// 删除：停止 + 摘除连接
+    pub fn remove(&self, handle: Option<&tauri::AppHandle>, name: &str) {
+        self.stop(handle, name);
+        lock(&self.conns).remove(name);
+    }
+
+    /// 界面快照：持久化配置 + 运行态合并（没连接过的配置显示 stopped）。
+    /// 授权以运行中的连接为准（含「永远拒绝」这类即时修改），未连接的用持久化配置
+    pub fn snapshot(&self, servers: &[McpServerConfig]) -> Vec<ServerView> {
+        servers
+            .iter()
+            .map(|cfg| match self.conn(&cfg.name) {
+                Some(conn) => {
+                    let live_cfg = lock(&conn.cfg);
+                    let live = lock(&conn.live);
+                    ServerView {
+                        server: cfg.clone(),
+                        state: live.state.as_str(),
+                        detail: live.detail.clone(),
+                        version: live.version.clone(),
+                        tools: live
+                            .tools
+                            .iter()
+                            .map(|t| ToolView { name: t.name.clone(), description: t.description.clone(), grant: live_cfg.grant(&t.name).unwrap_or("").to_string() })
+                            .collect(),
+                    }
+                }
+                None => ServerView { server: cfg.clone(), state: State::Stopped.as_str(), detail: String::new(), version: String::new(), tools: Vec::new() },
+            })
+            .collect()
+    }
+
+    /// AI 面板徽标：就绪的 Server 数与工具总数
+    pub fn ready_summary(&self) -> McpSummary {
+        let conns = lock(&self.conns);
+        let mut servers = 0;
+        let mut tools = 0;
+        for conn in conns.values() {
+            let live = lock(&conn.live);
+            if matches!(live.state, State::Ready | State::Degraded) {
+                servers += 1;
+                tools += live.tools.len();
+            }
+        }
+        McpSummary { servers, tools }
+    }
+
+    /// 运行中的连接换授权（设置里改开关后同步，不重连）
+    pub fn update_grants(&self, server: &str, allowed_tools: HashMap<String, String>) {
+        if let Some(conn) = self.conn(server) {
+            lock(&conn.cfg).allowed_tools = allowed_tools;
+        }
+    }
+
+    // ---------- 权限与调用 ----------
+
+    /// 写类调用的本地确认（14 号 §5.4/§8.2）：IPC 弹窗，超时视为拒绝
+    fn confirm_write(&self, handle: Option<&tauri::AppHandle>, conn: &Connection, tool: &str, arguments: &Value) -> bool {
+        let request_id = self.next_confirm.fetch_add(1, Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel::<bool>();
+        lock(&self.confirms).insert(
+            request_id,
+            PendingConfirm { tx, server: conn.name.clone(), tool: tool.to_string() },
+        );
+        emit(handle, "mcp-confirm", &ConfirmEvent { request_id, server: conn.name.clone(), tool: tool.into(), arguments: arguments.clone() });
+        let approved = rx.recv_timeout(conn.timeouts.confirm).unwrap_or(false);
+        lock(&self.confirms).remove(&request_id);
+        approved
+    }
+
+    /// 确认弹窗的应答（`mcp_confirm` 命令）。`deny_forever` 时把该工具授权改成 deny 并落盘
+    /// （home = 配置目录；sidecar 传 NOVA_HOME，壳进程传 config_dir——None 不落盘，仅内存生效）。
+    pub fn resolve_confirm(&self, home: Option<&std::path::Path>, request_id: i64, approved: bool, deny_forever: bool) -> bool {
+        let pending = lock(&self.confirms).remove(&request_id);
+        let Some(pending) = pending else { return false };
+        if !approved && deny_forever {
+            if let Some(conn) = self.conn(&pending.server) {
+                lock(&conn.cfg).allowed_tools.insert(pending.tool.clone(), "deny".into());
+            }
+            if let Some(home) = home {
+                let _ = persist_grant(home, &pending.server, &pending.tool, "deny");
+            }
+        }
+        let _ = pending.tx.send(approved);
+        true
+    }
+
+    /// 测试用：在等的确认请求（request_id, server, tool, arguments）
+    #[cfg(test)]
+    fn confirm_requests(&self) -> Vec<(i64, String, String, Value)> {
+        lock(&self.confirms)
+            .iter()
+            .map(|(id, p)| (*id, p.server.clone(), p.tool.clone(), Value::Null))
+            .collect()
+    }
+
+    /// AI 工具环的执行入口：P5 网关 →（写类先本地确认）→ 传输调用（只读失败重试 2 次）→ 健康回写。
+    /// 返回给模型看的文本（超限截断并标记）
+    pub fn execute(&self, handle: Option<&tauri::AppHandle>, server: &str, tool: &str, arguments: &Value) -> Res<String> {
+        let started = Instant::now();
+        let conn = self.conn(server).ok_or_else(|| format!("MCP Server「{server}」未连接"))?;
+        {
+            let live = lock(&conn.live);
+            if !matches!(live.state, State::Ready | State::Degraded) || live.transport.is_none() {
+                return Err(format!("MCP Server「{server}」未就绪（{}）", live.state.as_str()));
+            }
+        }
+        let grant = lock(&conn.cfg).grant(tool).map(str::to_string);
+        let grant = match grant.as_deref() {
+            Some(g @ ("read" | "write")) => g.to_string(),
+            _ => {
+                audit(server, tool, started, "denied", 0);
+                return Err(format!("工具「{tool}」未授权：请在设置的 MCP 管理里允许后再用（默认拒绝）"));
+            }
+        };
+        let write = grant == "write";
+        if write && !self.confirm_write(handle, &conn, tool, arguments) {
+            audit(server, tool, started, "denied", 0);
+            return Err("已取消：用户未批准这次写类工具调用".into());
+        }
+
+        let _slot = conn.acquire();
+        let timeout = if write { conn.timeouts.write } else { conn.timeouts.call };
+        let transport = lock(&conn.live).transport.clone().ok_or("连接已关闭")?;
+        let attempts = if write { 1 } else { 1 + RETRIES };
+        let mut last_err = String::new();
+        for attempt in 0..attempts {
+            if attempt > 0 {
+                // 指数退避 + 抖动（14 号 §4）；写类不进来
+                let base = RETRY_DELAYS[(attempt - 1).min(RETRY_DELAYS.len() - 1)].as_millis() as u64;
+                std::thread::sleep(Duration::from_millis(base + (Instant::now().elapsed().subsec_nanos() as u64 % base.max(1))));
+            }
+            match transport::call_tool(transport.as_ref(), tool, arguments, timeout) {
+                Ok(result) => {
+                    let text = transport::result_text(&result);
+                    let capped = if text.chars().count() > RESULT_CAP {
+                        format!("{}\n…（结果超过 {RESULT_CAP} 字符，已截断）", text.chars().take(RESULT_CAP).collect::<String>())
+                    } else {
+                        text
+                    };
+                    audit(server, tool, started, "ok", capped.len());
+                    self.mark_alive(handle, &conn);
+                    return Ok(capped);
+                }
+                Err(e) => {
+                    last_err = e.message();
+                    if !e.retryable() || write {
+                        break;
+                    }
+                }
+            }
+        }
+        audit(server, tool, started, "error", 0);
+        self.mark_failure(handle, &conn, &last_err);
+        Err(format!("工具「{tool}」调用失败：{last_err}"))
+    }
+
+    /// 成功回写健康：连败清零，degraded 恢复 ready
+    fn mark_alive(&self, handle: Option<&tauri::AppHandle>, conn: &Connection) {
+        let mut live = lock(&conn.live);
+        live.failures = 0;
+        if live.state == State::Degraded {
+            live.state = State::Ready;
+            let name = conn.name.clone();
+            drop(live);
+            emit(handle, "mcp-state", &StateEvent { name, state: "ready", detail: String::new() });
+        }
+    }
+
+    /// 连续失败进 degraded（14 号 §4 健康检查）；UI 提示，不自动无限重启
+    fn mark_failure(&self, handle: Option<&tauri::AppHandle>, conn: &Connection, detail: &str) {
+        let mut live = lock(&conn.live);
+        live.failures += 1;
+        if live.failures >= 2 && live.state == State::Ready {
+            live.state = State::Degraded;
+            let detail = detail.to_string();
+            let name = conn.name.clone();
+            drop(live);
+            emit(handle, "mcp-state", &StateEvent { name, state: "degraded", detail });
+        }
+    }
+
+    // ---------- AI 接入（14 号 §4 文本协议） ----------
+
+    /// 注入 system 的工具摘要：enabled 且就绪的连接里，被授权（read/write）的工具
+    pub fn tools_brief(&self) -> Vec<ToolBrief> {
+        let conns = lock(&self.conns);
+        let mut out = Vec::new();
+        for conn in conns.values() {
+            let cfg = lock(&conn.cfg);
+            let live = lock(&conn.live);
+            if !cfg.enabled || !matches!(live.state, State::Ready | State::Degraded) {
+                continue;
+            }
+            for t in &live.tools {
+                if matches!(cfg.grant(&t.name), Some("read" | "write")) {
+                    out.push(ToolBrief { server: conn.name.clone(), name: t.name.clone(), description: t.description.clone(), parameters: t.input_schema.clone() });
+                }
+            }
+        }
+        out.sort_by(|a, b| (&a.server, &a.name).cmp(&(&b.server, &b.name)));
+        out
+    }
+}
+
+// ---------- AI 接入（ADR-053：工具清单交 Pi 走原生 function calling，执行仍回 Rust） ----------
+
+/// 给 Pi 的工具摘要（原 ```mcp-tool 文本协议随 Rust 工具环一起移除）：
+/// `parameters` 是完整的 JSON Schema inputSchema，pi 直接转成请求里的 `tools`
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ToolBrief {
+    pub server: String,
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+// ---------- Tauri 命令 ----------
+
+fn hub_of(handle: &tauri::AppHandle) -> Res<tauri::State<'_, Arc<Hub>>> {
+    handle.try_state::<Arc<Hub>>().ok_or_else(|| "MCP 未就绪".to_string())
+}
+
+/// 保存配置后的运行态收敛：先断旧连接，enabled 再重连（配置变更生效）
+fn reconcile(handle: &tauri::AppHandle, hub: &Hub, cfg: &McpServerConfig) {
+    hub.remove(Some(handle), &cfg.name);
+    if cfg.enabled {
+        if let Err(e) = hub.connect(Some(handle), cfg.clone()) {
+            tracing::warn!("mcp connect {}: {e}", cfg.name);
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn mcp_list_servers(handle: tauri::AppHandle) -> Result<Vec<ServerView>, String> {
+    state::blocking(handle.clone(), move |_| {
+        let settings = load_settings(&handle)?;
+        Ok(hub_of(&handle)?.snapshot(&settings.servers))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn mcp_save_server(handle: tauri::AppHandle, server: McpServerConfig) -> Result<Vec<ServerView>, String> {
+    state::blocking(handle.clone(), move |_| {
+        let server = server.sanitize();
+        server.validate()?;
+        let mut settings = load_settings(&handle)?;
+        settings.upsert(server.clone());
+        save_settings(&handle, &settings)?;
+        let hub = hub_of(&handle)?;
+        reconcile(&handle, &hub, &server);
+        Ok(hub.snapshot(&settings.servers))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn mcp_remove_server(handle: tauri::AppHandle, name: String) -> Result<Vec<ServerView>, String> {
+    state::blocking(handle.clone(), move |_| {
+        let mut settings = load_settings(&handle)?;
+        settings.remove(&name);
+        save_settings(&handle, &settings)?;
+        let hub = hub_of(&handle)?;
+        hub.remove(Some(&handle), &name);
+        Ok(hub.snapshot(&settings.servers))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn mcp_set_enabled(handle: tauri::AppHandle, name: String, enabled: bool) -> Result<Vec<ServerView>, String> {
+    state::blocking(handle.clone(), move |_| {
+        let mut settings = load_settings(&handle)?;
+        let cfg = settings.servers.iter_mut().find(|s| s.name == name).ok_or(format!("Server「{name}」不存在"))?;
+        cfg.enabled = enabled;
+        let cfg = cfg.clone();
+        save_settings(&handle, &settings)?;
+        let hub = hub_of(&handle)?;
+        reconcile(&handle, &hub, &cfg);
+        Ok(hub.snapshot(&settings.servers))
+    })
+    .await
+}
+
+/// 失败/降级后的一键重连
+#[tauri::command]
+pub async fn mcp_connect(handle: tauri::AppHandle, name: String) -> Result<Vec<ServerView>, String> {
+    state::blocking(handle.clone(), move |_| {
+        let settings = load_settings(&handle)?;
+        let cfg = settings.servers.iter().find(|s| s.name == name).ok_or(format!("Server「{name}」不存在"))?.clone();
+        if !cfg.enabled {
+            return Err(format!("Server「{name}」已停用：先启用再连接"));
+        }
+        let hub = hub_of(&handle)?;
+        reconcile(&handle, &hub, &cfg);
+        Ok(hub.snapshot(&settings.servers))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn mcp_set_tool_grant(handle: tauri::AppHandle, server: String, tool: String, grant: String) -> Result<(), String> {
+    state::blocking(handle.clone(), move |_| {
+        if !matches!(grant.as_str(), "read" | "write" | "deny") {
+            return Err("授权只能是 read / write / deny".into());
+        }
+        let mut settings = load_settings(&handle)?;
+        let cfg = settings.servers.iter_mut().find(|s| s.name == server).ok_or(format!("Server「{server}」不存在"))?;
+        cfg.allowed_tools.insert(tool.clone(), grant.clone());
+        let allowed = cfg.allowed_tools.clone();
+        save_settings(&handle, &settings)?;
+        hub_of(&handle)?.update_grants(&server, allowed);
+        Ok(())
+    })
+    .await
+}
+
+/// 写确认弹窗的应答
+#[tauri::command]
+pub async fn mcp_confirm(handle: tauri::AppHandle, request_id: i64, approved: bool, deny_forever: bool) -> Result<bool, String> {
+    state::blocking(handle.clone(), move |_| {
+        let home = crate::settings::config_dir(&handle).ok();
+        Ok(hub_of(&handle)?.resolve_confirm(home.as_deref(), request_id, approved, deny_forever))
+    })
+    .await
+}
+
+/// AI 面板徽标
+#[tauri::command]
+pub async fn mcp_status(handle: tauri::AppHandle) -> Result<McpSummary, String> {
+    state::blocking(handle.clone(), move |_| Ok(hub_of(&handle)?.ready_summary())).await
+}
+
+/// 应用启动：enabled 的 Server 逐个后台连接（不阻塞装配）
+pub fn autostart(handle: &tauri::AppHandle) {
+    let Some(hub) = handle.try_state::<Arc<Hub>>().map(|h| h.inner().clone()) else { return };
+    let Ok(settings) = load_settings(handle) else { return };
+    autostart_servers(&settings, |cfg| {
+        let hub = Arc::clone(&hub);
+        let handle = handle.clone();
+        std::thread::Builder::new().name(format!("mcp-start-{}", cfg.name)).spawn(move || {
+            if let Err(e) = hub.connect(Some(&handle), cfg) {
+                tracing::warn!("mcp autostart: {e}");
+            }
+        })
+    });
+}
+
+/// dir 形态的启动连接（nova-core sidecar __bootstrap）：同 autostart，无壳句柄（事件走 SINK）
+pub fn autostart_dir(home: &std::path::Path, hub: Arc<Hub>) {
+    let Ok(settings) = load_settings_dir(home) else { return };
+    autostart_servers(&settings, |cfg| {
+        let hub = Arc::clone(&hub);
+        std::thread::Builder::new()
+            .name(format!("mcp-start-{}", cfg.name))
+            .spawn(move || {
+                if let Err(e) = hub.connect(None, cfg) {
+                    tracing::warn!("mcp autostart: {e}");
+                }
+            })
+    });
+}
+
+fn autostart_servers(
+    settings: &McpSettings,
+    spawn: impl Fn(McpServerConfig) -> std::io::Result<std::thread::JoinHandle<()>>,
+) {
+    for cfg in settings.servers.iter().filter(|s| s.enabled).cloned() {
+        if let Err(e) = spawn(cfg) {
+            tracing::warn!("mcp autostart thread: {e}");
+        }
+    }
+}
+
+use crate::state;
+
+#[cfg(test)]
+mod tests;

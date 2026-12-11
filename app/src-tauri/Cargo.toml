@@ -1,0 +1,114 @@
+[package]
+name = "nova-core-lib"
+version = "0.1.0"
+description = "Nova Rust 核心（headless）：nova-core sidecar / nova-mcp server 共用本体"
+authors = ["you"]
+edition = "2024"
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# lib 名带 `_lib` 后缀：避免与 bin 同名冲突（Windows，见 rust-lang/cargo#8519）。
+# crate-type 只留 rlib：staticlib/cdylib 是 Tauri 移动端产物形态，壳退役后无消费者。
+name = "app_lib"
+crate-type = ["rlib"]
+# 单元测试由 `unit` 测试目标承载（以 src/lib.rs 为根，各模块 #[cfg(test)] 照常生效）
+test = false
+
+[[test]]
+# 以 `src/lib.rs` 为根编译，各模块里的 `#[cfg(test)]` 照常生效；`cargo test` 会跑到它。
+name = "unit"
+path = "src/lib.rs"
+
+[[bin]]
+# nova-mcp（任务书第九部分 M1）：Nova Knowledge MCP Server。stdio JSON-RPC（官方 rmcp SDK，
+# 2026-12-06 实测 crates.io 可达可编译），复用本 crate 的 db/search/projects/notes/index——
+# 不初始化 Tauri 运行时（state::App 未附加句柄，与单元测试同形态），桌面端不运行也能被
+# Claude Code 等客户端直连。用法见 src/nova-mcp 旁的 NOVA-MCP.md。
+name = "nova-mcp"
+path = "src/nova-mcp.rs"
+
+[[bin]]
+# nova-core（阶段 0 切片一 / REBUILD-PLAN §2）：Electron 壳的 Rust core sidecar。stdin 读
+# newline-delimited JSON-RPC（{id, method, params}），分发到现有 lib 命令实现（headless 复用，
+# nova-mcp 同形态：state::App 不附加句柄），stdout 回响应 + 事件通知行。AppState 从
+# NOVA_HOME（缺省沿 Tauri config_dir 逻辑）构造。协议/命令面清单见 src/nova-core/dispatch.rs 头注。
+name = "nova-core"
+path = "src/nova-core.rs"
+
+[dependencies]
+# 类型/宏依赖（AppHandle/State/Emitter/Channel + #[tauri::command]）：headless 核心（bins/测试）
+# 只用这层面。default-features 关闭 = 不带 tray/muda/common-controls/dbus/x11 等壳用特性；
+# wry 必须保留：`AppHandle` 等裸类型的默认泛型 `<R = Wry>` 钉在 wry 别名上（不硬凑纯浄）。
+# 常见控件 v6 特性不上 → wry 不静态导入 TaskDialogIndirect，headless bin 无需清单资源。
+tauri = { version = "2", default-features = false, features = ["wry"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# frontmatter 属性解析（ADR-047）：失败时降级纯文本，不阻断入库
+serde_yaml = "0.9"
+rfd = "0.15"
+rusqlite = { version = "0.32", features = ["bundled"] }
+blake3 = "1"
+regex = "1"
+jieba-rs = "0.7"
+notify = "8"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# AI（M1b）：OpenAI 兼容端点的 HTTP 客户端；API Key 存系统钥匙串
+ureq = { version = "2", default-features = false, features = ["tls"] }
+keyring = "4"
+# W1 Research：webfetch 通道 PDF 正文的 deflate 流解压（只解不压）
+flate2 = "1"
+# 内置向量模型（ADR-048）：本地 ONNX 推理 + 分词器；模型文件按需下载，不进安装包。
+# ort 用 load-dynamic：运行期加载仓库内的 onnxruntime.dll（build.rs 负责拷到 target 目录），
+# 不在链接期拉 ONNX Runtime——pyke 的预编译静态库需要 VS2022 工具链与更新的 Windows SDK，本机链不过。
+ort = { version = "2.0.0-rc.10", default-features = false, features = ["std", "load-dynamic"] }
+tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
+sha2 = "0.10"
+# 插件 zip 安装（ADR-052）：只读解压，deflate 足够
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# WebDAV Basic 认证头
+base64 = "0.22"
+# 永久删除进系统回收站（负责人 2026-12-11 裁定）：SHFileOperationW + FOF_ALLOWUNDO（Windows only）
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Foundation"] }
+# 落盘日志（S14 / 06 §12）：tracing 写 $NOVA_HOME/logs/，按天滚动、保留 14 份
+tracing = "0.1"
+tracing-subscriber = "0.3"
+tracing-appender = "0.2"
+# nova-mcp（MCP 官方 Rust SDK）：协议握手 / tools 清单与调用 / JSON-RPC 错误码由 SDK 承载。
+# 手写 stdio 帧是 SDK 不可达时的备选（2026-12-06 实测可达，弃）。
+rmcp = { version = "3.12.1", features = ["server", "transport-io"] }
+# nova-mcp 的 stdio 传输与运行时（rmcp 自带 tokio，这里只声明本 bin 用到的特性）
+tokio = { version = "1", features = ["rt-multi-thread", "io-std", "macros"] }
+# 阅读视图（PRD 修订六）：HTML 解析与正文提取（html5ever 标准封装）；相对 href 补全复用 ureq 自带的 url
+scraper = "0.26"
+ego-tree = "0.11" # scraper 不再导出 ego_tree：块/行内走树直接用它的 NodeRef（与 scraper 同版零增量编译）
+url = "2"
+
+
+# dev 默认 debuginfo=2 会把 LLVM 内存吃到 OOM（2026-12-07 实测 rustc-LLVM out of memory）；
+# 降到 line-tables-only：panic 栈仍有行号，内存占用约为全量的零头。
+[profile.dev]
+debug = "line-tables-only"
+
+# 构建档参考：https://doc.rust-lang.org/cargo/reference/profiles.html
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+# 不设 panic = "abort"（S9）：任何线程 panic 直接杀进程会连未保存的稿件一起丢；
+# 保持默认 unwind，工作线程的崩溃才能按 state.rs 的设计转成错误返回（代价约多 100 KB）
+strip = true
+
+# ort-sys / ort 不优化时（dev 默认 opt-level=0），本机 VS2017 链接器链接其对象会在进程初始化阶段
+# 直接崩（release 正常）。给它们单独开优化绕开；换新工具链后可移除。
+[profile.dev.package.ort-sys]
+opt-level = 2
+
+[profile.dev.package.ort]
+opt-level = 2
+
+# SQLite（libsqlite3-sys bundled）不优化时（dev 默认 opt-level=0），FTS 逐行 bm25 打分慢 ~5×
+# （300k 库 0.63µs/行 → 3.4µs/行），是检索并行分片与对账计数的底盘成本。C 融合码单独开优化
+# 不影响业务代码的 debug 性质；与 ort-sys 同理由（换新工具链后可一并移除）。
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3

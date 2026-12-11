@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8" /><title>自动下载页</title></head>
+<body>
+  <p>加载即触发一次下载（will-download 处置验证）。</p>
+  <script>
+    window.__executed = true
+    const a = document.createElement('a')
+    a.href = '/file.txt'
+    a.download = 'nova-e2e-download.txt'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    document.title = 'AUTODL-EXECUTED'
+  </script>
+</body>
+</html>

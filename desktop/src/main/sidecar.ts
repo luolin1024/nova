@@ -1,0 +1,227 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { collectChannelIds, parseSidecarLine, pickStreamTarget, resolveMethod, serializeRequest, streamKeyOfParams, type SidecarErr } from './protocol.ts'
+
+/** NOVA_CORE_CMD 缺省时的显式错误面（页面壳照常渲染，invoke 一律收到这句） */
+export const ABSENT_HINT =
+  'nova-core sidecar 未配置：设 NOVA_CORE_CMD 指向 nova-core 可执行文件' +
+  '（QA 产物在 D:/navo-target-qa/debug/nova-core.exe；回环验证可用 node verify/desktop-echo-stub.mjs）'
+
+export type SidecarStatus = 'absent' | 'starting' | 'started' | 'restarting' | 'down' | 'exited'
+
+export interface SidecarDeps {
+  /** NOVA_CORE_CMD；缺省 = 显式错误面（不 spawn） */
+  cmd: string | undefined
+  /** NOVA_CORE_ARGS 空格拆分的启动参数 */
+  args: string[]
+  /** 传给 sidecar 的完整环境（含 NOVA_HOME / NOVA_CORE_ALLOW_ROOT） */
+  env: NodeJS.ProcessEnv
+  /** 请求静默超时毫秒（该请求的响应或任一流式事件都会续期）；0 = 关闭 */
+  timeoutMs: number
+  /** sidecar 全局事件（vault-index-progress / doc.saved / automation-event 等）→ 事件总线 */
+  onEvent(event: string, payload: unknown): void
+  /** 生命周期状态（日志 + nova-core-status 事件广播） */
+  onStatus(status: SidecarStatus, detail?: string): void
+  /** 流式投递目标（单窗壳：主窗口 webContents） */
+  channelTarget(): Electron.WebContents | undefined
+}
+
+interface Pending {
+  resolve(value: unknown): void
+  reject(error: unknown): void
+  timer: NodeJS.Timeout | undefined
+  /** sidecar 方法名（ai-stream / ai-relay 通知按它在途请求路由） */
+  method: string
+  /** 流键（请求参数 streamKey 原样回带在事件 payload.stream_key，并发双流按键路由） */
+  streamKey: number
+  /** 本次 invoke 携带的 Channel 回调 id（前端 onEvent 参数） */
+  cbids: number[]
+  /** 已投递流消息条数（api Channel 的 index 合同） */
+  streamIndex: number
+}
+
+/** 30s 内崩溃重启的最大次数，超过则停（nova-core-status: down），下次 invoke 再拉起 */
+const MAX_RAPID_RESTARTS = 5
+const BACKOFF_MS = [500, 1000, 2000, 4000, 8000]
+const STABLE_MS = 30_000
+
+/** -32001 壳依赖：按 Main 裁定映射为「需桌面壳支持」语义（本切片不实现壳功能） */
+function mapError(err: SidecarErr): unknown {
+  if (err.code === -32001) return `需要桌面壳支持（阶段 1 收编）：${err.message}`
+  return err.message // -32000 业务错误 = Tauri Err(String) 透传，前端 toast 直显
+}
+
+/**
+ * nova-core sidecar 生命周期 + stdio 行协议会话：
+ * spawn（NOVA_CORE_CMD 可配）→ 行解析（protocol.ts，dispatch.rs 合同）→
+ * 请求关联/静默超时 → 流事件路由（ai-stream/ai-relay → 在途请求的 Channel 回调）→
+ * 崩溃重启（退避 + 连续崩溃熔断）。
+ */
+export class Sidecar {
+  private child: ChildProcessWithoutNullStreams | null = null
+  private seq = 0
+  private pending = new Map<number, Pending>()
+  private restarts = 0
+  private startedAt = 0
+  private quitting = false
+  private restartTimer: NodeJS.Timeout | undefined
+  private deps: SidecarDeps
+
+  constructor(deps: SidecarDeps) {
+    this.deps = deps
+  }
+
+  /** 发起一次 invoke；sidecar 未配置/熔断时会先尝试拉起，仍不可用则抛显式错误 */
+  async invoke(cmd: string, params: unknown): Promise<unknown> {
+    if (!this.deps.cmd) {
+      this.deps.onStatus('absent')
+      throw new Error(ABSENT_HINT)
+    }
+    if (!this.ensureAlive()) {
+      throw new Error(`nova-core 连续崩溃 ${this.restarts} 次，已停止自动重启；重试将再次拉起（NOVA_CORE_CMD=${this.deps.cmd}）`)
+    }
+    const id = ++this.seq
+    const { promise, resolve, reject } = Promise.withResolvers<unknown>()
+    const p: Pending = {
+      resolve,
+      reject,
+      timer: undefined,
+      method: resolveMethod(cmd),
+      streamKey: streamKeyOfParams(params),
+      cbids: collectChannelIds(params),
+      streamIndex: 0,
+    }
+    p.timer = this.deps.timeoutMs > 0 ? setTimeout(() => this.timeout(id), this.deps.timeoutMs) : undefined
+    this.pending.set(id, p)
+    this.write(serializeRequest(id, p.method, params))
+    return promise
+  }
+
+  /** 退出前收尾（app will-quit） */
+  shutdown(): void {
+    this.quitting = true
+    clearTimeout(this.restartTimer)
+    if (this.child) {
+      this.child.removeAllListeners('exit')
+      this.child.kill()
+      this.child = null
+    }
+  }
+
+  private ensureAlive(): boolean {
+    if (this.child) return true
+    this.restarts = 0
+    return this.spawn() !== null
+  }
+
+  private spawn(): ChildProcessWithoutNullStreams | null {
+    this.deps.onStatus('starting')
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = spawn(this.deps.cmd!, this.deps.args, {
+        env: this.deps.env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+    } catch (e) {
+      // spawn 同步失败（如路径不存在）；异步失败（ENOENT）走 error 事件
+      this.deps.onStatus('down', `spawn 失败：${e instanceof Error ? e.message : String(e)}`)
+      return null
+    }
+    child.on('error', (e) => {
+      // 异步 spawn 失败（ENOENT 等）：配置面错误，不进崩溃重启循环
+      if (!this.child) return
+      this.child = null
+      this.failPending(new Error(`NOVA_CORE_CMD=${this.deps.cmd} 不可执行：${e.message}`))
+      this.deps.onStatus('down', e.message)
+    })
+    const rl = createInterface({ input: child.stdout })
+    rl.on('line', (line) => this.onLine(line))
+    child.stderr.on('data', (chunk: Buffer) => process.stderr.write(`[nova-core:stderr] ${chunk}`))
+    child.on('exit', (code, signal) => this.onExit(code, signal))
+    this.child = child
+    this.startedAt = Date.now()
+    return child
+  }
+
+  private onLine(line: string): void {
+    const msg = parseSidecarLine(line)
+    if (!msg) return
+    if (msg.kind === 'response') {
+      const p = this.pending.get(msg.id)
+      if (!p) return
+      this.pending.delete(msg.id)
+      clearTimeout(p.timer)
+      this.endStream(p)
+      if (msg.ok) p.resolve(msg.result)
+      else p.reject(mapError(msg.err ?? { code: -32000, message: 'nova-core 命令失败（无错误详情）' }))
+      return
+    }
+    if (msg.kind === 'event') {
+      // 流事件（ai-stream/ai-relay）按键路由到在途请求；未命中（含全局事件）走事件总线
+      if (!this.routeStream(msg.event, msg.payload)) this.deps.onEvent(msg.event, msg.payload)
+      return
+    }
+    process.stderr.write(`[nova-core] 未识别 stdout 行：${msg.raw}\n`)
+  }
+
+  /** 流事件 → 同方法同键的在途请求（并发双流互不串行，缺口①）。false = 非流事件或无匹配（未投递） */
+  private routeStream(event: string, payload: unknown): boolean {
+    const active = pickStreamTarget(this.pending.values(), event, payload)
+    if (!active || !active.cbids.length) return false // 流不该出现在无请求时：丢弃
+    const wc = this.deps.channelTarget()
+    if (!wc) return true
+    wc.send('__nova:callback', active.cbids[0], { index: active.streamIndex++, message: payload })
+    return true
+  }
+
+  /** 请求收敛时补发 Channel 收尾（{index,end}），renderer 侧 api Channel 不悬挂 */
+  private endStream(p: Pending): void {
+    const wc = this.deps.channelTarget()
+    if (p.cbids.length && wc) wc.send('__nova:callback', p.cbids[0], { index: p.streamIndex, end: true })
+  }
+
+  private timeout(id: number): void {
+    const p = this.pending.get(id)
+    if (!p) return
+    this.pending.delete(id)
+    this.endStream(p)
+    p.reject(new Error(`nova-core 请求超时：${this.deps.timeoutMs}ms 无响应（可用 NOVA_CORE_TIMEOUT_MS 调整，0 关闭）`))
+  }
+
+  private failPending(error: unknown): void {
+    for (const [id, p] of this.pending) {
+      clearTimeout(p.timer)
+      p.reject(error)
+      this.endStream(p)
+      this.pending.delete(id)
+    }
+  }
+
+  private onExit(code: number | null, signal: string | null): void {
+    this.child = null
+    this.failPending(new Error(`nova-core 进程退出（code=${code ?? '-'} signal=${signal ?? '-'}）`))
+    if (this.quitting) {
+      this.deps.onStatus('exited')
+      return
+    }
+    if (Date.now() - this.startedAt > STABLE_MS) this.restarts = 0
+    this.restarts++
+    if (this.restarts > MAX_RAPID_RESTARTS) {
+      this.deps.onStatus('down', `连续崩溃 ${this.restarts} 次，停止自动重启`)
+      return
+    }
+    const delay = BACKOFF_MS[Math.min(this.restarts - 1, BACKOFF_MS.length - 1)]
+    this.deps.onStatus('restarting', `第 ${this.restarts} 次，${delay}ms 后拉起`)
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = undefined
+      if (!this.quitting) this.spawn()
+    }, delay)
+  }
+
+  private write(line: string): void {
+    if (!this.child) return
+    this.child.stdin.write(line + '\n')
+  }
+}
+

@@ -1,0 +1,26 @@
+{
+  "$comment": "阶段 1 验收 · 20 URL 保真集。本地条目 url 为路径，harness 拼 fixture 服务 origin；公网条目仅清单+形态标注（skip: public-internet，真测需人工/带网环境，--public 可尝试跑）。expect 为渲染断言：waitFor=正文选择器 absentSel=不应出现的选择器 minText=body.innerText 最小字数 minImages=已加载图片数 minChapters=章节数 timeout=毫秒。",
+  "entries": [
+    { "id": "local-spa-home", "form": "SPA", "local": true, "url": "/spa#/", "expect": { "waitFor": "#app h1", "minText": 20 }, "note": "空壳首页：静态 HTML 无正文，JS 运行时渲染" },
+    { "id": "local-spa-doc-lazy", "form": "SPA", "local": true, "url": "/spa#/doc/3", "expect": { "waitFor": "#app .doc-body", "minText": 300 }, "note": "深链直达，正文经客户端 fetch 懒加载注入" },
+    { "id": "local-spa-route-nav", "form": "SPA", "local": true, "url": "/spa#/", "steps": [{ "type": "hash", "value": "#/doc/1" }], "expect": { "waitFor": "#app .doc-body", "minText": 300 }, "note": "客户端路由跳转：首页 → 文档页" },
+    { "id": "local-login-wall", "form": "登录墙", "local": true, "url": "/private", "steps": [{ "type": "login", "userSel": "#f-user", "passSel": "#f-pass", "submitSel": "#f-submit", "user": "tester", "pass": "hunter2" }], "expect": { "waitFor": "#private h1", "absentSel": "#f-login", "minText": 150 }, "note": "302 → 登录表单 → session cookie → 回跳正文" },
+    { "id": "local-login-remembered", "form": "登录墙", "local": true, "url": "/private/remembered", "expect": { "waitFor": "#private h1", "absentSel": "#f-login", "minText": 150 }, "note": "依赖上一条建立的 persist 分区 Cookie：免登录直达（顺序敏感）" },
+    { "id": "local-images-lazy-50", "form": "图片密集", "local": true, "url": "/images?n=50", "steps": [{ "type": "scroll" }], "expect": { "waitFor": ".grid", "minText": 10, "minImages": 50 }, "note": "IntersectionObserver 懒加载 50 图，滚动后应全部加载" },
+    { "id": "local-images-grid-80", "form": "图片密集", "local": true, "url": "/images?n=80&cols=4", "steps": [{ "type": "scroll" }], "expect": { "waitFor": ".grid", "minText": 10, "minImages": 80 }, "note": "80 图四列网格，更高密度变体" },
+    { "id": "local-long-50k", "form": "长文", "local": true, "url": "/long", "expect": { "waitFor": "#long", "minText": 45000, "minChapters": 12, "timeout": 30000 }, "note": "12 章约 5 万字长文，正文字号断言 ≥45000" },
+
+    { "id": "public-spa-excalidraw", "form": "SPA", "url": "https://excalidraw.com", "skip": "public-internet", "expect": { "waitFor": "canvas", "minText": 10 }, "note": "纯客户端画布 SPA" },
+    { "id": "public-spa-trello", "form": "SPA", "url": "https://trello.com", "skip": "public-internet", "expect": { "waitFor": "main", "minText": 100 }, "note": "重型客户端路由 SPA" },
+    { "id": "public-spa-vscode", "form": "SPA", "url": "https://vscode.dev", "skip": "public-internet", "expect": { "waitFor": ".monaco-workbench", "minText": 10 }, "note": "重交互 WASM SPA，资源体量大" },
+    { "id": "public-login-github", "form": "登录墙", "url": "https://github.com/login", "skip": "public-internet", "expect": { "waitFor": "#login_field", "minText": 50 }, "note": "登录表单（凭据需人工提供）" },
+    { "id": "public-login-proton", "form": "登录墙", "url": "https://account.proton.me/login", "skip": "public-internet", "expect": { "minText": 50 }, "note": "SPA 形态登录墙，含反机器人机制" },
+    { "id": "public-login-notion", "form": "登录墙", "url": "https://www.notion.so/login", "skip": "public-internet", "expect": { "minText": 50 }, "note": "SPA + 登录墙复合形态" },
+    { "id": "public-images-unsplash", "form": "图片密集", "url": "https://unsplash.com", "skip": "public-internet", "expect": { "minImages": 20 }, "note": "图片瀑布流，懒加载" },
+    { "id": "public-images-pixabay", "form": "图片密集", "url": "https://pixabay.com", "skip": "public-internet", "expect": { "minImages": 20 }, "note": "图片密集门户" },
+    { "id": "public-images-commons", "form": "图片密集", "url": "https://commons.wikimedia.org/wiki/Category:Featured_pictures", "skip": "public-internet", "expect": { "minImages": 20, "minText": 200 }, "note": "媒体库分类页，图片+长文本混合" },
+    { "id": "public-long-wiki-zh", "form": "长文", "url": "https://zh.wikipedia.org/wiki/%E7%9F%A5%E8%AF%86%E7%AE%A1%E7%90%86", "skip": "public-internet", "expect": { "waitFor": "#mw-content-text", "minText": 5000 }, "note": "中文维基百科长条目" },
+    { "id": "public-long-gutenberg", "form": "长文", "url": "https://www.gutenberg.org/files/2701/2701-h/2701-h.htm", "skip": "public-internet", "expect": { "minText": 100000 }, "note": "《白鲸》全本 HTML，超长单页" },
+    { "id": "public-long-wiki-en", "form": "长文", "url": "https://en.wikipedia.org/wiki/Zettelkasten", "skip": "public-internet", "expect": { "waitFor": "#mw-content-text", "minText": 3000 }, "note": "英文维基长条目" }
+  ]
+}

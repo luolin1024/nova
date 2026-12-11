@@ -1,0 +1,125 @@
+{
+  "root": "C:/nova-bench-1209/vault-100k",
+  "mode": "full",
+  "startedAt": "2026-12-09T18:52:57.464Z",
+  "open_vault_ms": 1908.1,
+  "index_build_ms": 0,
+  "cold_start": [
+    {
+      "run": 1,
+      "open_ms": 1871.2,
+      "first_page_ms": 658.9,
+      "total_ms": 2602.4
+    },
+    {
+      "run": 2,
+      "open_ms": 1812.6,
+      "first_page_ms": 10.4,
+      "total_ms": 1884.8
+    },
+    {
+      "run": 3,
+      "open_ms": 1240.9,
+      "first_page_ms": 6.9,
+      "total_ms": 1303.7
+    },
+    {
+      "run": 4,
+      "open_ms": 1264,
+      "first_page_ms": 7,
+      "total_ms": 1330.8
+    },
+    {
+      "run": 5,
+      "open_ms": 1302.9,
+      "first_page_ms": 8.8,
+      "total_ms": 1365.8
+    }
+  ],
+  "rss": {
+    "peak_mb": 137,
+    "settled_mb": 76,
+    "samples": 87
+  },
+  "counts": {
+    "nodes": 200,
+    "edges": null,
+    "notes": 100002,
+    "pages": [
+      {
+        "offset": 1000,
+        "ms": 5.8
+      },
+      {
+        "offset": 10000,
+        "ms": 5.8
+      },
+      {
+        "offset": 100000,
+        "ms": 11.6
+      },
+      {
+        "offset": 500000,
+        "ms": 11.1
+      }
+    ],
+    "first_page": {
+      "label": "list_notes 首页",
+      "n": 10,
+      "p50": 3.8,
+      "p95": 7.3,
+      "max": 7.3
+    },
+    "tree_root": {
+      "label": "get_tree 根层",
+      "n": 10,
+      "p50": 1.2,
+      "p95": 1.4,
+      "max": 1.4
+    },
+    "tree_walk": {
+      "top_ms": 0.7,
+      "sub_ms": 5.3
+    },
+    "search": {
+      "label": "search p50/p95",
+      "n": 120,
+      "p50": 149.9,
+      "p95": 183.5,
+      "max": 593.8
+    },
+    "graph_top200": {
+      "label": "get_graph top200",
+      "n": 10,
+      "p50": 10.5,
+      "p95": 11.5,
+      "max": 11.5
+    },
+    "graph_top5000_ms": 277.7,
+    "local_graph_ms": 3239.6,
+    "save_note": {
+      "label": "save_note",
+      "n": 30,
+      "p50": 11.7,
+      "p95": 23.7,
+      "max": 294.1
+    },
+    "doc_saved_events": 30,
+    "concurrent_10": {
+      "wall_ms": 1720,
+      "ok": true,
+      "stream_p50_ms": 190,
+      "deltas_total": 956,
+      "search_during_p95_ms": 141.6
+    },
+    "concurrent_20": {
+      "wall_ms": 1766,
+      "ok": true,
+      "stream_p50_ms": 242,
+      "deltas_total": 3814,
+      "search_during_p95_ms": 166.2
+    },
+    "links": 877989,
+    "resolved_edges": 860012
+  }
+}

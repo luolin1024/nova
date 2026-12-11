@@ -1,0 +1,53 @@
+# 阶段 3 定稿：Windows NSIS（zh-CN）+ electron-updater（GitHub Releases，0r 裁定首发范围）。
+# 物料面：pnpm build 尾段 scripts/vendor.mjs 负责——readability/turndown CJS 进 out/main/vendor/
+# （终验 CR④：browser.ts 注入运行时读文件，仅 out/** 不够）；nova-core.exe/onnxruntime.dll 暂存
+# build/native/（gitignored）。签名证书后置：不配置 signing，私钥/证书零入库。
+appId: com.jasperluo.app
+productName: Nova
+directories:
+  output: release
+# electron-updater 经 electron-vite 打进 out/main；node_modules 不随包（out 内自足）
+files:
+  - out/**
+  - package.json
+# electron-updater feed：GitHub Releases（旧 tauri updater 同端点；latest.yml 随包产出）
+publish:
+  provider: github
+  owner: luolin1024
+  repo: nova
+  # 每次 master push 由 .github/workflows/release.yml 产 prerelease（版本 0.1.0-build.<run_number> 递增）。
+  # 默认 draft 不行——draft release 的 latest.yml 匿名不可下载，feed 拉取直接 404。
+  # 仓库已转 public（2026-12-10）：Releases 匿名可拉，auto-update 端到端可用；如复转私有需配鉴权代理（NOVA_UPDATE_ENDPOINT）
+  # generic 代理（NOVA_UPDATE_ENDPOINT，见 desktop/src/main/updater.ts）。
+  releaseType: prerelease
+win:
+  target:
+    - nsis
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  language: '2052'
+  installerLanguages:
+    - zh_CN
+  # 沿旧 tauri NSIS 产物命名口径（Nova_0.1.0_x64-setup.exe）
+  artifactName: '${productName}_${version}_${arch}-setup.exe'
+# <install>/resources/：app.asar 之外的全部运行物料
+extraResources:
+  # renderer 前端 dist（main 的 appDist = __dirname/../../../app/dist → 装机位 <install>/resources/app/dist；
+  # nova:// 协议根，实测装机 body=0 空白的根因即缺它）
+  - from: ../app/dist
+    to: app/dist
+  - from: build/native/nova-core.exe
+    to: nova-core.exe
+  - from: resources/sample-library
+    to: sample-library
+  - from: resources/official-plugins
+    to: official-plugins
+  - from: resources/skills
+    to: skills
+# nova-core __bootstrap 契约：resources.parent()/nova-ort-link/onnxruntime.dll（dispatch.rs）
+extraFiles:
+  - from: build/native/onnxruntime.dll
+    to: nova-ort-link/onnxruntime.dll

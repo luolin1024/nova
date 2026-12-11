@@ -1,0 +1,8 @@
+phase,offset,ms
+first,0,9.3
+first,0,3.8
+first,0,3.7
+deep,1000,6.5
+deep,10000,7.4
+deep,100000,43.3
+deep,500000,87.1

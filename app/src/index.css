@@ -1,0 +1,196 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+/* ========== Tailwind 主题：沿用原型的简化语义名，取值全部来自 --nova-* ========== */
+@theme inline {
+  /* 颜色 */
+  --color-paper: var(--nova-color-bg-canvas);
+  --color-paper-deep: var(--nova-color-bg-subtle);
+  --color-panel: var(--nova-color-surface-raised);
+  --color-overlay: var(--nova-color-surface-overlay);
+  --color-hover: var(--nova-color-interact-hover);
+  --color-ink: var(--nova-color-text-primary);
+  --color-muted: var(--nova-color-text-secondary);
+  --color-faint: var(--nova-color-text-tertiary);
+  --color-inverse: var(--nova-color-text-inverse);
+  --color-line: var(--nova-color-border-default);
+  --color-line-soft: var(--nova-color-border-subtle);
+  --color-accent: var(--nova-color-accent-default);
+  --color-accent-hover: var(--nova-color-accent-hover);
+  --color-accent-ink: var(--nova-color-accent-default);
+  --color-accent-solid: var(--nova-color-accent-solid);
+  --color-accent-soft: var(--nova-color-accent-subtle);
+  --color-accent-soft-2: var(--nova-color-accent-muted);
+  --color-brand: var(--nova-color-brand-default);
+  --color-warning: var(--nova-color-warning-default);
+  --color-warning-soft: var(--nova-color-warning-subtle);
+  --color-danger: var(--nova-color-danger-default);
+  --color-diff-add: var(--nova-color-diff-add-bg);
+  --color-diff-del: var(--nova-color-diff-del-bg);
+
+  /* 字体与字阶：只用这八档，不写 text-[13px] */
+  --font-ui: var(--nova-font-ui);
+  --font-sans: var(--nova-font-ui);
+  --font-mono: var(--nova-font-mono);
+  --text-caption: var(--nova-text-caption);
+  --text-caption--line-height: var(--nova-text-caption-line-height);
+  --text-small: var(--nova-text-small);
+  --text-small--line-height: var(--nova-text-small-line-height);
+  --text-body: var(--nova-text-body);
+  --text-body--line-height: var(--nova-text-body-line-height);
+  --text-body-lg: var(--nova-text-body-lg);
+  --text-body-lg--line-height: var(--nova-text-body-lg-line-height);
+  --text-label: var(--nova-text-label);
+  --text-label--line-height: var(--nova-text-label-line-height);
+  --text-title: var(--nova-text-title);
+  --text-title--line-height: var(--nova-text-title-line-height);
+  --text-headline: var(--nova-text-headline);
+  --text-headline--line-height: var(--nova-text-headline-line-height);
+  --text-display: var(--nova-text-display);
+  --text-display--line-height: var(--nova-text-display-line-height);
+
+  /* 间距与尺寸 */
+  --spacing: var(--nova-space-1);
+  --spacing-titlebar: var(--nova-size-titlebar);
+  --spacing-ribbon: var(--nova-size-ribbon);
+  --spacing-tabbar: var(--nova-size-tabbar);
+  --spacing-docbar: var(--nova-size-docbar);
+  --spacing-rail: var(--nova-size-rail);
+  --spacing-statusbar: var(--nova-size-statusbar);
+  --spacing-splitter: var(--nova-size-splitter);
+  --container-measure: var(--nova-size-measure);
+  --container-measure-focus: var(--nova-size-measure-focus);
+  --container-palette: var(--nova-size-palette);
+
+  /* 圆角 */
+  --radius-xs: var(--nova-radius-xs);
+  --radius-sm: var(--nova-radius-sm);
+  --radius-md: var(--nova-radius-md);
+  --radius-lg: var(--nova-radius-lg);
+  --radius-xl: var(--nova-radius-xl);
+
+  /* 阴影 */
+  --shadow-card: var(--nova-shadow-card);
+  --shadow-overlay: var(--nova-shadow-overlay);
+  --shadow-focus: var(--nova-shadow-focus);
+  --shadow-thumb: var(--nova-shadow-thumb);
+
+  /* 动效：duration-(--nova-duration-base) 取时长 */
+  --ease-standard: var(--nova-ease-standard);
+  --ease-enter: var(--nova-ease-enter);
+  --ease-exit: var(--nova-ease-exit);
+}
+
+/* ========== 基础 ========== */
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--nova-color-bg-canvas);
+  color: var(--nova-color-text-primary);
+  font-family: var(--nova-font-ui);
+  font-size: var(--nova-text-body);
+  line-height: var(--nova-text-body-line-height);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+button:not(:disabled) {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[role="separator"]:focus-visible {
+  outline: none;
+  box-shadow: var(--nova-shadow-focus);
+}
+::selection {
+  background: var(--nova-color-accent-muted);
+}
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--nova-color-border-default);
+  border-radius: var(--nova-radius-full);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ========== 工具类 ========== */
+/* 线性图标：尺寸与描边来自 token，组件里不散落 svg 尺寸 */
+.nova-icon {
+  width: var(--nova-size-icon);
+  height: var(--nova-size-icon);
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--nova-stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 浮层入场：只动 opacity，减少动效下由 token 降到 1ms */
+@keyframes nova-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.nova-fade-in {
+  animation: nova-fade-in var(--nova-duration-base) var(--nova-ease-standard) both;
+}
+/* 浏览器工具栏加载进度：不定长往返推进条（加载中可见） */
+@keyframes nova-web-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+.nova-web-progress {
+  animation: nova-web-progress 1.1s var(--nova-ease-standard) infinite;
+}
+/* 拖动分栏期间锁定光标与选区 */
+.nova-resizing,
+.nova-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+.nova-icon-sm {
+  width: var(--nova-size-icon-sm);
+  height: var(--nova-size-icon-sm);
+}
+/* 标签栏横向滚动但不露出滚动条 */
+.nova-no-scrollbar {
+  scrollbar-width: none;
+}
+.nova-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+/* 活动标签底部的反向圆角：让标签与正文底色连成一体 */
+.nova-tab-curve {
+  position: absolute;
+  bottom: 0;
+  width: 7px;
+  height: 7px;
+  pointer-events: none;
+}
+.nova-tab-curve-l {
+  left: -7px;
+  background: radial-gradient(circle at 0 0, transparent 6px, var(--nova-color-bg-canvas) 6.5px);
+}
+.nova-tab-curve-r {
+  right: -7px;
+  background: radial-gradient(circle at 100% 0, transparent 6px, var(--nova-color-bg-canvas) 6.5px);
+}

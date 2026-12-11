@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>真实特征 SPA</title>
+  <link rel="stylesheet" href="/site.css" />
+</head>
+<body>
+  <!-- 真实站特征聚合 fixture：严格 CSP 头（服务端下发，style-src 无 unsafe-inline）+
+       框架特征（sticky 头/iframe/外链 bundle/异步水合）+ pushState 软导航双路由。
+       服务端按 path 下发 /spa-a /spa-b 同壳，路由由 history.pushState 完成（did-navigate-in-page 口径）。 -->
+  <div id="framework-header">站点头部导航（sticky）</div>
+  <nav class="route-nav"><button type="button" data-route="/spa-a">路由甲</button><button type="button" data-route="/spa-b">路由乙</button></nav>
+    <section id="view"></section>
+  </main>
+  <script src="/spa.js"></script>
+  <div id="ad">广告占位：严格 CSP 下由外链 bundle 控制的易变段。</div>
+  <nav class="route-nav"><button type="button" data-route="/spa-a">路由甲</button><button type="button" data-route="/spa-b">路由乙</button></nav>
+</html>

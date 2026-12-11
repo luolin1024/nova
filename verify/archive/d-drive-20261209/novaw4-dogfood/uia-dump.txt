@@ -1,0 +1,42 @@
+WINDOW: Nova
+ELEMENTS: 51
+  [ControlType.Pane] TAURI_DRAG_RESIZE_WINDOW
+  [ControlType.Pane] Nova
+  [ControlType.Pane] Nova - Web 内容
+  [ControlType.Document] Nova
+  [ControlType.Text] Nova
+  [ControlType.Button] 后退（Ctrl+Alt+←）
+  [ControlType.Button] 前进（Ctrl+Alt+→）
+  [ControlType.Tab] 主列标签
+  [ControlType.Button] 新建文档
+  [ControlType.Group] 窗口控制
+  [ControlType.Button] 最小化
+  [ControlType.Button] 最大化
+  [ControlType.Button] 关闭
+  [ControlType.Group] 全局工具
+  [ControlType.Button] 收起文件栏
+  [ControlType.Button] 全局搜索（Ctrl+K）
+  [ControlType.Button] 设置（Ctrl+,）
+  [ControlType.Text] 打开一个知识库
+  [ControlType.Text] 选择一个装着 Markdown 笔记的文件夹即可，Obsidian 库可以直接打开。数据就是这个文件夹本身。
+  [ControlType.Button] 打开知识库文件夹
+  [ControlType.Button] 没有笔记？载入示例库先逛逛
+  [ControlType.Button] 新建文件夹建库
+  [ControlType.Group] 右侧工具
+  [ControlType.Button] 收起文档面板
+  [ControlType.Button] 打开 AI 助手（Ctrl+J）
+  [ControlType.Button] 知识图谱（Ctrl+G）
+  [ControlType.Button] 专注当前文档（Ctrl+Shift+Enter）
+  [ControlType.Text] 日志流
+  [ControlType.Text] 索引就绪
+  [ControlType.Text] 已保存
+  [ControlType.Text] Ctrl+K 搜索 · Ctrl+\ 日志/知识库 · Ctrl+Shift+Enter 专注
+  [ControlType.Window] 匿名使用统计
+  [ControlType.Text] 匿名使用统计
+  [ControlType.Text] Nova 希望收集匿名的功能使用统计，帮助我们把改进花在真实需求上：
+  [ControlType.ListItem] 只上报：随机生成的安装标识、应用版本、系统平台、功能计数与数值区间（如库规模区间）、每周汇总
+  [ControlType.ListItem] 永不采集：笔记正文、标题、标签、文件名、库路径、查询词、AI 对话内容
+  [ControlType.ListItem] 默认关闭；发送失败直接丢弃、不重试；随时可在 设置 → 隐私 关闭并清除本地数据
+  [ControlType.CheckBox] 允许匿名使用统计（不影响任何本地功能，可随时关闭）
+  [ControlType.Text] 允许匿名使用统计（不影响任何本地功能，可随时关闭）
+  [ControlType.Button] 继续

@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>regression: 打开笔记不得改写文件</title>
+    <style>
+      html, body, #root { height: 100%; }
+      #out { position: fixed; right: 8px; bottom: 8px; z-index: 999; margin: 0; padding: 6px 10px; border-radius: 6px; background: #fff; border: 1px solid #ccc; font: 12px/1.5 monospace; max-width: 60vw; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <pre id="out">running…</pre>
+    <script type="module">
+      // 回归检查：三条不变量（HANDOFF 6.1）在真实前端代码上成立。这里只把 Tauri 的 IPC 换成内存里的假后端，
+      // 命令名、参数与返回值和 backend.ts 的契约一致：
+      //   read_note → { content, hash }；save_note(root, path, content, expectedHash) → { hash, conflict, current }；
+      //   open_vault → { metas, indexing }；事件经 plugin:event|listen 注册。
+      // 断言：
+      //   1. 路径与正文同批更新：打开 / 切换后编辑器显示的是这一篇的正文（起因：路径先切、正文后到，用上一篇正文重建编辑器，把文件写空）
+      //   2. 未编辑不写盘；真实输入后才 save_note
+      //   3. 不覆盖外部修改：expectedHash 过期时后端回 conflict，前端不写盘，选「覆盖磁盘」后才写
+      //   以及：恢复版本后编辑器重建为恢复内容；外部修改且编辑器干净时只重载、不写盘。
+      //   以及（B1）：设了对齐 / 字色 / 高亮且含 Markdown 链接的文字仍能序列化写盘，编辑不静默丢失。
+      // 运行：pnpm dev 后打开 http://localhost:1420/tests/stale-editor.html ，标题变 PASS / FAIL。
+      const ROOT = '/vault'
+      // d.md 故意写成 Crepe 会改写的样子（列表用 `-`、末尾带空行）：没编辑时这些差别不能被当成修改写回磁盘
+      const ORIGINAL = {
+        'a.md': '# A\n\nAAA\n', 'b.md': '# B\n\nBBB\n', 'c.md': '# C\n\nCCC\n',
+        'd.md': '# D\n\n- DDD\n- 第二项\n\n',
+        // B1 回归用例（每种格式一篇）：内容只有一段含 Markdown 链接的文字、没有标题，
+        // 这样「全选」恰好选中这一段，工具条的居中会正好作用在这段上
+        'e.md': '看 [文档](https://example.com/a)\n',
+        'f.md': '看 [文档](https://example.com/a)\n',
+        'g.md': '看 [文档](https://example.com/a)\n',
+        'h.md': '嵌套文字\n',
+        'i.md': '# I\n\nIII\n',
+        // S22 回归用例（重载方向，落盘内容手工构造）：打开后必须还原成格式，而不是字面标签文本
+        'j.md': '<p data-nova-align="center">看 [文档](https://example.com/a)</p>\n',
+        'k.md': '<p data-nova-align="center"><span data-nova-color="#e03e3e"><mark data-nova-highlight="#fff3a3">嵌套文字</mark></span></p>\n',
+        // B4 第 4 条：白名单外的颜色值要落回默认，不能原样拼进 style
+        'l.md': '<p data-nova-align="center"><span data-nova-color="red;position:fixed;inset:0">坏颜色</span></p>\n',
+      }
+      const disk = { ...ORIGINAL }
+      const hash = (s) => {
+        let h = 5381
+        for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
+        return (h >>> 0).toString(16)
+      }
+      const metas = () =>
+        Object.keys(disk).map((path) => ({ path, title: path[0].toUpperCase(), size: disk[path].length, mtime: 1, created_at: 1, updated_at: 1 }))
+      const DEFAULTS = {
+        recent_vaults: [], last_vault: null, mode: 'vault', theme: 'light', journal_folder: 'journal', pages_folder: 'pages',
+        last_doc: {}, sidebar_width: 272, panel_width: 304,
+      }
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+      const saves = []
+      const conflicts = []
+      const callbacks = new Map()
+      const listeners = {}
+      let seq = 0
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' } },
+        transformCallback: (cb) => {
+          callbacks.set(++seq, cb)
+          return seq
+        },
+        unregisterCallback() {},
+        convertFileSrc: (p) => p,
+        invoke: async (cmd, args = {}) => {
+          await sleep(25) // IPC 在后续宏任务返回，与真实 Tauri 一致
+          switch (cmd) {
+            case 'get_settings': return { ...DEFAULTS, last_vault: ROOT, recent_vaults: [ROOT] }
+            case 'set_settings': return args.settings
+            case 'plugin:event|listen': listeners[args.event] = args.handler; return args.handler
+            case 'plugin:event|unlisten': return null
+            case 'open_vault': return { metas: metas(), indexing: 0 }
+            case 'sync_vault': return { metas: metas(), changed: 0 }
+            case 'list_notes': return metas()
+            case 'get_tree': return Object.keys(disk).map((p) => ({ name: p, path: p, kind: 'file' }))
+            case 'read_note': return { content: disk[args.path], hash: hash(disk[args.path]) }
+            case 'save_note': {
+              const cur = disk[args.path] ?? ''
+              // 与 Rust save_note 同一判定：磁盘内容既不是 expectedHash 对应的内容、也不是新内容 → 冲突，不写盘
+              if (args.expectedHash && args.expectedHash !== hash(cur) && cur !== args.content) {
+                conflicts.push(args.path)
+                return { hash: hash(cur), conflict: true, current: cur }
+              }
+              if (cur === args.content) return { hash: hash(cur), conflict: false, current: null }
+              disk[args.path] = args.content
+              saves.push(`${args.path} <= ${JSON.stringify(args.content)}`)
+              return { hash: hash(args.content), conflict: false, current: null }
+            }
+            case 'get_note_info': return { backlinks: [], forward: [], tags: [] }
+            case 'get_tags': return []
+            case 'get_tag_notes': return { tag: args.tag, notes: [] }
+            case 'list_versions': return [{ id: 1, kind: '手动', created_at: 1, chars: 9 }]
+            case 'restore_version': disk[args.path] = '# C\n\nRESTORED\n'; return null
+            case 'get_graph': return { nodes: [], edges: [] }
+            case 'search': return []
+            default: return null
+          }
+        },
+      }
+      // 退订走另一个全局对象（@tauri-apps/api/event 的 _unlisten）
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+        unregisterListener: (event, id) => {
+          if (listeners[event] === id) delete listeners[event]
+        },
+      }
+      const out = document.getElementById('out')
+      const $ = (sel) => document.querySelector(sel)
+      const editorText = () => $('.crepe-wrap .ProseMirror')?.innerText ?? ''
+      const item = (path) => $(`[role="treeitem"][title="${path}"]`)
+      const button = (text) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === text)
+      const until = async (fn, ms = 10000) => {
+        const t = Date.now()
+        while (!fn()) {
+          if (Date.now() - t > ms) throw new Error('timeout')
+          await sleep(50)
+        }
+      }
+      /** 在正文末尾真实输入（走 beforeinput，与键入一致） */
+      const typeInEditor = async (text) => {
+        const pm = $('.crepe-wrap .ProseMirror')
+        const range = document.createRange()
+        range.selectNodeContents(pm)
+        range.collapse(false)
+        const sel = getSelection()
+        sel.removeAllRanges()
+        sel.addRange(range)
+        pm.focus()
+        document.execCommand('insertText', false, text)
+      }
+      const errors = []
+      const check = (ok, msg) => {
+        if (!ok) errors.push(msg)
+      }
+      try {
+        await import('/src/main.tsx')
+        // 启动：读设置 → 自动打开上次的库 → 打开第一篇
+        await until(() => item('a.md') && $('.ProseMirror'))
+        await sleep(1500)
+        const click = (el, detail) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }))
+        // 鼠标打开（detail > 0）：焦点交给正文；键盘打开（detail = 0）：焦点留在树里
+        click(item('b.md'), 1)
+        await until(() => editorText().includes('BBB'))
+        await sleep(800)
+        check($('.ProseMirror') === document.activeElement, '鼠标从目录打开笔记后，焦点应落在正文上')
+        item('c.md').focus()
+        click(item('c.md'), 0)
+        await until(() => editorText().includes('CCC'))
+        await sleep(800)
+        check(item('c.md') === document.activeElement, '键盘从目录打开笔记后，焦点应留在目录树里')
+        click(item('d.md'), 1)
+        await until(() => editorText().includes('DDD'))
+        await sleep(1500) // > 自动保存 500ms 防抖 + IPC
+        click(item('a.md'), 1)
+        await until(() => editorText().includes('AAA'))
+        await sleep(1500)
+        check(saves.length === 0, `未编辑不应写盘（包括会被 Crepe 规范化的 d.md），实际 save_note：${saves.join('；')}`)
+        check(JSON.stringify(disk) === JSON.stringify(ORIGINAL), `四篇都打开过、也切走了，磁盘内容应原样，实际：${JSON.stringify(disk)}`)
+        item('c.md').focus()
+        click(item('c.md'), 1)
+        await until(() => editorText().includes('CCC') && $('.ProseMirror') === document.activeElement)
+        await sleep(500)
+
+        // 对照：真实输入后必须保存，且带读取时的 hash
+        await typeInEditor(' EDITED')
+        await until(() => saves.length > 0, 5000)
+        check(disk['c.md'].includes('EDITED'), `编辑后应写盘，实际 c.md = ${JSON.stringify(disk['c.md'])}`)
+
+        // 外部修改后继续编辑：后端回 conflict，前端不写盘，出现横幅
+        disk['c.md'] = '# C\n\nCCC EDITED\n\nEXTERNAL\n'
+        await sleep(300)
+        await typeInEditor(' LOCAL')
+        await until(() => $('[role="alert"]')?.textContent.includes('外部修改'), 8000)
+        check(disk['c.md'].includes('EXTERNAL') && !disk['c.md'].includes('LOCAL'), `冲突时不得写盘，实际 c.md = ${JSON.stringify(disk['c.md'])}`)
+        check(conflicts.length === 1, `应恰好有一次冲突（保存带了读取时的 hash），实际 ${conflicts.length}`)
+        // 用户选择覆盖：不带 hash 再存一次
+        button('覆盖磁盘').click()
+        await until(() => disk['c.md'].includes('LOCAL'), 5000)
+        await until(() => !$('[role="alert"]'), 5000)
+        check(saves.length === 2, `到覆盖为止应有两次写盘（EDITED、覆盖），实际 ${saves.length}`)
+
+        // 恢复版本属外部写入：编辑器必须重建为恢复后的正文（入口是状态栏保存片段上的「版本历史」按钮）
+        check(!!document.querySelector('[title="版本历史"]'), '状态栏保存片段应有「版本历史」按钮')
+        document.querySelector('[title="版本历史"]')?.click()
+        await until(() => button('恢复'))
+        button('恢复').click()
+        await until(() => editorText().includes('RESTORED'), 8000)
+        await sleep(1500)
+        check(!editorText().includes('LOCAL') && !editorText().includes('EDITED'), `恢复版本后编辑器应显示恢复内容，实际：${JSON.stringify(editorText())}`)
+        check(disk['c.md'].includes('RESTORED'), `恢复版本后文件应为恢复内容，实际：${JSON.stringify(disk['c.md'])}`)
+
+        // 外部修改、编辑器干净：收到文件变化事件后自动重载，不写盘
+        disk['c.md'] = '# C\n\nFROM DISK\n'
+        callbacks.get(listeners['vault-fs-changed'])?.({ event: 'vault-fs-changed', id: 1, payload: { root: ROOT } })
+        await until(() => editorText().includes('FROM DISK'), 8000)
+        await sleep(1200)
+        check(saves.length === 2, `外部修改且编辑器干净时只重载、不写盘，实际写盘 ${saves.length} 次`)
+
+        // ---- B1 回归：设了对齐 / 字色 / 高亮的文字里有 Markdown 链接，序列化不得失败 ----
+        // 修复前：formatExt 的 alignHandler / htmlHandler 逐子节点调处理器、不传第 4 参 info，
+        // 含链接的对齐段落序列化时抛 TypeError（link 处理器读 info.before），flush() 只打日志重试、
+        // 从不调 onChange，save_note 不会被调用，之后在这篇笔记里的编辑全部静默丢失。
+        // 实测（与审阅报告的差异）：只设字色 / 高亮、不设对齐时 Milkdown 把链接排在自定义 mark 外层，
+        // html 节点的子节点里不会出现链接，序列化不抛——所以字色 / 高亮两条用例也套上对齐再断言，
+        // 这正是 HANDOFF 11.3 的真实用法（对齐 + 字色 / 高亮组合）。
+        // 每条：打开 → 全选（内容只有这一段）→ 工具条「居中」→（字色 / 高亮再全选点色块）→ 输入几个字
+        //   → 断言写盘，且链接、新输入的字、格式标记都在。
+        // 第四条（h.md）没有链接：锁住 HANDOFF 11.3 的嵌套落盘格式（对齐 > 字色 > 高亮）在重写的序列化器下不变。
+        const selectAll = async () => {
+          const pm = $('.crepe-wrap .ProseMirror')
+          pm.focus()
+          const range = document.createRange()
+          range.selectNodeContents(pm)
+          const sel = getSelection()
+          sel.removeAllRanges()
+          sel.addRange(range)
+          // DOM 选区经 selectionchange 异步同步进 ProseMirror，稍等再点工具条
+          await sleep(250)
+        }
+        const runToolbar = (key) =>
+          $(`[data-toolbar-item="${key}"]`).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
+        const b1 = async (path, swatches, describe, extras = []) => {
+          click(item(path), 1)
+          await until(() => $('.ProseMirror') && editorText().length > 2)
+          await sleep(400)
+          await selectAll()
+          runToolbar('nova-align-center')
+          await until(() => $('.ProseMirror p[data-nova-align="center"]'))
+          for (const swatch of swatches) {
+            await selectAll()
+            runToolbar(swatch.key)
+            await until(() => $(swatch.sel))
+            $(swatch.sel).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+            await until(() => $('.ProseMirror ' + swatch.dom))
+          }
+          await sleep(200)
+          await typeInEditor(' 再输')
+          try {
+            // 等新输入的字落盘（前面的格式步骤会先写盘，这里必须等到包含新输入的最终内容）
+            await until(() => disk[path]?.includes('再输'), 6000)
+            const c = disk[path]
+            check(c.includes('data-nova-align="center"'), `${describe}：保存内容应保留对齐标记，实际 ${JSON.stringify(c)}`)
+            for (const needle of swatches.map((w) => w.needle))
+              check(c.includes(needle), `${describe}：保存内容应保留格式标记 ${needle}，实际 ${JSON.stringify(c)}`)
+            for (const needle of swatches.map((w) => w.nested).filter(Boolean))
+              check(c.includes(needle), `${describe}：保存内容应保留结构 ${needle}，实际 ${JSON.stringify(c)}`)
+            for (const [needle, label] of extras)
+              check(c.includes(needle), `${describe}：保存内容应保留${label}，实际 ${JSON.stringify(c)}`)
+          } catch {
+            check(false, `${describe}：应用格式并输入后应写盘（修复前序列化抛 TypeError，编辑静默丢失，save_note 未被调用）`)
+          }
+        }
+        const LINK_OK = [
+          ['(https://example.com/a)', '链接目标'],
+          ['文档', '链接文字'],
+        ]
+        const COLOR = { key: 'nova-color', sel: '[aria-label="#e03e3e"]', dom: 'span[data-nova-color]', needle: 'data-nova-color="#e03e3e"' }
+        const HIGHLIGHT = { key: 'nova-highlight', sel: '[aria-label="#fff3a3"]', dom: 'mark[data-nova-highlight]', needle: 'data-nova-highlight="#fff3a3"' }
+        await b1('e.md', [], '对齐段落里含链接', LINK_OK)
+        await b1('f.md', [COLOR], '对齐 + 字色里含链接', LINK_OK)
+        await b1('g.md', [HIGHLIGHT], '对齐 + 高亮里含链接', LINK_OK)
+        await b1('h.md', [COLOR, { ...HIGHLIGHT, nested: '<span data-nova-color="#e03e3e"><mark data-nova-highlight="#fff3a3">' }], '对齐 + 字色 + 高亮嵌套', [['嵌套文字', '正文']])
+
+        // ---- S22 回归：落盘的对齐段落重新打开，必须还原成格式而不是字面文本 ----
+        // 修复前：expandAlignLeaf 把对齐段落切成标签 + 纯文本，纯文本不再按 Markdown 解析（链接变字面）；
+        // mergeSpans 扫到第一个闭标签就停、不递归（嵌套高亮的 <mark> 变字面）。
+        // j/k/l 的落盘内容手工构造，只验证打开（读方向），全程不编辑、不写盘。
+        click(item('j.md'), 1)
+        await until(() => $('.ProseMirror p[data-nova-align="center"] a[href="https://example.com/a"]'), 8000)
+        click(item('k.md'), 1)
+        await until(() => editorText().includes('嵌套文字'), 8000)
+        check(
+          !!$('.ProseMirror p[data-nova-align] span[data-nova-color] mark[data-nova-highlight]'),
+          `字色里嵌套的高亮应还原成 <mark> 而不是字面文本，实际：${JSON.stringify($('.ProseMirror')?.innerHTML.slice(0, 200))}`
+        )
+        check(!editorText().includes('<mark'), '嵌套高亮的标签不得以字面文本出现')
+        click(item('l.md'), 1)
+        await until(() => editorText().includes('坏颜色'), 8000)
+        const lSpan = $('.ProseMirror span[data-nova-color]')
+        check(
+          /color\s*:\s*(#e03e3e|rgb\(224,\s*62,\s*62\))/i.test(lSpan?.getAttribute('style') ?? ''),
+          `白名单外的颜色应落回默认色 #e03e3e，实际 style：${JSON.stringify(lSpan?.getAttribute('style'))}`
+        )
+        check(!($('.ProseMirror')?.innerHTML ?? '').includes('position:fixed'), '白名单外的值不得进入 style（B4 第 4 条）')
+
+        // ---- 序列化失败时不得切走（横幅之外的第二道防线）----
+        // 用编辑器的测试注入口（__novaSerializeHook）让序列化确定性抛异常，
+        // 走真实的 flush → onSerializeError → 拦截链路：
+        //   1. 序列化抛异常 + 输入 → 「保存失败」横幅出现，不写盘
+        //   2. 点另一篇 → 必须被拦下：仍显示当前笔记、新输入的字还在、横幅还在
+        //   3. 恢复序列化 → 点「重试」→ 写盘成功、横幅消失
+        click(item('i.md'), 1)
+        await until(() => editorText().includes('III'))
+        await sleep(400)
+        window.__novaSerializeHook = () => { throw new Error('模拟序列化失败') }
+        await typeInEditor(' 后续')
+        await until(() => $('[role="alert"]')?.textContent.includes('保存失败'), 8000)
+        check(!saves.some((s) => s.startsWith('i.md')), `序列化失败时不得写盘，实际：${saves.filter((s) => s.startsWith('i.md')).join('；') || '(none)'}`)
+        click(item('b.md'), 1)
+        await sleep(1500)
+        check(editorText().includes('III') && editorText().includes('后续'), `序列化失败时应留在当前笔记，实际编辑器显示：${JSON.stringify(editorText().slice(0, 40))}`)
+        check(!!$('[role="alert"]'), '留在当前笔记时「保存失败」横幅应仍在')
+        window.__novaSerializeHook = undefined
+        button('重试')?.click()
+        await until(() => disk['i.md']?.includes('后续'), 8000)
+        await until(() => !$('[role="alert"]'), 8000)
+        check(disk['i.md']?.includes('III'), `恢复后「重试」应写盘成功，实际 i.md = ${JSON.stringify(disk['i.md'])}`)
+      } catch (e) {
+        errors.push('harness: ' + e.message)
+      }
+      const result = errors.length ? 'FAIL' : 'PASS'
+      document.title = `${result} · 打开笔记不改写文件`
+      out.textContent = `${result}\n${errors.join('\n') || 'ok'}\nsave_note: ${saves.join('；') || '(none)'}\ndisk: ${JSON.stringify(disk)}`
+    </script>
+  </body>
+</html>

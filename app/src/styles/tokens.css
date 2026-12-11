@@ -1,0 +1,247 @@
+/* ==========================================================================
+   Nova 设计 token —— 唯一取值处（24 §1.0 v3 权威值 + §2–§6）
+   组件不写裸色值与任意值：index.css 的 @theme inline 把这里的值映射成 Tailwind 工具类。
+   命名：--nova-{category}-{role}-{variant}-{state}
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* ---- 颜色 · 背景与表面（打磨 4 A3：中性极简，ChatGPT 同款明度阶梯） ---- */
+  --nova-color-bg-canvas: #ffffff;                                /* paper：主背景 */
+  --nova-color-bg-subtle: #f9f9f9;                                /* paper-deep：侧栏 / 铬条 */
+  --nova-color-surface-default: #f9f9f9;                          /* 面板基面 */
+  --nova-color-surface-raised: #ffffff;                           /* panel：浮层 / 弹窗 */
+  --nova-color-surface-sunken: #f4f4f4;                           /* 输入框、代码块 */
+  --nova-color-surface-overlay: rgba(13, 13, 13, 0.28);           /* 模态遮罩 */
+  --nova-color-interact-hover: rgba(13, 13, 13, 0.05);            /* 行 / 按钮悬停底 */
+
+  /* ---- 颜色 · 边框 ---- */
+  --nova-color-border-subtle: #f0f0f0;                            /* line-soft */
+  --nova-color-border-default: #ececec;                           /* line */
+
+  /* ---- 颜色 · 文字 ---- */
+  --nova-color-text-primary: #0d0d0d;                             /* ink */
+  --nova-color-text-secondary: #5d5d5d;                           /* muted */
+  --nova-color-text-tertiary: #9b9b9b;                            /* faint */
+  --nova-color-text-inverse: #ffffff;
+
+  /* ---- 颜色 · 功能色（链接 / 主按钮 / 选中态）：强调极简，中性墨色，图谱/AI 的蓝绿走 brand ---- */
+  --nova-color-accent-default: #0d0d0d;
+  --nova-color-accent-hover: #404040;
+  --nova-color-accent-solid: #0d0d0d;
+  --nova-color-accent-subtle: rgba(13, 13, 13, 0.06);
+  --nova-color-accent-muted: rgba(13, 13, 13, 0.16);
+
+  /* ---- 颜色 · 品牌强调（图谱 / AI）：指南针蓝绿，与中性墨色区分 ---- */
+  --nova-color-brand-default: #178f7d;
+  --nova-color-brand-hover: #0f6e5f;                              /* 双链 pill 悬停加深（打磨七波 1） */
+
+  /* ---- 颜色 · 链接（打磨七波 1，链接三态见 24 §1.0b）：网页链接用链接蓝，未创建双链弱化灰 ---- */
+  --nova-link: #0969da;                                           /* 网页链接常态 */
+  --nova-link-hover: #0550ae;                                     /* 网页链接悬停加深 */
+  --nova-wiki-missing: #9b9b9b;                                   /* 未创建目标的双链（虚线弱化态） */
+
+  /* ---- 颜色 · 语义 ---- */
+  --nova-color-warning-default: #8a5a16;
+  --nova-color-warning-subtle: rgba(183, 121, 31, 0.1);
+  --nova-color-danger-default: #b3261e;
+  --nova-color-diff-add-bg: rgba(46, 125, 91, 0.12);
+  --nova-color-diff-del-bg: rgba(179, 38, 30, 0.1);
+
+  /* ---- 颜色 · 图谱（24 §9）：画布经 getComputedStyle 读取，画布里不出现裸色值；强调色保留品牌蓝绿 ---- */
+  --nova-color-graph-cluster-1: #3a53a8;
+  --nova-color-graph-cluster-2: #0e7c6b;
+  --nova-color-graph-cluster-3: #a06a18;
+  --nova-color-graph-cluster-4: #6b4cc4;
+  --nova-color-graph-cluster-5: #a63d5b;
+  --nova-color-graph-cluster-6: #5f6b24;
+  --nova-color-graph-cluster-7: #216e8c;
+  --nova-color-graph-cluster-8: #8a4b2a;
+  --nova-color-graph-node: var(--nova-color-text-primary);
+  --nova-color-graph-orphan: var(--nova-color-text-tertiary);
+  --nova-color-graph-edge: var(--nova-color-text-tertiary);
+  --nova-color-graph-label: var(--nova-color-text-secondary);
+  --nova-color-graph-label-hub: var(--nova-color-text-primary);
+  --nova-color-graph-label-bg: transparent;
+  --nova-color-graph-active: var(--nova-color-brand-default);
+
+  /* ---- 阴影（降噪：更低透明度） ---- */
+  --nova-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 12px rgba(0, 0, 0, 0.05);
+  --nova-shadow-overlay: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 3px 6px rgba(0, 0, 0, 0.08),
+    0 9px 24px rgba(0, 0, 0, 0.16);
+  --nova-shadow-focus: 0 0 0 2px var(--nova-color-accent-muted);
+  --nova-shadow-thumb: 0 1px 2px rgba(15, 15, 15, 0.14), 0 0 0 0.5px rgba(15, 15, 15, 0.04);
+
+  /* ---- 字体：只用系统字体栈，不引入 Web 字体 ---- */
+  --nova-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, "PingFang SC",
+    "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  --nova-font-mono: "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
+
+  /* ---- 字阶（七档字号 + label）与行高 ---- */
+  --nova-text-caption: 11px;
+  --nova-text-caption-line-height: 16px;
+  --nova-text-small: 12px;
+  --nova-text-small-line-height: 18px;
+  --nova-text-body: 13px;
+  --nova-text-body-line-height: 20px;
+  --nova-text-body-lg: 14px;
+  --nova-text-body-lg-line-height: 22px;
+  --nova-text-label: 12px;
+  --nova-text-label-line-height: 16px;
+  --nova-text-title: 17px;
+  --nova-text-title-line-height: 26px;
+  --nova-text-headline: 22px;
+  --nova-text-headline-line-height: 32px;
+  --nova-text-display: 28px;
+  --nova-text-display-line-height: 40px;
+
+  /* ---- 间距：4px 基准 ---- */
+  --nova-space-1: 4px;
+  --nova-space-2: 8px;
+  --nova-space-3: 12px;
+  --nova-space-4: 16px;
+  --nova-space-5: 20px;
+  --nova-space-6: 24px;
+  --nova-space-8: 32px;
+  --nova-space-10: 40px;
+  --nova-space-12: 48px;
+  --nova-space-16: 64px;
+
+  /* ---- 圆角 ---- */
+  --nova-radius-xs: 4px;
+  --nova-radius-sm: 6px;
+  --nova-radius-md: 8px;
+  --nova-radius-lg: 12px;
+  --nova-radius-xl: 16px;
+  --nova-radius-full: 999px;
+
+  /* ---- 尺寸：布局的固定值（打磨 4 B：标签上移进标题栏，原 tabbar 行并入窗口顶） ---- */
+  --nova-size-titlebar: 40px;
+  --nova-size-ribbon: 44px;
+  --nova-size-tabbar: 42px;
+  --nova-size-docbar: 36px;
+  --nova-size-rail: 40px;
+  --nova-size-statusbar: 28px;
+  --nova-size-measure: 720px;
+  --nova-size-measure-focus: 880px;
+  --nova-size-icon: 16px;
+  --nova-size-icon-sm: 14px;
+  --nova-size-splitter: 5px;
+  --nova-stroke-icon: 1.5;
+
+  /* ---- 尺寸：编辑器正文与命令面板（24 §7 / §8）----
+     编辑器偏好三件（设置中心批 2026-12-09）：字号 px / 行高倍数 / 字体族，运行时由
+     store.applyEditorPrefs 按设置覆写根节点上的值；这里的默认与设置默认一致（17 / 1.85 / 内置栈） */
+  --nova-size-editor-body: 17px;
+  --nova-editor-line-height: 1.85;
+  --nova-font-editor: var(--nova-font-ui);
+  --nova-size-palette: 620px;
+  --nova-size-palette-max: 60vh;
+  --nova-offset-palette-top: 13vh;
+
+  /* ---- 动效：只动 transform / opacity / 颜色 ---- */
+  --nova-duration-instant: 0ms;
+  --nova-duration-fast: 120ms;
+  --nova-duration-base: 180ms;
+  --nova-duration-moderate: 240ms;
+  --nova-duration-slow: 320ms;
+  --nova-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --nova-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --nova-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* ---- 层级 ---- */
+  --nova-z-drawer: 30;      /* 覆盖式抽屉：低于全屏图谱（40） */
+  --nova-z-popover: 35;
+  --nova-z-chrome: 40;
+  --nova-z-overlay: 60;
+  --nova-z-palette: 70;
+  --nova-z-modal: 90;
+  --nova-z-toast: 100;
+}
+
+/* 深色不是反色：近黑中性灰阶梯，层级靠明度差 + 半透明白边框（打磨 4 A3 ChatGPT 同款） */
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --nova-color-bg-canvas: #212121;
+  --nova-color-bg-subtle: #171717;
+  --nova-color-surface-default: #171717;
+  --nova-color-surface-raised: #2f2f2f;
+  --nova-color-surface-sunken: #2f2f2f;
+  --nova-color-surface-overlay: rgba(0, 0, 0, 0.52);
+  --nova-color-interact-hover: rgba(255, 255, 255, 0.06);
+
+  --nova-color-border-subtle: rgba(255, 255, 255, 0.05);
+  --nova-color-border-default: rgba(255, 255, 255, 0.08);
+
+  --nova-color-text-primary: #ececec;
+  --nova-color-text-secondary: #a6a6a6;
+  --nova-color-text-tertiary: #6e6e6e;
+  /* 暗色主按钮是浅底，inverse 随之翻成深字 */
+  --nova-color-text-inverse: #0d0d0d;
+
+  --nova-color-accent-default: #ececec;
+  --nova-color-accent-hover: #ffffff;
+  --nova-color-accent-solid: #f9f9f9;
+  --nova-color-accent-subtle: rgba(255, 255, 255, 0.08);
+  --nova-color-accent-muted: rgba(255, 255, 255, 0.18);
+
+  --nova-color-brand-default: #45bca8;
+  --nova-color-brand-hover: #5fcdb9;
+
+  --nova-link: #58a6ff;
+  --nova-link-hover: #79b8ff;
+  --nova-wiki-missing: #6e6e6e;
+
+  --nova-color-warning-default: #d8a64a;
+  --nova-color-warning-subtle: rgba(216, 166, 74, 0.15);
+  --nova-color-danger-default: #f08a82;
+  --nova-color-diff-add-bg: rgba(87, 192, 140, 0.14);
+  --nova-color-diff-del-bg: rgba(240, 138, 130, 0.14);
+
+  --nova-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.26), 0 6px 20px rgba(0, 0, 0, 0.3);
+  --nova-shadow-overlay: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 3px 6px rgba(0, 0, 0, 0.4),
+    0 12px 32px rgba(0, 0, 0, 0.5);
+  --nova-shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.4);
+
+  --nova-color-graph-cluster-1: #8fa6f5;
+  --nova-color-graph-cluster-2: #57c0ac;
+  --nova-color-graph-cluster-3: #d9a85b;
+  --nova-color-graph-cluster-4: #b39bef;
+  --nova-color-graph-cluster-5: #e48aa4;
+  --nova-color-graph-cluster-6: #b3c06a;
+  --nova-color-graph-cluster-7: #6fb8d4;
+  --nova-color-graph-cluster-8: #d59b77;
+  /* 暗色下标签垫半透明底，避免压在边和节点上读不清（24 §9 暗色适配） */
+  --nova-color-graph-label-bg: rgba(23, 23, 23, 0.72);
+}
+
+/* ---- 颜色 · 编辑器（24 §1「编辑器」+ §2 editor.*）：只在 Crepe 容器内生效 ---- */
+.crepe-wrap {
+  --nova-color-editor-text: var(--nova-color-text-primary);
+  --nova-color-editor-caret: var(--nova-color-accent-default);
+  --nova-color-editor-selection: var(--nova-color-accent-muted);
+  --nova-color-editor-quote-border: #d9d9d9;                      /* 引文线：中性灰 */
+  --nova-color-editor-code-bg: var(--nova-color-border-subtle);
+  --nova-color-editor-code-text: #9a4038;                         /* 降噪砖红 */
+  --nova-color-editor-code-sunken: var(--nova-color-surface-sunken);
+  --nova-color-editor-link: var(--nova-color-accent-default);
+  --nova-color-editor-tag-bg: var(--nova-color-accent-subtle);
+  --nova-color-editor-marker: var(--nova-color-text-secondary);
+  --nova-size-editor-measure: var(--nova-size-measure);
+}
+html[data-theme="dark"] .crepe-wrap {
+  --nova-color-editor-quote-border: #383838;
+  --nova-color-editor-code-text: #ff7b72;
+}
+
+/* 减少动效：转场最长 1ms */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --nova-duration-fast: 1ms;
+    --nova-duration-base: 1ms;
+    --nova-duration-moderate: 1ms;
+    --nova-duration-slow: 1ms;
+  }
+}

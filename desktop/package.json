@@ -1,0 +1,29 @@
+{
+  "name": "nova-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "description": "Nova Electron 壳（阶段 0 切片二）：复用 app/ 前端零拷贝，nova-core sidecar 经 stdio JSON-RPC 桥接",
+  "author": "jasper.luo",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "pnpm --dir ../app build && electron-vite build && node scripts/vendor.mjs",
+    "dist": "pnpm build && electron-builder --win --publish never",
+    "typecheck": "tsc --noEmit",
+    "start": "electron-vite preview",
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@types/node": "^22.18.0",
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "turndown": "^7.2.5",
+    "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

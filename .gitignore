@@ -1,0 +1,43 @@
+# 依赖与构建产物
+node_modules/
+dist/
+app/dist/
+
+# Rust / Tauri
+app/src-tauri/target/
+
+# 运行时数据（每库索引隔离）
+.nova/
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 日志
+*.log
+
+# 示例库验证的隔离运行目录
+verify/run/
+
+# 验收/复核的运行产物（截图、日志、隔离 userdata；脚本本身保留）
+verify/run-review/
+.review-target/
+tmp/
+verify/run-p4a/
+bin/
+target-review/
+
+# 更新签名 minisign 私钥（条 17）：仅本机保存（verify/archive/nova-updater.key 与 .key.pub 同在，
+# 只 .key 本体保密），绝不入库；负责人换机/备份时单独带走
+verify/archive/nova-updater.key
+target-review/
+
+# Electron 壳（desktop/）构建产物
+desktop/out/
+desktop/release/
+
+# 打包 native 物料暂存（vendor.mjs 产，electron-builder 引用，不入库）
+desktop/build/native/
+verify/run-anno-fix/

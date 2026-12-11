@@ -1,0 +1,707 @@
+//! Agent Gateway + Claude Code CLI 适配器（PRD `docs/prd/2026-12-06-AgentGateway-PRD.md`）：
+//! `AgentGateway` trait 与静态注册表（第一项 PiGateway，第二项 ClaudeCodeAdapter）。
+//! Pi 的执行段仍由前端 piRuntime.runChatTurn 驱动（行为零变化红线），本模块只做注册表
+//! 形态与校验；Claude 走 `claude -p`（提示词经 stdin 传入，避开 cmd/argv 长度与换行问题）
+//! headless spawn：cwd=仓库路径、argv 数组禁 shell、stderr 尾部留诊断（沿 mcp/transport.rs 先例），
+//! stream-json 逐行解析映射到既有 Step（只认 assistant / result 两类事件，其余按 PRD 忽略），
+//! 经调用方增量回写 steps_json。取消=杀子进程（运行超时同路径，转 failed）。
+//!
+//! 安全红线（PRD Non-goals）：--dangerously-skip-permissions 与任何绕过审批的旗标永久排除，
+//! 权限白名单只用 --allowedTools 文件工具族；单测锁定 spawn 参数永不含绕过旗标。
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use crate::orchestrator::Step;
+use crate::util::lock;
+
+/// 运行超时（PRD §1：600 秒，P1 再可配）
+pub const RUN_TIMEOUT_SECS: u64 = 600;
+
+/// 超时文案（PRD §3 原文；测试用短时限只断言「运行超时」前缀）
+pub const TIMEOUT_TEXT: &str = "Claude 运行超时（超过 600 秒），已终止进程";
+
+/// detect 失败文案（PRD §3 原文）
+pub const DETECT_ERROR: &str = "未检测到 claude CLI，请安装并确认在 PATH 中";
+
+/// 权限白名单（PRD §1：--allowedTools 白名单；只放文件工具族，Bash 不放）
+const ALLOWED_TOOLS: [&str; 5] = ["Read", "Edit", "Write", "Glob", "Grep"];
+
+/// 会产出文件变更的工具（Step.detail 记 file_path，交付段据此登记仓库内 artifact）
+pub const WRITE_TOOLS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
+
+/// 用户取消时执行器返回的哨兵文案（调用方读到后按「运行已不在 running 态」处理）
+pub const CANCELLED: &str = "运行已取消";
+
+// ---------- trait 与注册表（PRD §1） ----------
+
+/// trait 返回、不落库的能力位（PRD §1：streaming / cancel / cwd_support）
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GatewayCaps {
+    pub streaming: bool,
+    pub cancel: bool,
+    pub cwd_support: bool,
+}
+
+/// 一次执行的全部入参：调用方（orchestrator）构建上下文与提示词，网关只负责进程与解析
+pub struct GatewayCtx {
+    pub run_id: String,
+    /// cwd = 项目 repo_path（Claude 网关必需；Pi 网关不使用）
+    pub cwd: std::path::PathBuf,
+    /// 已注入任务描述 / 关联文档 / 经验召回 / 仓库路径提示的完整提示词（经 stdin 传入）
+    pub prompt: String,
+    /// 超时秒数（生产 = RUN_TIMEOUT_SECS；测试缩短）
+    pub timeout_secs: u64,
+}
+
+/// 执行结果：会话产出文本 + token 数 + 变更文件列表（文件变更即 diff，PRD 以 claude 输出为准）
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExecOutcome {
+    pub output: String,
+    pub tokens_in: i64,
+    pub tokens_out: i64,
+    pub files: Vec<String>,
+}
+
+/// 网关 trait（PRD §1）。实现必须 Send + Sync（命令在阻塞线程池调用）
+pub trait AgentGateway: Sync {
+    fn name(&self) -> &'static str;
+    fn capabilities(&self) -> GatewayCaps;
+    /// 可用性探测（claude --version 非零退出 → PRD 文案）
+    fn detect(&self) -> Result<(), String>;
+    /// 会话登记：不建独立 Session 表（PRD 裁定），会话 id 即 run id
+    fn create_session(&self, run_id: &str) -> String {
+        run_id.to_string()
+    }
+    /// 执行：流式步骤经 on_step 回调交调用方增量回写；返回会话产出
+    fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String>;
+    /// 取消：杀子进程，返回是否确有进程被停
+    fn cancel(&self, session_id: &str) -> bool;
+}
+
+/// 第一项：透传前端 piRuntime.runChatTurn 既有管线（PRD §1，行为零变化）。
+/// Rust 侧不代跑 Pi 工具环——execute 是防误用的显式拒绝，永不进正常路径
+pub struct PiGateway;
+
+impl AgentGateway for PiGateway {
+    fn name(&self) -> &'static str {
+        "pi"
+    }
+    fn capabilities(&self) -> GatewayCaps {
+        GatewayCaps { streaming: true, cancel: true, cwd_support: false }
+    }
+    fn detect(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn execute(&self, _ctx: &GatewayCtx, _on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
+        Err("pi 运行时由前端 piRuntime 工具环执行，Rust 不代跑".into())
+    }
+    fn cancel(&self, _session_id: &str) -> bool {
+        false
+    }
+}
+
+/// 第二项：Claude Code CLI 适配器（headless `claude -p`，cwd=仓库路径）
+pub struct ClaudeCodeAdapter;
+
+// ---------- 静态注册表 ----------
+
+const REGISTRY: [&dyn AgentGateway; 2] = [&PiGateway, &ClaudeCodeAdapter];
+
+/// 按运行时分派（验收 3：claude→ClaudeCodeAdapter，pi→原路径；未知取值 → PRD 文案）
+pub fn gateway_of(runtime: &str) -> Result<&'static dyn AgentGateway, String> {
+    REGISTRY
+        .into_iter()
+        .find(|g| g.name() == runtime)
+        .ok_or_else(|| format!("未知运行时：{runtime}（仅支持 pi / claude）"))
+}
+
+// ---------- Claude CLI：参数与探测 ----------
+
+/// spawn 参数构造（验收 3：断言永不含绕过审批的旗标）。提示词走 stdin，不进 argv
+pub fn claude_args() -> Vec<String> {
+    vec![
+        "-p".into(),
+        "--output-format".into(),
+        "stream-json".into(),
+        "--verbose".into(),
+        "--allowedTools".into(),
+        ALLOWED_TOOLS.join(","),
+    ]
+}
+
+/// 任务面（agent_task T-76）的只读参数：CLI 只产文本结果不落盘——白名单收窄为读工具族，
+/// 写盘必经 Nova 的 Diff 确认通道（红线：产物经确认门 agent_save_result 落库，不静默写）。
+/// 与 [`claude_args`] 同红线：永不含绕过审批的旗标
+pub fn claude_args_readonly() -> Vec<String> {
+    vec![
+        "-p".into(),
+        "--output-format".into(),
+        "stream-json".into(),
+        "--verbose".into(),
+        "--allowedTools".into(),
+        "Read,Glob,Grep".into(),
+    ]
+}
+
+/// claude 可执行文件解析：`claude`（原生 .exe）→ `claude.cmd`（npm shim，std 会经 cmd.exe 引导）。
+/// 以 `--version` 退出码为准（PRD §3：非零退出 = detect 失败）
+pub(crate) fn resolve_program() -> Result<String, String> {
+    let candidates: &[&str] = if cfg!(windows) { &["claude", "claude.cmd"] } else { &["claude"] };
+    for c in candidates {
+        let ok = Command::new(c).arg("--version").output().map(|o| o.status.success()).unwrap_or(false);
+        if ok {
+            return Ok((*c).to_string());
+        }
+    }
+    Err(DETECT_ERROR.into())
+}
+
+impl AgentGateway for ClaudeCodeAdapter {
+    fn name(&self) -> &'static str {
+        "claude"
+    }
+    fn capabilities(&self) -> GatewayCaps {
+        GatewayCaps { streaming: true, cancel: true, cwd_support: true }
+    }
+    fn detect(&self) -> Result<(), String> {
+        resolve_program().map(|_| ())
+    }
+    fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
+        let program = resolve_program()?;
+        run_process(&program, &claude_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, on_step)
+    }
+    fn cancel(&self, session_id: &str) -> bool {
+        cancel_session(session_id)
+    }
+}
+
+// ---------- 会话登记与取消（杀进程树沿 transport 先例：child.kill + wait） ----------
+
+struct Session {
+    child: Mutex<Option<Child>>,
+    cancelled: AtomicBool,
+    timed_out: AtomicBool,
+    done: AtomicBool,
+}
+
+static SESSIONS: OnceLock<Mutex<HashMap<String, Arc<Session>>>> = OnceLock::new();
+
+fn sessions() -> &'static Mutex<HashMap<String, Arc<Session>>> {
+    SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 取消：置标记 + 杀子进程（orchestrator::cancel_run 在 claude running 态调用）。
+/// 返回是否确有会话被停
+pub fn cancel_session(session_id: &str) -> bool {
+    let session = lock(sessions()).get(session_id).cloned();
+    let Some(session) = session else { return false };
+    session.cancelled.store(true, Ordering::SeqCst);
+    let mut child = lock(&session.child);
+    if let Some(mut c) = child.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+        true
+    } else {
+        false
+    }
+}
+
+fn drop_session(session_id: &str) {
+    lock(sessions()).remove(session_id);
+}
+
+// ---------- 进程执行（stdout stream-json 逐行 → Step；stderr 尾部 4000 字符留诊断） ----------
+
+/// 单条 stream-json 的解析结果累积（纯函数入口 [`parse_event`]，单测直喂）
+#[derive(Default)]
+pub struct StreamState {
+    /// assistant 文本段拼接（result 事件的 result 文本优先于它）
+    pub assistant_text: String,
+    /// result 事件的产出文本（is_error=false 时是最终产出）
+    pub result_text: Option<String>,
+    pub is_error: bool,
+    pub error_text: String,
+    pub tokens_in: i64,
+    pub tokens_out: i64,
+    /// 文件变更列表（Write/Edit/MultiEdit/NotebookEdit 的 file_path，去重保序）
+    pub files: Vec<String>,
+}
+
+/// 一条事件 → 至多一个 Step（PRD Non-goals：只认 step/diff/结果三类，system/user 等其余忽略）。
+/// diff 类 = 写文件工具的 file_path（claude 输出为准，Nova 侧不跑 git）
+pub fn parse_event(v: &Value, st: &mut StreamState) -> Option<Step> {
+    match v.get("type").and_then(Value::as_str) {
+        Some("assistant") => {
+            let blocks = v.get("message")?.get("content")?.as_array()?;
+            let mut step = None;
+            for block in blocks {
+                match block.get("type").and_then(Value::as_str) {
+                    Some("tool_use") => {
+                        let name = block.get("name").and_then(Value::as_str).unwrap_or("tool").to_string();
+                        let input = block.get("input").cloned().unwrap_or(Value::Null);
+                        if let Some(fp) = input.get("file_path").and_then(Value::as_str) {
+                            if WRITE_TOOLS.contains(&name.as_str()) && !st.files.iter().any(|f| f == fp) {
+                                st.files.push(fp.to_string());
+                            }
+                        }
+                        step = Some(Step { ts: crate::util::now_secs(), kind: "tool".into(), label: name.clone(), detail: tool_detail(&name, &input), ok: true });
+                    }
+                    Some("text") => {
+                        if let Some(t) = block.get("text").and_then(Value::as_str) {
+                            st.assistant_text.push_str(t);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            step
+        }
+        Some("result") => {
+            st.result_text = v.get("result").and_then(Value::as_str).map(str::to_string);
+            st.is_error = v.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+            if st.is_error {
+                st.error_text = st.result_text.clone().unwrap_or_else(|| {
+                    format!("Claude 运行失败（{}）", v.get("subtype").and_then(Value::as_str).unwrap_or("unknown"))
+                });
+            }
+            if let Some(usage) = v.get("usage") {
+                st.tokens_in = usage.get("input_tokens").and_then(Value::as_i64).unwrap_or(0);
+                st.tokens_out = usage.get("output_tokens").and_then(Value::as_i64).unwrap_or(0);
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// 工具步骤的 detail：写文件类只记 file_path（交付段据此登记），其余记紧凑 JSON（截 200 字符）
+fn tool_detail(name: &str, input: &Value) -> String {
+    if WRITE_TOOLS.contains(&name) {
+        return input.get("file_path").and_then(Value::as_str).unwrap_or_default().to_string();
+    }
+    let text = input.to_string();
+    text.chars().take(200).collect()
+}
+
+/// 取字符串尾部 n 个字符（stderr 诊断摘要用，沿 transport 口径）
+fn tail_chars(s: &str, n: usize) -> String {
+    let start = s.chars().count().saturating_sub(n);
+    s.chars().skip(start).collect()
+}
+
+/// 单行 stdout 的长度上限（与 MCP 传输同口径 2MB；超限断开按失败处理）
+const MAX_LINE: u64 = 2 * 1024 * 1024;
+
+/// spawn 子进程并流式消费 stdout（argv 数组禁 shell、piped stdio、cwd=仓库）。
+/// 提示词经 stdin 传入后立即关闭；取消/超时都走杀子进程，读端以 EOF 收尾
+pub fn run_process(
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+    session_id: &str,
+    prompt: &str,
+    timeout_secs: u64,
+    on_step: &mut dyn FnMut(Step),
+) -> Result<ExecOutcome, String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("无法启动 {program}：{e}"))?;
+    {
+        // 提示词经 stdin 传（避开 cmd/argv 长度与换行问题）；写完即关，claude 读完才开跑
+        let mut stdin = child.stdin.take().ok_or("拿不到子进程 stdin")?;
+        let _ = stdin.write_all(prompt.as_bytes());
+        let _ = stdin.flush();
+        drop(stdin);
+    }
+    let stdout = child.stdout.take().ok_or("拿不到子进程 stdout")?;
+    let stderr = child.stderr.take().ok_or("拿不到子进程 stderr")?;
+
+    let session = Arc::new(Session {
+        child: Mutex::new(Some(child)),
+        cancelled: AtomicBool::new(false),
+        timed_out: AtomicBool::new(false),
+        done: AtomicBool::new(false),
+    });
+    lock(sessions()).insert(session_id.to_string(), session.clone());
+
+    // stderr 尾部 4000 字符（失败诊断，不进步骤正文）
+    let stderr_tail = Arc::new(Mutex::new(String::new()));
+    {
+        let tail = stderr_tail.clone();
+        std::thread::Builder::new().name("gw-claude-stderr".into()).spawn(move || {
+            let mut buf = String::new();
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                buf.push_str(&line);
+                buf.push('\n');
+                if buf.len() > 4000 {
+                    buf.drain(..buf.ceil_char_boundary(buf.len() - 4000).min(buf.len()));
+                }
+                *lock(&tail) = buf.clone();
+            }
+        })
+        .map_err(|e| format!("stderr 线程启动失败：{e}"))?;
+    }
+
+    // 超时看门狗：到点杀进程，读端随 EOF 收尾
+    {
+        let session = session.clone();
+        std::thread::Builder::new().name("gw-claude-watchdog".into()).spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+            loop {
+                if session.done.load(Ordering::SeqCst) {
+                    return;
+                }
+                if Instant::now() >= deadline {
+                    session.timed_out.store(true, Ordering::SeqCst);
+                    if let Some(mut c) = lock(&session.child).take() {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                    }
+                    session.done.store(true, Ordering::SeqCst);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        })
+        .map_err(|e| format!("看门狗线程启动失败：{e}"))?;
+    }
+
+    // stdout 逐行解析（每条事件即时回调，调用方增量回写）
+    let mut st = StreamState::default();
+    let mut reader = BufReader::new(stdout);
+    loop {
+        let mut line: Vec<u8> = Vec::new();
+        let mut eof = false;
+        loop {
+            let chunk = match reader.fill_buf() {
+                Ok(c) if c.is_empty() => {
+                    eof = true;
+                    break;
+                }
+                Ok(c) => c,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    eof = true;
+                    break;
+                }
+            };
+            match chunk.iter().position(|&b| b == b'\n') {
+                Some(at) => {
+                    line.extend_from_slice(&chunk[..=at]);
+                    reader.consume(at + 1);
+                    break;
+                }
+                None => {
+                    let n = chunk.len();
+                    line.extend_from_slice(chunk);
+                    reader.consume(n);
+                    if line.len() as u64 > MAX_LINE {
+                        // 资源耗尽缓解：单行超限即杀进程（14 号 §7 同口径）
+                        if let Some(mut c) = lock(&session.child).take() {
+                            let _ = c.kill();
+                            let _ = c.wait();
+                        }
+                        session.done.store(true, Ordering::SeqCst);
+                        drop_session(session_id);
+                        return Err(format!("Claude 输出单行超过 {} MB 上限，已终止", MAX_LINE / 1024 / 1024));
+                    }
+                }
+            }
+        }
+        if eof {
+            break;
+        }
+        let raw = String::from_utf8_lossy(&line);
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(trimmed) else { continue };
+        if let Some(step) = parse_event(&v, &mut st) {
+            on_step(step);
+        }
+    }
+    session.done.store(true, Ordering::SeqCst);
+    let status = {
+        let mut child = lock(&session.child);
+        child.take().map(|mut c| c.wait()).transpose().map_err(|e| format!("等待子进程退出失败：{e}"))?
+    };
+    drop_session(session_id);
+
+    if session.cancelled.load(Ordering::SeqCst) {
+        return Err(CANCELLED.into());
+    }
+    if session.timed_out.load(Ordering::SeqCst) {
+        return Err(TIMEOUT_TEXT.into());
+    }
+    let code_ok = status.map(|s| s.success()).unwrap_or(false);
+    if !code_ok {
+        let tail = tail_chars(lock(&stderr_tail).trim(), 4000);
+        let detail = if tail.is_empty() { "无 stderr".to_string() } else { tail };
+        let code = status.and_then(|s| s.code()).map(|c| c.to_string()).unwrap_or_else(|| "未知".into());
+        return Err(format!("Claude CLI 异常退出（code {code}）：{detail}"));
+    }
+    if st.is_error {
+        return Err(st.error_text.clone());
+    }
+    let output = st.result_text.clone().unwrap_or(st.assistant_text.clone());
+    Ok(ExecOutcome { output, tokens_in: st.tokens_in, tokens_out: st.tokens_out, files: st.files })
+}
+
+// ---------- 仓库路径前缀校验（PRD §1：claude 产物必须以 repo_path 为前缀） ----------
+
+/// 产物路径越界文案（PRD 未定义原文，沿 §3 的仓库报错口径）
+pub const ARTIFACT_OUTSIDE_TEXT: &str = "产物路径不在仓库目录内";
+
+/// 大小写不敏感 + 分隔符归一的前缀校验：file 必须严格位于 repo 内（不是 repo 本身）
+pub fn under_repo(repo: &str, file: &str) -> bool {
+    let norm = |s: &str| s.trim().trim_end_matches(['/', '\\']).replace('/', "\\").to_lowercase();
+    let (r, f) = (norm(repo), norm(file));
+    if r.is_empty() || f.len() <= r.len() || !f.starts_with(&r) {
+        return false;
+    }
+    f.as_bytes()[r.len()] == b'\\'
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::util::test_dir;
+    use serde_json::json;
+
+    // ---------- 注册表与分派 ----------
+
+    #[test]
+    fn gateway_dispatch_routes_by_runtime() {
+        assert_eq!(gateway_of("pi").unwrap().name(), "pi");
+        assert_eq!(gateway_of("claude").unwrap().name(), "claude");
+        let err = |rt: &str| match gateway_of(rt) {
+            Err(e) => e,
+            Ok(_) => panic!("{rt} 应当分派失败"),
+        };
+        assert_eq!(err("codex"), "未知运行时：codex（仅支持 pi / claude）", "未知取值用 PRD §3 原文");
+        assert_eq!(err(""), "未知运行时：（仅支持 pi / claude）");
+    }
+
+    #[test]
+    fn capabilities_match_the_prd_table() {
+        let pi = gateway_of("pi").unwrap();
+        assert_eq!(pi.capabilities(), GatewayCaps { streaming: true, cancel: true, cwd_support: false });
+        let cl = gateway_of("claude").unwrap();
+        assert_eq!(cl.capabilities(), GatewayCaps { streaming: true, cancel: true, cwd_support: true });
+        // 会话 id 即 run id（不建独立 Session 表）
+        assert_eq!(cl.create_session("run-x"), "run-x");
+    }
+
+    #[test]
+    fn pi_execute_is_an_explicit_rejection() {
+        // 防误用：Pi 执行段归前端，Rust 侧调用必须显式失败而不是静默成功
+        let ctx = GatewayCtx { run_id: "r".into(), cwd: std::env::temp_dir(), prompt: "p".into(), timeout_secs: 1 };
+        assert!(gateway_of("pi").unwrap().execute(&ctx, &mut |_| {}).is_err());
+    }
+
+    // ---------- spawn 参数（验收 3：永不含绕过审批的旗标） ----------
+
+    #[test]
+    fn claude_args_stream_json_and_whitelist_never_bypass_permissions() {
+        let args = claude_args();
+        let joined = args.join(" ");
+        for required in ["-p", "--output-format", "stream-json", "--verbose", "--allowedTools"] {
+            assert!(args.iter().any(|a| a == required), "缺 {required}：{joined}");
+        }
+        assert!(args.last().unwrap().contains("Write"), "白名单含文件工具：{joined}");
+        assert!(!args.last().unwrap().contains("Bash"), "Bash 不进白名单：{joined}");
+        let forbidden = ["--dangerously-skip-permissions", "bypassPermissions", "--allow-dangerously-skip-permissions", "acceptEdits", "dontAsk"];
+        for f in forbidden {
+            assert!(!joined.contains(f), "spawn 参数不得含绕过/放宽旗标 {f}：{joined}");
+        }
+    }
+
+    #[test]
+    fn claude_args_readonly_is_read_only_and_never_bypasses() {
+        let args = claude_args_readonly();
+        let joined = args.join(" ");
+        for required in ["-p", "--output-format", "stream-json", "--verbose", "--allowedTools"] {
+            assert!(args.iter().any(|a| a == required), "缺 {required}：{joined}");
+        }
+        assert_eq!(args.last().unwrap(), "Read,Glob,Grep", "任务面白名单 = 读工具族：{joined}");
+        // T-76 红线：写类工具与 Bash 都不进白名单（CLI 只产文本结果不落盘，写盘走 Diff 确认通道）
+        for tool in ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"] {
+            assert!(!args.last().unwrap().contains(tool), "{tool} 不得进任务面白名单：{joined}");
+        }
+        for f in ["--dangerously-skip-permissions", "bypassPermissions", "acceptEdits"] {
+            assert!(!joined.contains(f), "readonly 参数同样不得含绕过/放宽旗标 {f}：{joined}");
+        }
+    }
+
+    // ---------- stream-json 解析（只认 assistant / result，其余忽略） ----------
+
+    #[test]
+    fn stream_events_map_to_steps_files_and_result() {
+        let mut st = StreamState::default();
+        // system / user / 垃圾行一律忽略（PRD Non-goals）
+        assert!(parse_event(&json!({"type":"system","subtype":"init"}), &mut st).is_none());
+        assert!(parse_event(&json!({"type":"user","message":{"content":[]}}), &mut st).is_none());
+        assert!(parse_event(&json!({"not":"json"}), &mut st).is_none());
+
+        // assistant：文本段进 assistant_text；tool_use 生成 tool 步骤，Write 的 file_path 进 diff
+        let step = parse_event(
+            &json!({"type":"assistant","message":{"content":[
+                {"type":"thinking","thinking":"…"},
+                {"type":"text","text":"开始创建文件"},
+                {"type":"tool_use","name":"Write","input":{"file_path":"D:\\repo\\hello.md","content":"你好"}}
+            ]}}),
+            &mut st,
+        )
+        .unwrap();
+        assert_eq!((step.kind.as_str(), step.label.as_str(), step.ok), ("tool", "Write", true));
+        assert_eq!(step.detail, "D:\\repo\\hello.md", "写文件类 detail = file_path");
+        assert_eq!(st.assistant_text, "开始创建文件");
+        assert_eq!(st.files, ["D:\\repo\\hello.md"]);
+        // 同文件去重（MultiEdit 与 Write 打同一文件只记一次）
+        parse_event(&json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"D:\\repo\\hello.md"}}]}}), &mut st);
+        assert_eq!(st.files.len(), 1, "diff 按文件去重");
+        // 非 Write 工具 detail = 紧凑 JSON（截 200）
+        let step = parse_event(&json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"cargo test"}}]}}), &mut st).unwrap();
+        assert_eq!(step.detail, r#"{"command":"cargo test"}"#);
+        assert_eq!(st.files.len(), 1, "Bash 不进 diff");
+
+        // result：产出文本 + token 数；error 时落 error_text
+        parse_event(
+            &json!({"type":"result","subtype":"success","is_error":false,"result":"done","usage":{"input_tokens":120,"output_tokens":45}}),
+            &mut st,
+        );
+        assert_eq!((st.result_text.as_deref(), st.tokens_in, st.tokens_out, st.is_error), (Some("done"), 120, 45, false));
+        let mut err = StreamState::default();
+        parse_event(&json!({"type":"result","subtype":"error_max_turns","is_error":true,"result":"需要权限确认"}), &mut err);
+        assert!(err.is_error);
+        assert_eq!(err.error_text, "需要权限确认");
+    }
+
+    // ---------- 仓库路径前缀校验（验收 3：拒绝越界 artifact） ----------
+
+    #[test]
+    fn under_repo_rejects_outside_paths() {
+        let repo = "D:\\work\\repo";
+        assert!(under_repo(repo, "D:\\work\\repo\\hello.md"));
+        assert!(under_repo(repo, "d:/work/repo/sub/a.rs"), "大小写与分隔符归一");
+        assert!(under_repo(repo, "D:\\work\\repo\\子目录\\文件.md"));
+        assert!(!under_repo(repo, "D:\\work\\repo-evil\\a.md"), "前缀同名字目录是越界");
+        assert!(!under_repo(repo, "D:\\work\\repo"), "repo 本身不是产物");
+        assert!(!under_repo(repo, "E:\\elsewhere\\a.md"));
+        assert!(!under_repo(repo, "..\\..\\escape.md"));
+        assert!(!under_repo("", "D:\\x\\y.md"), "未关联仓库一律拒绝");
+    }
+
+    // ---------- 进程执行（node 假 claude 真 spawn；无 node 跳过，沿 transport 测试口径） ----------
+
+    fn fake_script() -> Option<std::path::PathBuf> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-claude.mjs");
+        path.is_file().then_some(path)
+    }
+
+    fn node_ok() -> bool {
+        Command::new("node").arg("--version").output().map(|o| o.status.success()).unwrap_or(false)
+    }
+
+    fn ready() -> bool {
+        fake_script().is_some() && node_ok()
+    }
+
+    fn spawn_fake(mode: &str, cwd: &Path, timeout: u64) -> Result<ExecOutcome, String> {
+        let script = fake_script().unwrap();
+        let args = vec![script.to_string_lossy().into_owned(), mode.to_string()];
+        run_process("node", &args, cwd, "run-test", "提示词", timeout, &mut |_| {})
+    }
+
+    #[test]
+    fn fake_claude_happy_path_yields_steps_files_and_output() {
+        if !ready() {
+            eprintln!("跳过：node 或 fixture 不可用");
+            return;
+        }
+        let cwd = test_dir("gw-fake-ok");
+        let mut steps = Vec::new();
+        let args = vec![fake_script().unwrap().to_string_lossy().into_owned(), "ok".into()];
+        let out = run_process("node", &args, &cwd, "run-ok", "提示词", 60, &mut |s| steps.push(s)).unwrap();
+        assert_eq!(out.output, "fake claude 已完成 hello.md 的创建", "产出 = result 事件文本");
+        assert_eq!((out.tokens_in, out.tokens_out), (10, 5), "token 数取自 result.usage");
+        assert_eq!(out.files.len(), 1, "diff 取自 Write 的 file_path");
+        assert!(out.files[0].to_lowercase().ends_with("hello.md"), "{:?}", out.files);
+        assert!(under_repo(&cwd.to_string_lossy(), &out.files[0]), "diff 路径落在 cwd 内：{:?}", out.files);
+        assert_eq!(steps.len(), 1, "tool 步骤被回调");
+        assert_eq!(steps[0].label, "Write");
+        let hello = cwd.join("hello.md");
+        assert_eq!(std::fs::read_to_string(&hello).unwrap(), "来自 Nova 的 Claude 运行时。\n", "假脚本真写盘");
+    }
+
+    #[test]
+    fn fake_claude_error_result_fails_the_run() {
+        if !ready() {
+            eprintln!("跳过：node 或 fixture 不可用");
+            return;
+        }
+        let cwd = test_dir("gw-fake-fail");
+        let err = spawn_fake("fail", &cwd, 60).unwrap_err();
+        assert!(err.contains("权限不足"), "is_error 的 result 文案透传：{err}");
+    }
+
+    #[test]
+    fn timeout_kills_the_child_and_reports() {
+        if !ready() {
+            eprintln!("跳过：node 或 fixture 不可用");
+            return;
+        }
+        let cwd = test_dir("gw-fake-sleep");
+        let started = Instant::now();
+        let err = spawn_fake("sleep", &cwd, 1).unwrap_err();
+        assert!(err.contains("运行超时"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(6), "看门狗在时限后立刻杀进程，不等脚本自然结束");
+    }
+
+    #[test]
+    fn cancel_kills_the_child_and_marks_cancelled() {
+        if !ready() {
+            eprintln!("跳过：node 或 fixture 不可用");
+            return;
+        }
+        let cwd = test_dir("gw-fake-cancel");
+        let args = vec![fake_script().unwrap().to_string_lossy().into_owned(), "sleep".into()];
+        let spawner = {
+            let cwd = cwd.clone();
+            let args = args.clone();
+            std::thread::spawn(move || run_process("node", &args, &cwd, "run-cancel", "p", 120, &mut |_| {}))
+        };
+        // 等子进程登记进会话表再取消
+        for _ in 0..50 {
+            if lock(sessions()).contains_key("run-cancel") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(cancel_session("run-cancel"), "会话已登记，取消命中");
+        let err = spawner.join().unwrap().unwrap_err();
+        assert_eq!(err, CANCELLED);
+        assert!(!cancel_session("run-cancel"), "结束后会话已摘除，再取消返回 false");
+    }
+
+    #[test]
+    fn bad_program_is_a_spawn_error() {
+        let cwd = std::env::temp_dir();
+        let err = run_process("nova-definitely-not-a-command-xyz", &[], &cwd, "run-bad", "p", 5, &mut |_| {}).unwrap_err();
+        assert!(err.contains("无法启动"), "{err}");
+    }
+}

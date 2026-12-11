@@ -1,0 +1,20 @@
+{
+  "@context": "http://www.w3.org/ns/anno.jsonld",
+  "type": "Annotation",
+  "motivation": "highlighting",
+  "target": {
+    "selector": [
+      {
+        "type": "TextQuoteSelector",
+        "exact": "embedded browser viewport",
+        "prefix": "le exists to verify the ",
+        "suffix": " pipeline used by the an"
+      },
+      {
+        "type": "TextPositionSelector",
+        "start": 95,
+        "end": 120
+      }
+    ]
+  }
+}

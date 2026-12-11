@@ -1,0 +1,188 @@
+# TASKS.md — 开发任务台账（2026-12-10 收拢）
+
+> 用途：全仓待办唯一台账，收拢自 HANDOFF.md、docs/prd/ 14 份 PRD、容量门遗留、README/负责人侧待办。新待办一律登记于此，防散落。
+> 状态：**待办 / 进行中 / 已办 / 已丢弃**（已丢弃=明确裁定不做，记录防复活）；争议项标 **待确认**（不作自行定性）。
+> 优先级：**P1**=阻塞主线/发布/数据正确性；**P2**=近期批次候选；**P3**=远期、条件性或低优。标注【负责人侧】=需负责人输入/操作；【待裁定】=等负责人拍板；【条件性】=触发条件出现才做。
+> 纪律：本文件只登记不删改其他文件；批次收官时由主 Agent 更新对应行状态。开工核对与状态回写纪律见 CLAUDE.md 规则 8（开工前必核对，完成即回写）。
+
+## 0. 收拢覆盖度声明
+
+| 源 | 覆盖方式 | 结果 |
+|---|---|---|
+| HANDOFF.md（741 行，§0 二次交接 + 0a–0ae 各批 + A–F + §1–§19） | 逐节过，所有「待办/登记/遗留/已知开项/后置清单」逐条抽出（合并去重后成行） | 见 §1–§4 各行「来源」列 HANDOFF 引用 |
+| docs/prd/ 14 份 PRD | 逐份过「待办节/延后项/Non-goals 顺延项」；全部交付型 PRD 的不做项归入已丢弃节或 P3 backlog 合并行 | T-28/T-44~T-61/T-65~T-69 等＋X-11 |
+| 容量门遗留（点名三组） | PerfSearch2 tf-index 后续→T-36/T-37；GateClose 真安装流程→T-06；三红测 s18/s30/s11→T-01/T-02＋D-07 | 5 组全收 |
+| README.md + HANDOFF 负责人侧 | 页面文件→T-07、签名证书→T-05、天擎排除→T-29、域名真值→T-16、POC⑤ 证据→T-04、官网素材→T-75 | 6 组全收 |
+| 补充对账源（超出指定四源，仅用于对账） | FEATURES.md ⬜/🔶 行→T-62~T-65、IMPLEMENTATION-PROGRESS.md→T-40/T-70~T-72、work-os.md→T-27、REBUILD-PLAN.md→T-74/X-10 | 8 行 |
+
+台账合计 **121 行**：待办 80（含待确认 4）/ 进行中 0（W-08/W-09/W-10 三试用债全收口）/ 已办对账 21 / 已丢弃 15。批次级完成史（0a–0ae 各批、docs/review/ 58 份验收报告）不逐条复制，已办节只收「其他来源仍标未完/后置、现已收口」的对账行。
+
+## 1. 待办
+
+### P1（阻塞主线/发布/数据正确性）
+
+| ID | 状态 | 事项 | 来源 | 缘由/优先级 |
+|---|---|---|---|---|
+| T-76 | 已办 | **原生多 Agent 编排（负责人 2026-12-11 定向，最高优先级）**：Nova 内直接派活给 Claude Code / Codex 等 Agent CLI（托管会话、回传结果、写回知识库），用户无需切换终端或切到对应 Agent 界面；含进程生命周期管理、输出流回显、Diff 确认落盘复用 | 负责人 README 指令⑤ | 差异化核心能力；优先于 P2 排期 |
+| T-77 | 待办 | 示例库引导升级（负责人 2026-12-11）：首启「载入示例库」已在位（空态三选一+随包分发），补任务式分步引导——导览读完自动点亮下一步、首次进入各视图气泡讲解、三分钟体验清单化 | 负责人指令「示例库快速完成操作介绍」 | 上手关键路径；P1 后 |
+| T-01 | 已办 | s18-images 红根因诊断：重开实例粘贴图片未落盘（attachCount 2≠3） | HANDOFF §16/§19 CR1 | §19 已实证非懒树因；测试红＋疑功能缺陷 |
+| T-02 | 待办 | s30「在系统中显示」测试修法待裁定：invoke 拦截探针实证不可修，只剩「断言 OS 效应/Rust 侧断言」 | HANDOFF §16/§19 CR1，探针 verify/archive/probe-tauri-invoke.spec.ts | 【待裁定】功能面已有实现与单测，仅断言口径未定 |
+| T-03 | 已办 | 索引 resolve 收尾段被中断后重开库不补跑链接解析（pending 行永久滞留）；最小修法=快照重建发现 pending 行远超悬空设计值时补一次 resolve_targets | HANDOFF §17 待办 | 数据正确性；1M bench 库实证 1057 万链接 0 resolved（本次以同语义 SQL 修数据） |
+| T-04 | 已办 | 阶段 1 POC 第 5 项证据（下载/弹窗/权限处置） | REBUILD-PLAN §4 | poc.ts 已随阶段 1 生产化退役（browser.ts 接管三处置），证据由 s25-browser 下载/_blank 断言承接（AC 段绿） |
+| T-05 | 待办 | 发布工程（原 W5 收尾项）：签名证书→签名/公证/Updater 端点；发布时上传 latest.json 与签名安装包（tauri/electron build 自动出 .sig，私钥 verify/archive/nova-updater.key） | HANDOFF 0s④/0p/§15，README | 【负责人侧输入：证书】阻塞对外分发，不阻塞开发 |
+| T-06 | 已办 | 真安装流程验证（v0.1.0 stable 首发收口）：GitHub Releases 资产齐（exe 135,496,019B+latest.yml 均 200 可下载）→ 本机静默安装（/S exit 0）→ 装机位完整（Nova.exe+resources/nova-core+dist+插件）→ 启动冒烟（进程+窗口 Nova，ProductVersion 0.1.0）→ app-update.yml feed 契约在位 | HANDOFF §15①（GateClose ①） | 首个公开发布 v0.1.0（stable，releaseType=release）已上线；旧 build.N 预发布客户端 semver 自动收到本版 |
+| T-07 | 待办 | 页面文件改自动管理或扩容（现固定 16GB）＋编译期关吃内存常驻程序 | HANDOFF 0z/0ad MemCrashDiag②、REBUILD-PLAN 风险 1 | 【负责人侧】系统级内存提交耗尽是本机构建怪病与卡死总根因（14 天 88 次告警） |
+
+### P2（近期批次候选）
+
+| ID | 状态 | 事项 | 来源 | 缘由/优先级 |
+|---|---|---|---|---|
+| T-08 | 待办 | 设备超限面板按钮接线免登录解绑端点（客户端小批） | HANDOFF 0q | 端点已上线（迁移 0006），仅剩 UI 接线 |
+| T-09 | 待办 | approve_run 微秒 TOCTOU 硬化（rows-affected 判定） | HANDOFF 0v/0w | Automation 登记非阻断；随下个 Rust 批顺手收 |
+| T-10 | 待办 | orchestrator patch_run 无事务回写 | HANDOFF 0u | 登记在案；与 T-09 同面 |
+| T-11 | 待办 | RunPanel 挂载即 sweep（沿 research 启动清扫先例） | HANDOFF 0u | 登记在案 |
+| T-12 | 待办 | W1 扫描间隙亚秒竞态：ReadResult 增 mtime/size | HANDOFF 0c/FEATURES P2 后置清单 | reviewer CR 登记的非阻断残留 |
+| T-13 | 待办 | patchLedgerFresh 尚余约一次 IPC 往返竞争窗口（真原子需 server 账本 CAS，代码有注记） | HANDOFF 0e | 真机联调残留 |
+| T-14 | 待办 | 同步 3 P3 残留：异容文件首同步无引导 / 解绑无本地提示 / 钥匙串单条目跨账号串恢复 | HANDOFF 0e | 三件合一登记，可单小批收 |
+| T-15 | 待办 | 附件（>4MiB 分片）与图片分享后置 | HANDOFF 0c/FEATURES SYNC | P2 提前交付时明确后置 |
+| T-16 | 待办 | API/分享域名=配置占位，负责人填真值 | HANDOFF 0c/0i、平台化 PRD 待办节 | 【负责人侧】SHARE_BASE/资源地址常量已备好 |
+| T-17 | 待办 | 插件共享单 origin 可跨读——放第三方插件前另立决策（按插件划分协议主机/宿主代理读文件） | HANDOFF 0c、plugin.rs 顶部注释、FEATURES | 【待裁定】网络面已封死（CSP connect-src 'none'），放第三方前必须决策 |
+| T-18 | 待办 | 第三方插件开放（依赖 T-17 决策） | FEATURES §8 | 与 T-17 合并跟踪 |
+| T-19 | 待办 | MCP-06 工具 schema 哈希固定＋变更重审批 | HANDOFF 0f/0j/0u、mcp/README 技术债节 | 多批重复登记，安全语义 |
+| T-20 | 待办 | env 明文落盘技术债（MCP stdio 环境变量） | HANDOFF 0f、mcp/README | 技术债登记 |
+| T-21 | 待办 | 长上下文实测（中继透传无截断，未跑大库） | HANDOFF 0k | AI 主线路径验证 |
+| T-22 | 待办 | DDG 真外网直连验证（本机无直连外网，降级语义经 mock 实证） | HANDOFF 0t、IMPLEMENTATION-PROGRESS | 【条件性】待真外网环境冒烟 |
+| T-23 | 待办 | Tavily/Brave 真 Key→research 真上游冒烟 | HANDOFF 0s③/0l/0p/0q | 【负责人侧】本地假端点全链路已过；Key 经设置填入即测 |
+| T-24 | 待办 | 内置技能随包更新不覆盖已有副本（同官方插件语义，需删除重装才升级） | HANDOFF 0m | 升级体验缺口 |
+| T-25 | 待办 | S4 IPC 契约自动生成接入（ts-rs derive 渐进→tauri-specta 最后步；骨架与建议已落） | HANDOFF §12 延续项 | crates.io 403 曾阻塞，nova-mcp 批已证实可达 |
+| T-26 | 待办 | 安装包重打（品牌换标后＋UIPolish 收尾后；里程碑交付口径，electron-builder 阶段 3 切换） | HANDOFF 0ac/0ad | 【负责人侧前置：内存＋退出 dev 实例】0z <4GB rustc 必崩 |
+| T-27 | 待办 | Information Hub 连接器（RSS/GitHub，插件化；上班族/自媒体场景 P1 模块） | HANDOFF 0u④/0v④/0w、work-os.md | 场景覆盖 ◐→✅ 的缺口 |
+| T-28 | 待办 | 定时触发第二批（Automation 触发面；定时任务模式界面已等价迁移） | HANDOFF 0v②/0w、Automation PRD Non-goals、工作模式重构 §0.8 | 界面已就位，能力第二批 |
+| T-29 | 待办 | 天擎目录排除→MSI 重打（或信任 tauri/light 进程后重跑） | HANDOFF 0k/0z/0p | 【负责人侧/IT】注意：Electron 阶段 3 打包链切 electron-builder，MSI 是否仍需要【待确认】 |
+| T-30 | 待办 | 极简审计 10 条清单批量修 | HANDOFF 0j 待办 | 清单出处未随登记落盘【待确认：需先找回清单本体】 |
+| T-81 | 待办 | E2E 存量流转红归因收口：基线复跑（worktree a2bf6d9＋旧断言）已证 s10/s12/s13/s21/s23a/s23b/s24 为存量红（基线同红，非本批回归）；s21/s23a/s23b/s24 已按标签范式重写断言并复跑全绿。仍待归因 = s10/s12/s13（基线同红的存量流，疑环境/时段相关）＋ s11×2（假/真 claude 全链「反馈后 completed」null；真 CLI 依赖本机 claude）；s18/s30 为既有 T-01/T-02 红 | W-07 收口批 E2E 全电池（27 绿）＋基线判别复跑（7 红同现）＋重写后复跑（s21/s23a/s23b/s24 4 绿） | 【待归因】s10/s12/s13/s11×2；红不计入回归基线回退 |
+
+### P3（远期/条件性/低优）
+
+| ID | 状态 | 事项 | 来源 | 缘由/优先级 |
+|---|---|---|---|---|
+| T-31 | 待办 | ui5 补窗口边缘缩放断言＋删 --nova-size-tabbar 死 token | HANDOFF 0g | 小扫尾 |
+| T-32 | 待办 | AI 技能 triggers 自动建议 | HANDOFF 0g/0j | 体验增强 |
+| T-33 | 待办 | embedding 模型质量对标（口语化语义桥接仍依赖模型端点质量） | HANDOFF 0j | N4 落地后遗留的质量项 |
+| T-34 | 待办 | webfetch 理论 DNS 重绑定窗口（彻底闭合需自定义解析器客户端） | HANDOFF 0l | 全量公网 IP 判定已缓解 |
+| T-35 | 待办 | PDF 深度提取（CID/Type0 中文字体按单源跳过） | HANDOFF 0l | 已知限制 |
+| T-36 | 待办 | tf-index 早停界安全余量 1.01/0.99——未来换 FTS 列/列权时重审 | HANDOFF §18③（PerfSearch2 后续） | 【条件性】账目真值单测锁定 |
+| T-37 | 待办 | 迁移 V22 大库首开耗时进度事件上报（1M 级 ≈1-2h 一次性，现口径「首开吸收」） | HANDOFF §18④ | 体验项 |
+| T-38 | 待办 | Electron 壳 nova:// 越界闸改 `appDist + path.sep` 前缀判 | HANDOFF §19 CR 非阻断 | 小加固 |
+| T-39 | 待办 | 清理 verify/run-review/e2e/s11|s10 被孤儿进程句柄锁死的旧目录（重启后执行；spec 已换 stage 名绕开） | HANDOFF §19 环境遗留 | 环境清理 |
+| T-40 | 待办 | AgentGateway CR 两件：under_repo 路径校验增 `..` 段拒绝或 canonicalize＋单测；Windows 取消改 taskkill /T /F 或 Job Object＋shim 取消单测 | IMPLEMENTATION-PROGRESS CR 登记 | 非阻断 CR |
+| T-41 | 待办 | 接 SMTP 后加 per-(user,device) 发码上限 | HANDOFF 0q | 【条件性】依赖 SMTP 接入 |
+| T-42 | 待办 | 编辑器偏好「对话框内实时预览」（保存即生效已满足验收） | HANDOFF §14③ | 体验项 |
+| T-43 | 待办 | writeModel invoke 拒绝路径静默吞改显式报错（App.tsx:857-860） | HANDOFF 0ad MemCrashDiag⑥ | 可选加固 |
+| T-44 | 待办 | /compact 摘要卡「查看原文」钮 | HANDOFF 0x③、ChatReview PRD | 【待裁定】后置与否待负责人 |
+| T-45 | 待办 | compact_of 列以游标等价实现——PRD 文本修订对齐 | HANDOFF 0x② | 仅文档修订 |
+| T-46 | 待办 | ai_import_run（Run 导入会话，ChatReview AC10 后置；现仅 db.rs:442 注释） | HANDOFF 0x | 功能缺口 |
+| T-47 | 待办 | steps 持久化 240 字/条截断——登记体积观察点 | ChatReview PRD 裁定补充 4 | 观察项，超限再议 |
+| T-48 | 待办 | PicGo 官方插件（图片管线第二波；paste_image_policy=pigco 档已留禁用位） | HANDOFF 0y、编辑增强 PRD | 插件化路线 |
+| T-49 | 待办 | TOC / 脚注 | HANDOFF 0y、编辑增强 PRD Non-goals | backlog |
+| T-50 | 待办 | nova-asset SVG 策略备忘（安全口径成文） | HANDOFF 0y | SVG 已在协议白名单，策略待成文 |
+| T-51 | 待办 | 未复现「后端 CPU 风暴」若再现：按 watch.rs/vault.rs 自写标记链路排查（命令级无日志=观测缺口） | HANDOFF 0ae | 【条件性】 |
+| T-52 | 待办 | Bots 最小版（SOUL.md 自维护记忆＋常驻会话） | HANDOFF 0aa 路线排序 | 路线 2，排序在文内批注后 |
+| T-53 | 待办 | 文内批注（批注架＋一键发回，与 DiffView 行级批注并存） | HANDOFF 0aa 路线排序 | 路线 1 |
+| T-54 | 待办 | Parallel UI（子 agent 活状态块＋全局运行坞） | HANDOFF 0aa 路线排序 | 路线 3 |
+| T-55 | 待办 | Plugins 贡献点全量对齐（orca 式；manifest 视图贡献 v0 已落） | HANDOFF 0aa 路线 4、工作模式重构 修订一 3 | 路线 4 |
+| T-56 | 待办 | Codex 适配器（AgentGateway trait 留位未实现） | AgentGateway PRD Non-goals | 外部适配器第二例 |
+| T-57 | 待办 | Projects/Tasks backlog：工作流联动（P7 已落地未接）/ Agent 执行联动（agent_status 预留）/ 甘特图 / 日历周·年视图 / 任务提醒通知 / 项目模板 / 团队协作 UI（members 字段预留）/ 子任务多层 / 看板列内排序 | Projects-Tasks PRD Non-goals | 合并登记；前两项前置已落地可提前 |
+| T-58 | 待办 | Automation backlog：循环/并行节点 / 画布编辑器（后置官方插件）/ 跨库工作流 / 通知推送 / 模板市场与导入导出 / 事件重放与补偿事务 / Webhook 外部事件源 | Automation PRD Non-goals | 合并登记 |
+| T-59 | 待办 | Learning Center backlog：EPUB/视频/音频资料 / 间隔重复算法 / 选择题测验 / 学习统计报表 / 多资料混合计划 | LearningCenter PRD Non-goals | 合并登记 |
+| T-60 | 待办 | 编辑器 backlog：块引用 / Callout / Mermaid / pptx 预览与 `![[嵌入]]` 语法 / FilePreview 切 nova-asset 通道 / 图片压缩与缩略图 / 表格重做 / 双链格式批量互转 | 编辑增强 PRD Non-goals、HANDOFF 0t② | 合并登记 |
+| T-61 | 待办 | skills backlog：技能参数配置 UI / `/` 拼音过滤 / 跨库技能同步 / workflow 引擎执行 | skills 重做 PRD Non-goals | 合并登记 |
+| T-62 | 待办 | 检索 backlog：结构化查询语法（SRCH-KW-01）/ 字符区间定位（SRCH-FULL-02）/ 完整多条件面板（SRCH-FILTER-01）/ 最近打开（SRCH-HIST-01） | FEATURES §3 | 合并登记 |
+| T-63 | 待办 | 图谱 backlog：筛选（GRAPH-VIEW-01）/ LOD 与视口裁剪（-02）/ 时间轴生长 / 聚类孤岛 / 三跳关系查询 | FEATURES §4 | 合并登记 |
+| T-64 | 待办 | 组织 backlog：属性类型与校验（ORG-PROP-02）/ 标签重命名合并（ORG-TAG-02）/ 集合查询视图 / 文档模板 / 扩展面板日历与热力图（SYS-EXT-01） | FEATURES §1 | 合并登记 |
+| T-65 | 待办 | M2~M7 远期功能面（未排期）：多语言 / 无障碍 / 低内存模式 / 性能诊断面板 / 多窗口 / 历史版本同步 / 离线编辑专项队列 / MCP Server 写授权与审计 / OPEN-API·CLI / 导出 Word·PDF·HTML / nova:// 协议 / AI 自动整理与分析（M4-M5）/ AI 记忆与批量（M5）/ 高级路由与多 Agent 并发（M6）/ Team 知识空间（M7）/ 套餐展示与计量计费生命周期 | FEATURES 各域 ⬜ 行、BIZ 节 | 合并登记；M2~M7 编号沿用 30 号口径 |
+| T-66 | 待办 | E2E 加密与恢复密钥方案（ADR-027 与 16 号 §7 顺延独立里程碑） | HANDOFF 0c、平台化 PRD 待办节 | 云同步后安全里程碑 |
+| T-67 | 待办 | 云服务远期规划 | 负责人指令 | 【条件性】负责人供渠道/密钥后另立波次 |
+| T-68 | 待办 | server AI 真实上游联调(NOVA_AI_UPSTREAM_BASE_URL/API_KEY 环境接缝已留,无真值) | 负责人指令 | 【负责人侧输入】 |
+| T-69 | 待办 | AI 面板托管模型「需托管」标注(另波) | 负责人指令 | 另波 |
+| T-70 | 待办 | P3 Knowledge 补齐（Organization 技能化） | IMPLEMENTATION-PROGRESS P3 | 场景模块后置项 |
+| T-71 | 待办 | 远程 Connector（局域网先行已裁定） | HANDOFF 0v⑤、IMPLEMENTATION-PROGRESS P8 | P8 |
+| T-72 | 待办 | Mobile/中继（P9） | HANDOFF 0u⑤、IMPLEMENTATION-PROGRESS P9 | 【待裁定】依赖负责人产品决策 |
+| T-73 | 待办 | mac/Linux 构建验证与签名公证（首发收缩 Windows+NSIS 后暂停，何时恢复听负责人） | HANDOFF 0r/0s② | 【待裁定】 |
+| T-74 | 待办 | 剪藏 Chrome 扩展（延后独立立项；握手=本地 loopback http+token 备选） | REBUILD-PLAN §4/§7、FEATURES | 负责人裁定延后 |
+| T-75 | 待办 | 官网/博客站建设 | 负责人指令 | 远期 |
+| T-76 | 待办 | DocBar 分享入口 UI 回归（账号功能上线时一并恢复；后端 /v1/shares 与命令保留未删） | HANDOFF 0ab④ | 【条件性】随账号功能上线 |
+
+### 待确认（争议项，不作定性）
+
+| ID | 状态 | 事项 | 来源 | 缘由 |
+|---|---|---|---|---|
+| T-77 | 待确认 | MCP server 真机端到端冒烟（0k 登记）是否已被 nova-mcp 批覆盖（Claude Code 真连两次命中合成库） | HANDOFF 0k 待办 vs 0u | 如指内嵌 MCP 通道则仍未冒烟，需负责人定口径 |
+| T-78 | 待确认 | 30 号路线文档修订（M2 重编号＋ADR-041 时点；PRD 待办节指定负责人修订）在 Electron 迁移线下是否仍执行 | 平台化 PRD 待办节 vs REBUILD-PLAN v2 | 迁移线可能取代 Tauri 路线文档口径 |
+| T-79 | 待确认 | FTS/全量切片瓶颈「进 nova-bench 正式场景」（0n③）是否已由容量门 bench 六项场景覆盖 | HANDOFF 0n③ vs §17/§18 bench REPORT | REPORT 已含检索/save 场景，是否另有专项清单待核对 |
+| T-80 | 待确认 | MemCrashDiag 诊断报告全文（「见 agent 留痕」）是否需要落盘归档 | HANDOFF 0ad⑥ | 报告本体未在 docs/review/ 找到对应文件 |
+
+## 2. 进行中
+
+| ID | 状态 | 事项 | 来源 | 缘由 |
+|---|---|---|---|---|
+
+
+## 3. 已办对账
+
+| ID | 状态 | 事项 | 来源 | 收口证据 |
+|---|---|---|---|---|
+
+| D-01 | 已办 | 免登录解绑端点（两段式，迁移 0006） | HANDOFF 0c/0e/0f 登记、FEATURES P2 后置清单首项仍列 | 0q：server 34 单元+24 集成全绿（FEATURES 该行滞后，随下次刷新修订） |
+| D-02 | 已办 | server 集成测试 Docker+Postgres 补跑 | HANDOFF 0c/0p 登记 | 0e：便携 navo-pg@54329，28+12 全绿 |
+| D-03 | 已办 | relay 双 /v1 修复（relayPath 按 base path 剥离） | HANDOFF 0n① | piRuntime.test 6 条回归锁定 |
+| D-04 | 已办 | NSIS 重打＋research 狗粮补跑 | HANDOFF 0n② | 2026-12-05 02:29 版真安装全链路零缺陷 |
+| D-05 | 已办 | 客户端权益感知批（原 0k 后置批） | HANDOFF 0k 待办 | 0p：CDP ent-check 18/18 |
+| D-06 | 已办 | E2E 红 s2/s7/s17/s19（懒树折叠行不在 DOM） | HANDOFF §16 红清单 | §19 CR1：FileTree activePath 祖先自动展开，四场景复绿 |
+| D-07 | 已办 | E2E 红 s11（夹具旧仓路径＋h2 选择器吃输入） | HANDOFF §16/§19 | §19 CR4 三件修复，s11 两用例全绿 |
+| D-08 | 已办 | E2E 红 s31（断言笔误＋未导航「关于」组） | HANDOFF §15/§16 | §19 CR5 修正复绿 |
+| D-09 | 已办 | E2E 红 s22/s23b（右键菜单取值 null/胶囊交接未进文本，§17 归因待回退基线） | HANDOFF §17② | §19 复跑 s22/s23a/s23b/s27 全绿 4/4 |
+| D-10 | 已办 | 1M 档补录＋dump cmp BYTE-IDENTICAL＋临时目录清理 | HANDOFF §18①②/§19 CR2/CR3 | samples/1m-tf 六项回填；run-search-1210/home-dump-* 已清 |
+| D-11 | 已办 | 右侧日期组件＋s23.1 断言补齐（0ad 挂起批两件） | HANDOFF 0ad、工作模式重构 修订七 | 随批落地，s27 绿 |
+| D-12 | 已办 | 容量门收官（PerfSearch2/GateClose 主线）：检索 p95 169.1ms@1M 首次过线、冷启动两档全过线、六项三档全绿 | HANDOFF §17/§18/§19、README、verify/bench/REPORT.md | 阶段 0 终验 PASS；遗留项已逐条入台账（T-03/T-36/T-37/T-06） |
+| D-13 | 已办 | 大规模压测顺延项（平台化 PRD「M2 大规模压测顺延」） | 平台化 PRD | 由 Electron 容量合同六项三档（100k/300k/1M）收官覆盖 |
+| D-14 | 已办 | CrashGuard 崩溃上报批（panic hook/log_crash/RunEvent/server crash 端点/CPU 两小源/s26） | W-02 遗留行 | 六波收官 58123a6 提交并推送；reviewer PASS 在案 |
+| D-15 | 已办 | UIPolish 四件修正批（知识库图标/SearchDialog/专注归位/⛶ 正交） | W-03 遗留行 | c87dd54 提交推送；安装包重打仍待（T-26） |
+| D-16 | 已办 | TASKS.md 台账建立＋文档清理审计清单 28 项 | 负责人 Q1/Q2 裁定、TasksLedger | 111 行四态收拢；审计待负责人勾选（§5） |
+| D-17 | 已办 | 阶段 1 嵌入式浏览器（web://state 红根因=QA 旧 exe 枚举回落＋存库 fs 断言＋s24 复跑＋HANDOFF §20） | W-01/W-05 | BrowserFix 交付；98bd0c9 提交推送 |
+| D-18 | 已办 | 优化轮四件（TASKS 台账 111 行＋28 项审计/划线胶囊三件/面板四件/chrome 三件） | W-04 | FixCapsule/FixPanels/FixChrome/TasksLedger 四路并行交付；98bd0c9 收录 |
+| D-19 | 已办 | 阶段 2 划线收藏（隔离世界注入高亮/W3C 双锚点/模糊回退还原 100%/划线入库；零 Rust 改动） | W-06 | HighlightPhase2 交付＋CR-1 跨 key 断言收口；fa15331a 提交 |
+| D-20 | 已办 | 文档漂移清理（README 三工作区/基线 2026-12-10/ARCHITECTURE 迁移态/PRD 标注 14 份/desktop-README/CLAUDE 规则 7） | DocsSweep＋DocsRetire＋Main | 30371d1＋a99bcc2 提交推送 |
+| D-21 | 已办 | 统一标签页架构（W-07 收口）：六钮（AI助手/定时任务/任务清单/项目/主页/全局图谱）全改「开标签页」（`tool:` 伪标签，单实例聚焦），work_mode 整屏模式语义退役（Rust settings 字段一并撤除，存量落盘键由 serde 忽略）；知识库钮 = 聚焦笔记标签（无则主页兜底）；全局图谱由覆盖视图改标签（graphOpen/pluginView 会话态撤除）；列1 面板列拖柄 200–420 常在（笔记/AI 标签在场即可拖，宽度沿 settings.sidebar_width 落盘）；学习标签右缘挂讲解坞（唯一右槽例外） | 负责人 2026-12-10 两项 UI 布局指令（W-07） | tsc ×2 0 / node --test 320 全绿（store 工具标签新用例＋tabLayout 排除断言）/ desktop 13 单测 / cargo settings 19 绿 / E2E 全电池 27 绿＋s22/s23 断言重写与 s21/s23/s24 复跑 4 绿（坞交接=新开笔记标签+1、六钮单实例、外链=应用内网页标签）；截图 verify/run-review/e2e/shots/s23a-tab-*.png（六标签各一）、s22-col1-{before,after}-drag.png（列1 拖动前后）、s22-tab-graph.png |
+| D-22 | 已办 | W-09 永久删除卡死（Electron 层）：删除路径子树级自写登记（begin/end_delete + is_self_write 祖先匹配）+ watcher 压制；2100 文件实测 eval 峰 619→195ms、get_settings 875→352ms、>500ms 样本 8→0 | DeleteFix 交付、s28 ①c 断言收口 | 根因=自写窗口盖不住逐子项 fs 事件→vault-fs-changed 风暴；非 RPC 串行（sidecar 每请求一线程已证） |
+| W-08 | 已办 | 划线收藏真实页面无反应：SPA 水合竞态有界重试（6×700ms）+ 真页口径 E2E s33 | 8c906c4 交付 | fixture 与真页双绿（划线真页修复批） |
+| W-09 | 已办 | 永久删除失败+二次确认取消无效：根因=试用窗口跑的 QA exe（21:33）早于 DeleteFix（23:25），watcher 风暴未修→事件洪泛冻结 UI。重建 sidecar（09:19）部署 QA 路径并重启窗口；直连取证 2000 文件/20 子目录 delete_permanent_path 537ms 真删零卡死（verify/permdelete-qa-check.mjs）；delete 单测 5/5 绿 | 负责人复测报失败 | 旧二进制错峰为根因；新 exe 已在用 |
+| W-10 | 已办 | 标签溢出挤掉窗口三键：标签条三键保留区恒定+标签收缩+滚轮横滚，16 标签实测三键常在 | TabOverflowFix 批 | tsc/typecheck 绿＋新窗口可复测 |
+| D-23 | 已办 | 删除交互重建（负责人裁定）：弹窗 Portal 脱离面板层叠上下文（CDP elementFromPoint 实证按钮被 Milkdown DOM 拦截——FloatCard 原语根治，MoveDialog 同步迁移）+ 去全屏灰罩 + 配置矩阵（确认关=任何方式不弹窗直删）+ 永久删除语义改「移入系统回收站」（SHFileOperationW FOF_ALLOWUNDO，失败退物理删除；purge_trash 同步）+ 键位 Del/Shift+Del/Ctrl+D + 设置文案新语义 | 负责人试用复测（按钮失灵/灰罩/永久删除语义） | 矩阵实测 5/5（verify/delete-matrix-check.mjs：四组合+键位）；cargo delete 5/5；tsc 0；e5ca348 |
+| D-24 | 已办 | 快速反馈入口（负责人指令）：左下角反馈按钮+FloatCard 浮层（类型/描述/环境信息）+双出口（GitHub Issue 预填跳转/飞书表单占位跳转——表单链接待负责人提供后替换 feedback.ts 常量） | 负责人指令 | tsc 0 / desktop typecheck 0 / node --test 334 含新增 4 例；ba698e6 |
+| D-25 | 已办 | 右上角 GitHub Mark 钮（收起钮与最小化之间，openWebTab 应用内直达仓库）+ 有更新时⬇下载钮 + 设置-关于更新源配置（GitHub/国内镜像 gitee 动态 feed：latest release 解析 tag→releases/download/<tag>/）+ AppSettings.update_source | 负责人指令（README 宣传批同源） | tsc ×2 / desktop typecheck 0 / desktop node --test 16/16 / app 429/429 / cargo settings 20/20；6a2d45c |
+| D-26 | 已办 | T-76 多 Agent 编排 MVP：agent_spawn/status/kill/save_result 进 nova-core dispatch——只读白名单 spawn `claude -p` stream-json（红线加固：CLI 无 Write/Edit，写盘必经 agent_save_result Diff 确认唯一落盘）、任务内存登记+`agent-task` 通知行推前端、AI 标签页派活入口/运行卡/DiffView；ClaudeGateway 复用 12-07 网关 run_process | 负责人最高优先级指令（T-76） | cargo agent 19/19＋真冒烟 PASS（spawn→done→tokens，库零改动）；T76Orch 交付，主树合并验收；34257a7 |
+| D-27 | 已办 | T-03 resolve 收尾中断补跑：index.rs spawn_backlog_resolve（pending>悬空设计值 1000 阈值→DISTINCT target 游标分批幂等补解析，复用 vault-index-progress/done 进度，每库每进程一轮防空转），vault.rs 三收口出口统一挂钩 | HANDOFF §17 待办（数据正确性） | 中断复现单测绿（乙/占位 1002 条重开补跑转正+真悬空保持+done 恰 1 次）；cargo backlog 2/2＋resolve 7/7＋全模块 76/76；T03Res 交付合并；34257a7 |
+| D-28 | 已办 | T-01 s18-images 红归因收口：根因=测试缺陷（⑥重开步复用已入库 PNG，哈希去重零落盘 attachCount 2≠3；产品粘贴链路正常），⑥改贴全新 PNG 复跑绿 | HANDOFF §16/§19 CR1（T-01） | s18 复跑绿＋tsc 0＋node 429/429；T01Img 交付；0010a7e |
+| D-29 | 已办 | release 资产自愈：electron-builder 半截发布实证（build.9/10 仅 blockmap 落地，exe/latest.yml 缺失）→ CI ensure-assets job 校验缺件补传+终校验；gitee-release job（同 tag release+产物上传，GITEE_TOKEN 未配自动跳过）；GitHub chrome 钮改系统默认浏览器（负责人裁定） | 负责人指令「release 要有安装 exe」 | expanded_assets 实证 build.9/10 缺件；YAML_OK；296846d |
+
+## 4. 已丢弃（明确裁定不做，记录防复活）
+
+| ID | 状态 | 事项 | 来源 | 裁定缘由 |
+|---|---|---|---|---|
+| X-01 | 已丢弃 | 导入/导出为 Markdown/导出整库/整库备份/Office·PDF 只读索引 | ADR-039/040、README 硬规则 5、FEATURES IMP 行 🚫 | 数据所有权=库即文件夹；取消项不得复活 |
+| X-02 | 已丢弃 | 源码模式编辑 | ADR-038、FEATURES | 裁定取消 |
+| X-03 | 已丢弃 | Rooms（bot 群聊） | HANDOFF 0ab 登记 | 依赖 Bots，负责人裁定先不做 |
+| X-04 | 已丢弃 | 0aa「会话=笔记同标签体系」混排设计 | HANDOFF 0ab（65b9b09 后按原型改造） | 被 0ab 原型定稿取代；会话不再进笔记标签条 |
+| X-05 | 已丢弃 | 阅读视图批（工作模式重构 修订六：openLink 分流 reader＋ReaderView） | HANDOFF 0ad 挂起批、工作模式重构 §12 | 被 Electron 阶段 1「阅读视图退役」取代（REBUILD-PLAN §2：fetch 抓取管线退役，提取迁注入式） |
+| X-06 | 已丢弃 | 内存泄漏修复批 | HANDOFF 0ad 挂起批 | MemCrashDiag 诊断证伪：Nova 无泄漏；判型系统级内存提交耗尽，缓解=负责人侧（T-07） |
+| X-07 | 已丢弃 | S17④「Key 绑定地址主机」强校验 | HANDOFF §14② | 随 AI 多模型档案制退役；替代口径=换端点后「测试连接」直测兜底 |
+| X-08 | 已丢弃 | 设置页装/停技能后坞内选择器不刷新 | HANDOFF 0m① | 0q skills 交互重做移除技能下拉（改 `/` 唤起），该缺口随形态消失 |
+| X-09 | 已丢弃 | 「八组」设置重组 PRD 前提修正 | HANDOFF 0t③ | 前提有误（技能/MCP 早已并入 AI 组，页签化意图已达成），留档 |
+| X-10 | 已丢弃 | orca 地基方案（REBUILD-PLAN v1） | HANDOFF §16、REBUILD-PLAN 头注 | 负责人裁定不基于 orca、就地迁移；v1 归档 git 历史 |
+| X-11 | 已丢弃 | 自动读书摘要/自动全书笔记 | LearningCenter PRD Non-goals | 永久拒（违背「帮理解而非代思考」原则） |
+| X-12 | 已丢弃 | 不支持 function calling 的本地模型提供 chat 工具能力 | HANDOFF 0k、ADR-053 | 已知代价，接受；write 不受影响 |
+| X-13 | 已丢弃 | s16 偶发丢反馈的产品代码修复 | HANDOFF 0ad⑥/MemCrashDiag⑥ | 根因=环境级 vite 全页 reload 竞态（两次现场捕获＋24/24 循环零丢失）；裁定产品不修，幂等重试已加 |
+| X-14 | 已丢弃 | 目录右键「新建」项 | 六项打磨 PRD 范围 3 | 负责人撤销 |
+| X-15 | 已丢弃 | 分屏自动触发（双链自动分列） | 工作模式重构 §0.5/修订一 | 推翻 0g 旁边窗格打开；手动分屏能力保留 |
+

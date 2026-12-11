@@ -1,0 +1,540 @@
+/* ==========================================================================
+   Nova 编辑器与图谱样式（24 §8 编辑器排版、§9 图谱视觉、§1.0 v3）
+   范围：Milkdown Crepe（.crepe-wrap）及其派生浮层、双链 / 标签装饰、AI 消息 Markdown（.nova-md）。
+   加载顺序：必须晚于 @milkdown/crepe 的主题 CSS（由 main.tsx 在其后 import）。
+   约定：先走 --crepe-* 变量映射（24 §11.3 第 4 条），变量够不到的才写最小覆盖；
+         编辑器与图谱 Token 的取值统一在 tokens.css，这里只有引用。
+   ========================================================================== */
+
+/* 专注模式：行宽放宽到 880 */
+.nova-focus .crepe-wrap {
+  --nova-size-editor-measure: var(--nova-size-measure-focus);
+}
+
+/* ---------- Crepe 变量映射 ---------- */
+.crepe-wrap .milkdown {
+  --crepe-color-background: transparent;
+  --crepe-color-surface: var(--nova-color-surface-raised);
+  --crepe-color-surface-low: var(--nova-color-bg-subtle);
+  --crepe-color-on-background: var(--nova-color-editor-text);
+  --crepe-color-on-surface: var(--nova-color-editor-text);
+  --crepe-color-on-surface-variant: var(--nova-color-editor-marker);
+  /* outline 同时驱动列表标记、工具条图标与分隔线，取次级色 */
+  --crepe-color-outline: var(--nova-color-editor-marker);
+  --crepe-color-primary: var(--nova-color-editor-link);
+  --crepe-color-secondary: var(--nova-color-surface-raised);
+  --crepe-color-on-secondary: var(--nova-color-editor-marker);
+  --crepe-color-inverse: var(--nova-color-editor-text);
+  --crepe-color-on-inverse: var(--nova-color-surface-raised);
+  --crepe-color-inline-code: var(--nova-color-editor-code-text);
+  --crepe-color-inline-area: var(--nova-color-editor-code-bg);
+  --crepe-color-error: var(--nova-color-danger-default);
+  --crepe-color-hover: var(--nova-color-interact-hover);
+  --crepe-color-selected: var(--nova-color-editor-selection);
+  --crepe-font-default: var(--nova-font-editor);
+  /* 标题与正文同一系统字体栈：Crepe 默认是 Noto Serif 衬线，必须映射掉 */
+  --crepe-font-title: var(--nova-font-editor);
+  --crepe-font-code: var(--nova-font-mono);
+  --crepe-shadow-1: 0 0 0 1px var(--nova-color-border-default), var(--nova-shadow-card);
+  --crepe-shadow-2: 0 0 0 1px var(--nova-color-border-default), var(--nova-shadow-card);
+}
+
+/* ---------- 正文：字号/行高/字体走编辑器偏好 token（设置中心批 2026-12-09），行宽 720，段间距 0.75em ---------- */
+.crepe-wrap .milkdown {
+  max-width: var(--nova-size-editor-measure);
+  min-height: 60vh;
+  margin-inline: auto;
+  font-size: var(--nova-size-editor-body);
+  line-height: var(--nova-editor-line-height);
+}
+.crepe-wrap .milkdown .ProseMirror {
+  padding: 0;
+  caret-color: var(--nova-color-editor-caret);
+}
+.crepe-wrap .milkdown .ProseMirror p {
+  margin: 0.75em 0;
+  padding: 0;
+  line-height: var(--nova-editor-line-height);
+}
+.crepe-wrap .milkdown .ProseMirror strong {
+  font-weight: 600;
+}
+
+/* 标题：字重 600、无字距、不用颜色分层；上下间距按 1.5 : 0.6 逐级递减 */
+.crepe-wrap .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.crepe-wrap .milkdown .ProseMirror h1 {
+  font-size: 30px;
+  line-height: 1.35;
+  margin: 0 0 8px;
+}
+.crepe-wrap .milkdown .ProseMirror h2 {
+  font-size: 22px;
+  line-height: 1.4;
+  margin: 1.5em 0 0.6em;
+}
+.crepe-wrap .milkdown .ProseMirror h3 {
+  font-size: 18px;
+  line-height: 1.5;
+  margin: 1.3em 0 0.52em;
+}
+.crepe-wrap .milkdown .ProseMirror h4 {
+  font-size: 15.5px;
+  line-height: 1.5;
+  margin: 1.1em 0 0.44em;
+}
+.crepe-wrap .milkdown .ProseMirror :is(h5, h6) {
+  font-size: 15.5px;
+  line-height: 1.5;
+  margin: 1em 0 0.4em;
+}
+
+/* 列表：每级缩进 24px，标记取次级色（经 --crepe-color-outline） */
+.crepe-wrap .milkdown .milkdown-list-item-block li {
+  margin: 0.3em 0;
+}
+.crepe-wrap .milkdown .milkdown-list-item-block li p {
+  margin: 0;
+}
+/* 标记列 24 + 间距 10 = 内容偏移 34；子列表回拉 10，使子级标记比父级标记右移 24 */
+.crepe-wrap .milkdown .milkdown-list-item-block .children > .milkdown-list-item-block {
+  margin-left: -10px;
+}
+.crepe-wrap .milkdown .milkdown-list-item-block .list-item:has(.label.checked) > .children {
+  color: var(--nova-color-text-tertiary);
+  text-decoration: line-through;
+}
+
+/* 引用：左 3px 边框，无背景、无斜体，左内边距 14，上下外边距 16 */
+.crepe-wrap .milkdown .ProseMirror blockquote {
+  margin: 16px 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--nova-color-editor-quote-border);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font-style: normal;
+}
+.crepe-wrap .milkdown .ProseMirror blockquote::before {
+  content: none;
+  display: none;
+}
+.crepe-wrap .milkdown .ProseMirror blockquote p {
+  margin: 0;
+  line-height: 1.85;
+}
+.crepe-wrap .milkdown .ProseMirror blockquote p + p {
+  margin-top: 8px;
+}
+.crepe-wrap .milkdown .ProseMirror :is(blockquote, blockquote p, blockquote li, blockquote em) {
+  font-style: normal;
+}
+.crepe-wrap .milkdown .ProseMirror blockquote blockquote {
+  margin: 8px 0 0;
+  padding-left: 12px;
+  border-left-color: var(--nova-color-border-default);
+}
+
+/* 行内代码：浅底 + 4px 圆角（颜色与字体经变量映射） */
+.crepe-wrap .milkdown .ProseMirror code {
+  padding: 1px 5px;
+  background: var(--nova-color-editor-code-bg);
+}
+
+/* 代码块：surface.sunken 底 + 8px 圆角 + 等宽 13.5/1.65 + 横向滚动；语言输入与复制按钮沿用 Crepe */
+.crepe-wrap .milkdown .milkdown-code-block {
+  margin: 12px 0;
+  padding: 12px 16px 16px;
+  border-radius: 8px;
+  background: var(--nova-color-editor-code-sunken);
+}
+.crepe-wrap .milkdown .milkdown-code-block .language-button {
+  background: var(--crepe-color-surface);
+}
+.crepe-wrap .milkdown .milkdown-code-block-placeholder {
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+/* CodeMirror 自带暗色主题（类名随机构造，无法按类名覆盖），统一到 Token：
+   底色取 surface.sunken，代码文字统一墨色（与原型一致） */
+.crepe-wrap .milkdown .milkdown-code-block .cm-editor {
+  background: transparent;
+  color: var(--nova-color-editor-text);
+}
+.crepe-wrap .milkdown .milkdown-code-block .cm-scroller {
+  overflow-x: auto;
+  font-family: var(--crepe-font-code);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.crepe-wrap .milkdown .milkdown-code-block .cm-content {
+  caret-color: var(--nova-color-editor-caret);
+}
+.crepe-wrap .milkdown .milkdown-code-block .cm-content span {
+  color: inherit;
+}
+.crepe-wrap .milkdown .milkdown-code-block .cm-editor :is(.cm-cursor, .cm-dropCursor) {
+  border-left-color: var(--nova-color-editor-caret);
+}
+.crepe-wrap .milkdown .milkdown-code-block .cm-gutters {
+  border-right: none;
+  background: transparent;
+  color: var(--nova-color-text-tertiary);
+}
+.crepe-wrap .milkdown .milkdown-code-block .cm-editor :is(.cm-activeLine, .cm-activeLineGutter) {
+  background: transparent;
+}
+.crepe-wrap .milkdown .milkdown-code-block .cm-editor.cm-focused .cm-selectionLayer .cm-selectionBackground,
+.crepe-wrap .milkdown .milkdown-code-block .cm-editor .cm-selectionBackground,
+.crepe-wrap .milkdown .milkdown-code-block .cm-editor .cm-content ::selection {
+  background: var(--nova-color-editor-selection);
+}
+.crepe-wrap .milkdown .milkdown-code-block .cm-tooltip {
+  border: 1px solid var(--nova-color-border-default);
+  background: var(--nova-color-surface-raised);
+  color: var(--nova-color-editor-text);
+}
+.crepe-wrap .milkdown .milkdown-code-block .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--nova-color-accent-subtle);
+  color: var(--nova-color-editor-text);
+}
+
+/* 表格：表头浅底、行高 36、仅横向分隔线；超宽时在表格容器内横向滚动 */
+.crepe-wrap .milkdown .milkdown-table-block {
+  margin: 12px 0;
+}
+/* 右 / 下留 16px 给 Crepe 的「加行 / 加列」按钮（按钮一半在表格外），再用负外边距补回占位 */
+.crepe-wrap .milkdown .milkdown-table-block .table-wrapper {
+  overflow-x: auto;
+  margin: 0 -16px -16px 0;
+  padding: 0 16px 16px 0;
+}
+.crepe-wrap .milkdown .milkdown-table-block :is(th, td) {
+  height: 36px;
+  padding: 6px 12px;
+  border: none;
+  border-bottom: 1px solid var(--nova-color-border-default);
+}
+.crepe-wrap .milkdown .milkdown-table-block th {
+  background: var(--nova-color-bg-subtle);
+  font-weight: 500;
+  text-align: left;
+}
+.crepe-wrap .milkdown .milkdown-table-block :is(th, td) p {
+  margin: 0;
+  line-height: 24px;
+}
+
+/* 大纲跳转到的标题短暂高亮：走 Web Animations API（MarkdownEditor gotoHeading），
+   不再用临时 class——class 会被 PM 的 DOMObserver 当外来变更重绘抹掉 */
+
+/* ---------- 双链与标签装饰（editorWiki.ts 的 Decoration 类） ---------- */
+/* [[ 与 ]] 不显示；已解析 pill = 品牌蓝绿（悬停加深 + 下划线），未创建 = 弱化灰虚线（打磨七波 1） */
+.wiki-hide {
+  display: none;
+}
+.wiki-pill {
+  padding: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--nova-color-brand-default);
+  cursor: pointer;
+}
+.wiki-pill:hover {
+  color: var(--nova-color-brand-hover);
+  border-bottom-color: currentColor;
+}
+.wiki-unresolved {
+  color: var(--nova-wiki-missing);
+  border-bottom-style: dashed;
+  border-bottom-color: currentColor;
+}
+.wiki-unresolved:hover {
+  color: var(--nova-color-text-secondary);
+  border-bottom-style: solid;
+}
+/* #标签 渲染为胶囊：浅蓝底、高 20 */
+.nova-tag {
+  display: inline-block;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--nova-color-editor-tag-bg);
+  color: var(--nova-color-editor-link);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* 网页链接（[text](url) 的 <a> mark）：链接蓝 + 悬停下划线，与双链的品牌蓝绿区分（打磨七波 1） */
+.crepe-wrap .milkdown .ProseMirror a {
+  color: var(--nova-link);
+  text-decoration: none;
+}
+.crepe-wrap .milkdown .ProseMirror a:hover {
+  color: var(--nova-link-hover);
+  text-decoration: underline;
+}
+
+/* ---------- AI 消息 Markdown（AiMarkdown.tsx 渲染 lib/aiMarkdown 白名单 AST） ---------- */
+/* ChatGPT 同款口径：正文 13/1.7，标题 600 无色阶，代码块沉底 + 语言标签条；双链 pill / 链接色与编辑器共用 token */
+.nova-md {
+  font-size: var(--nova-text-small);
+  line-height: 1.7;
+}
+.nova-md > :first-child {
+  margin-top: 0;
+}
+.nova-md > :last-child {
+  margin-bottom: 0;
+}
+.nova-md p {
+  margin: 0.5em 0;
+}
+.nova-md :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1em 0 0.4em;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.nova-md h1 {
+  font-size: 15px;
+}
+.nova-md h2 {
+  font-size: 14px;
+}
+.nova-md :is(h3, h4, h5, h6) {
+  font-size: 13px;
+}
+.nova-md :is(ul, ol) {
+  margin: 0.5em 0;
+  padding-left: 22px;
+}
+.nova-md li {
+  margin: 0.2em 0;
+}
+.nova-md li > :is(p, ul, ol) {
+  margin: 0.2em 0;
+}
+.nova-md .nova-md-task {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  list-style: none;
+  margin-left: -20px;
+}
+.nova-md .nova-md-task input {
+  accent-color: var(--nova-color-brand-default);
+  flex: none;
+  transform: translateY(2px);
+}
+.nova-md blockquote {
+  margin: 0.5em 0;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--nova-color-border-default);
+  color: var(--nova-color-text-secondary);
+}
+.nova-md blockquote p {
+  margin: 0.3em 0;
+}
+.nova-md .nova-md-inline-code {
+  padding: 1px 5px;
+  border-radius: var(--nova-radius-xs);
+  background: var(--nova-color-surface-sunken);
+  font-family: var(--nova-font-mono);
+  font-size: 12px;
+}
+/* 代码块：沉底 + 圆角 + 语言标签条（语言名 + 复制按钮） */
+.nova-md .nova-md-code {
+  margin: 0.6em 0;
+  border-radius: var(--nova-radius-md);
+  background: var(--nova-color-surface-sunken);
+  overflow: hidden;
+}
+.nova-md .nova-md-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 10px;
+  border-bottom: 1px solid var(--nova-color-border-subtle);
+  font-size: var(--nova-text-caption);
+  color: var(--nova-color-text-tertiary);
+}
+.nova-md .nova-md-code-bar button {
+  padding: 1px 6px;
+  border-radius: var(--nova-radius-xs);
+  color: var(--nova-color-text-secondary);
+  transition: color var(--nova-duration-fast) var(--nova-ease-standard);
+}
+.nova-md .nova-md-code-bar button:hover {
+  color: var(--nova-color-text-primary);
+}
+.nova-md .nova-md-code pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: var(--nova-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.nova-md .nova-md-table-wrap {
+  margin: 0.6em 0;
+  overflow-x: auto;
+}
+.nova-md table {
+  border-collapse: collapse;
+}
+.nova-md :is(th, td) {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--nova-color-border-default);
+  text-align: left;
+}
+.nova-md th {
+  background: var(--nova-color-bg-subtle);
+  font-weight: 500;
+}
+.nova-md hr {
+  margin: 0.8em 0;
+  border: none;
+  border-top: 1px solid var(--nova-color-border-default);
+}
+/* 阅读视图（修订六）：文章配图约束在正文宽度内 */
+.nova-md img {
+  max-width: 100%;
+  margin: 0.6em 0;
+  border-radius: var(--nova-radius-md);
+}
+.nova-md del {
+  color: var(--nova-color-text-tertiary);
+}
+/* AI 消息里的网页链接：链接蓝 + 悬停下划线（与编辑器同一 token，链接三态 24 §1.0b） */
+.nova-md a {
+  color: var(--nova-link);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.nova-md a:hover {
+  color: var(--nova-link-hover);
+  text-decoration: underline;
+}
+/* AI 消息里的双链 pill：与编辑器 .wiki-pill 同一套规则（上），这里只对齐基线 */
+.nova-md .wiki-pill {
+  font-size: inherit;
+}
+
+/* ---------- 文内查找（editorFind.ts 的 Decoration 类） ---------- */
+/* 命中：警告色淡底；当前命中：实底反白 + 描边，跳转滚动后一眼可见（打磨六波 4 强化） */
+.nova-find-hit {
+  background: var(--nova-color-warning-subtle);
+  border-radius: 2px;
+}
+.nova-find-active {
+  background: var(--nova-color-warning-default);
+  color: var(--nova-color-bg-canvas);
+  outline: 2px solid var(--nova-color-warning-default);
+  border-radius: 2px;
+}
+
+/* ---------- 命令面板（620 宽，结果区最高 60vh） ---------- */
+.nova-palette {
+  width: 620px;
+  max-width: calc(100vw - 40px);
+}
+.nova-palette-results {
+  max-height: min(60vh, 440px);
+}
+
+/* ---------- 选区工具条（打磨轮 2 ⑥b）：AI 动作 = 图标 + 文字标签，纯图标读不出含义。
+   UI 批 2026-12-10：AI 三钮去彩色——中性系（24 号 token）默认 text-muted、hover text-ink，无彩色底；
+   扩写钮已删；合并色钮 nova-palette 为纯图标格式钮，走工具条默认样式。 ---------- */
+.crepe-wrap .milkdown .milkdown-toolbar :is(
+    [data-toolbar-item='nova-summarize'],
+    [data-toolbar-item='nova-rewrite'],
+    [data-toolbar-item='nova-custom']
+  ) {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+}
+.crepe-wrap .milkdown .milkdown-toolbar :is(
+    [data-toolbar-item='nova-summarize'],
+    [data-toolbar-item='nova-rewrite'],
+    [data-toolbar-item='nova-custom']
+  )::after {
+  content: attr(aria-label);
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+  color: var(--nova-color-text-secondary);
+}
+.crepe-wrap .milkdown .milkdown-toolbar :is(
+    [data-toolbar-item='nova-summarize'],
+    [data-toolbar-item='nova-rewrite'],
+    [data-toolbar-item='nova-custom']
+  ):hover::after {
+  color: var(--nova-color-text-primary);
+}
+.crepe-wrap .milkdown .milkdown-toolbar :is(
+    [data-toolbar-item='nova-summarize'],
+    [data-toolbar-item='nova-rewrite'],
+    [data-toolbar-item='nova-custom']
+  ) svg {
+  color: var(--nova-color-text-secondary);
+  fill: var(--nova-color-text-secondary);
+}
+.crepe-wrap .milkdown .milkdown-toolbar :is(
+    [data-toolbar-item='nova-summarize'],
+    [data-toolbar-item='nova-rewrite'],
+    [data-toolbar-item='nova-custom']
+  ):hover svg {
+  color: var(--nova-color-text-primary);
+  fill: var(--nova-color-text-primary);
+}
+
+/* ---------- 段落拖柄（UI 批 2026-12-10）：六点把手可拖；「+」新建钮负责人裁定保留（撤销同批的去号规则） ---------- */
+
+/* ---------- 图谱容器：纸色底 + 细点阵 + 中心浅色辉光 ---------- */
+.nova-graphview {
+  background: radial-gradient(
+      circle at 50% 28%,
+      var(--nova-color-accent-subtle),
+      transparent 58%
+    ),
+    var(--nova-color-bg-canvas);
+}
+.nova-graph-canvas {
+  position: relative;
+}
+.nova-graph-canvas::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    var(--nova-color-border-default) 1px,
+    transparent 1.4px
+  );
+  background-size: 24px 24px;
+  opacity: 0.5;
+}
+.nova-graph-canvas::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 120px var(--nova-color-surface-overlay);
+}
+.nova-local-graph {
+  border: 1px solid var(--nova-color-border-subtle);
+  border-radius: var(--nova-radius-md);
+  background: radial-gradient(
+    circle at 50% 45%,
+    var(--nova-color-accent-subtle),
+    transparent 62%
+  );
+}
