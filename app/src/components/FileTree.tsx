@@ -3,9 +3,10 @@ import { backend, type TreeNode } from '../lib/backend'
 import { addCitation, cls, createDirIn, getState, toast } from '../lib/store'
 import { DeleteDialog } from './DeleteDialog'
 import { FloatCard } from './FloatCard'
+import { SharePanel } from './SharePanel'
 import { clampMenuPos, menuItemsFor, type FileMenuAction, type FileMenuItem } from '../lib/contextMenu'
 import { DIR_CHEVRON_PATH, dirArrowClass } from '../lib/treeArrow'
-import { attachKids, ancestorDirs, collectDirs, countKind, flatten, moveTargets, type LazyKids } from '../lib/lazyTree'
+import { attachKids, ancestorDirs, collectDirs, countKind, flatten, moveTargets, reachableDirs, shiftRange, type LazyKids } from '../lib/lazyTree'
 
 interface Props {
   root: string
@@ -47,19 +48,20 @@ const dirname = (path: string) => path.split('/').slice(0, -1).join('/')
  */
 function MoveDialog({
   tree,
-  movingPath,
+  movingPaths,
   loadDir,
   onPick,
   onClose,
 }: {
   tree: TreeNode[]
-  movingPath: string
+  /** 被移动对象（批量选区 = 多路径）：目标清单排除它们与它们的子树 */
+  movingPaths: string[]
   /** 复用 FileTree 的拉层（缓存进主树，主树同步变富） */
   loadDir(dir: string): Promise<TreeNode[]>
   onPick(dir: string): void
   onClose(): void
 }) {
-  const [dirs, setDirs] = useState<TreeNode[]>(() => moveTargets(tree, movingPath).sort((a, b) => a.path.localeCompare(b.path)))
+  const [dirs, setDirs] = useState<TreeNode[]>(() => moveTargets(tree, movingPaths).sort((a, b) => a.path.localeCompare(b.path)))
   const [picked, setPicked] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -67,14 +69,14 @@ function MoveDialog({
   }, [])
   useEffect(() => {
     let alive = true
-    void collectDirs(loadDir, moveTargets(tree, movingPath), movingPath).then(all => {
+    void collectDirs(loadDir, moveTargets(tree, movingPaths), movingPaths).then(all => {
       if (alive) setDirs(all)
     })
     return () => {
       alive = false
     }
   }, [])
-  const name = movingPath.split('/').pop() ?? movingPath
+  const title = movingPaths.length > 1 ? `移动 ${movingPaths.length} 项到…` : `移动「${movingPaths[0].split('/').pop()}」到…`
   return (
     <FloatCard labelledBy="nova-move-title" onClose={onClose}>
       <div
@@ -92,7 +94,7 @@ function MoveDialog({
         className="flex max-h-full w-full max-w-90 flex-col rounded-lg border border-line bg-panel shadow-overlay"
       >
         <div className="flex flex-none items-center justify-between border-b border-line-soft px-5 py-3">
-          <h2 id="nova-move-title" className="text-title font-semibold text-ink">移动「{name}」到…</h2>
+          <h2 id="nova-move-title" className="text-title font-semibold text-ink">{title}</h2>
           <button
             type="button"
             aria-label="关闭"
@@ -330,10 +332,13 @@ export const FileTree = memo(function FileTree({
   const [kids, setKids] = useState<LazyKids>({})
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const [renaming, setRenaming] = useState<string | null>(null)
-  /** 删除确认目标：path + force（Shift+Del 直接永久，仍尊重确认开关） */
-  const [deleting, setDeleting] = useState<{ path: string; force?: boolean } | null>(null)
-  /** 「移动到…」对话框（A1）的目标行 */
-  const [moving, setMoving] = useState<string | null>(null)
+  /** 删除确认目标：批量选区（或多条=1）+ force（Shift+Del 直接永久，仍尊重确认开关） */
+  const [deleting, setDeleting] = useState<{ paths: string[]; force?: boolean } | null>(null)
+  /** 「移动到…」对话框（A1）的目标行（批量选区 = 多路径） */
+  const [moving, setMoving] = useState<string[] | null>(null)
+  /** Shift+点选批量选区（Windows 多选，视图态不入盘）：selAnchor = 区间起点行 */
+  const [selAnchor, setSelAnchor] = useState<string | null>(null)
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   /** 删除确认里显示的「有 N 篇笔记链接到它」（F4）；null = 还没查到 */
   const [delLinks, setDelLinks] = useState<{ path: string; count: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -341,6 +346,8 @@ export const FileTree = memo(function FileTree({
   const [menu, setMenu] = useState<{ x: number; y: number; node: TreeNode } | null>(null)
   /** 「定位当前文件」（Ctrl+Shift+R）：高亮闪烁的活动行 */
   const [revealed, setRevealed] = useState<string | null>(null)
+  /** 分享面板（T-84）：目标路径（右键「分享…」进入；仅登录态见入口，未同步软提示在面板内） */
+  const [sharing, setSharing] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const kidsRef = useRef(kids)
   kidsRef.current = kids
@@ -361,6 +368,8 @@ export const FileTree = memo(function FileTree({
     return into
   }, [view])
   const rows = flatten(view, open)
+  const pathsRef = useRef(paths)
+  pathsRef.current = paths
 
   /** 拉一层目录 children（树游标）；已载/在途即短路（并发去重），失败按空层落地并提示 */
   const loadDir = (dir: string): Promise<TreeNode[]> => {
@@ -375,7 +384,8 @@ export const FileTree = memo(function FileTree({
       })
       .catch(() => {
         setKids(prev => ({ ...prev, [dir]: [] }))
-        setError('目录读取失败')
+        // 已不在树里的目录（删除后残留的展开键等）静默跳过：报错只留给用户可见的层
+        if (pathsRef.current.has(dir)) setError('目录读取失败')
         return []
       })
   }
@@ -388,19 +398,38 @@ export const FileTree = memo(function FileTree({
     return () => window.removeEventListener('nova:tree-collapse-all', collapse)
   }, [])
 
-  // 库根层 + 已展开目录层的装载（tick：保存/同步/增删改名后重拉脏层；切库全量重置）
+  // 库根层 + 已展开目录层的装载（tick：保存/同步/增删改名后重拉已展开层；切库同键覆盖重拉）。
+  // 落子用合并不用整表替换（T-82）：tick 在途窗口里自动展开/手动展开刚拉到的层不在 opened 快照里，
+  // 整表替换会把它们抹掉 → 展开态 0 子行（复现：打开子目录笔记→reload→活动笔记祖先展开后无子行）。
   useEffect(() => {
     let alive = true
     const opened = [...openRef.current]
-    Promise.all([backend.getTree(root), ...opened.map(d => backend.getTree(root, d))])
+    Promise.all([backend.getTree(root), ...opened.map(d => backend.getTree(root, d).catch(() => null))])
       .then(([rootLayer, ...layers]) => {
         if (!alive) return
         setTree(rootLayer)
         const next: LazyKids = {}
         opened.forEach((d, i) => {
-          next[d] = layers[i]
+          if (layers[i] !== null) next[d] = layers[i]
         })
-        setKids(next)
+        // 判死只看树可达性，且把在途窗口里已载的旧层并入后判（T-82 同族收口）：
+        // 层拉取瞬态失败/存盘竞态 ≠ 目录已删——按拉取失败判死会把展开键误收缩塌成 0 子行；
+        // 真删除时父层新数据必然不再含该目录，可达性照样排除，残留键收缩语义不变。
+        const reach = reachableDirs(rootLayer, { ...kidsRef.current, ...next })
+        const dead = opened.filter(d => !reach.has(d))
+        if (dead.length) {
+          setOpen(prev => {
+            const n = new Set(prev)
+            for (const d of dead) n.delete(d)
+            return n
+          })
+        }
+        // 合并落子：保留 tick 在途窗口里新载的层，仅覆盖已展开层的最新数据、删除失效键
+        setKids(prev => {
+          const merged: LazyKids = { ...prev, ...next }
+          for (const d of dead) delete merged[d]
+          return merged
+        })
         setError(null)
       })
       .catch(() => {
@@ -451,16 +480,17 @@ export const FileTree = memo(function FileTree({
     void Promise.all(missing.map(d => loadDirRef.current(d)))
   }, [activePath, root])
 
-  // 点删除时查一次反链数：确认弹窗里如实显示「有 N 篇笔记链接到它」（N=0 不提示）
+  // 点删除时查一次反链数（批量=多项，不查单篇反链）：确认弹窗里如实显示「有 N 篇笔记链接到它」（N=0 不提示）
   useEffect(() => {
-    if (!deleting) {
+    const one = deleting && deleting.paths.length === 1 ? deleting.paths[0] : null
+    if (!one) {
       setDelLinks(null)
       return
     }
     let alive = true
     backend
-      .getNoteInfo(root, deleting.path)
-      .then(i => alive && setDelLinks({ path: deleting.path, count: i.backlinks.length }))
+      .getNoteInfo(root, one)
+      .then(i => alive && setDelLinks({ path: one, count: i.backlinks.length }))
       .catch(() => {})
     return () => {
       alive = false
@@ -475,6 +505,29 @@ export const FileTree = memo(function FileTree({
       return next
     })
     void loadDir(path)
+  }
+
+  // ---------- Shift+点选批量选区（Windows 多选，视图态） ----------
+
+  /** 普通单击：选区重置为该行（文件行随后照常打开 / 目录行照常折叠展开） */
+  const startSel = (node: TreeNode) => {
+    setSelAnchor(node.path)
+    setSelected(new Set([node.path]))
+  }
+
+  /** Shift+点选：锚点到该行的同父连续区间；锚点已不在可见行里 = 以点击行为新锚 */
+  const shiftSelect = (node: TreeNode) => {
+    const anchor = selAnchor !== null && rows.some(r => r.node.path === selAnchor) ? selAnchor : node.path
+    setSelAnchor(anchor)
+    setSelected(new Set(shiftRange(rows, anchor, node.path)))
+  }
+
+  /** 批量目标集：所在行在多选集里 = 整个选区（右键删除/移动、Del 键共用）；否则单行 */
+  const targetsFor = (node: TreeNode): string[] => (selected.has(node.path) && selected.size > 1 ? [...selected] : [node.path])
+
+  const clearSel = () => {
+    setSelAnchor(null)
+    setSelected(new Set())
   }
 
   const create = async (dir: string) => {
@@ -512,14 +565,15 @@ export const FileTree = memo(function FileTree({
         setRenaming(node.path)
         break
       case 'move':
-        setMoving(node.path)
+        setMoving(targetsFor(node))
         break
       case 'trash': {
         // 配置矩阵（负责人 2026-12-11 裁定）：二次确认=关 → 任何删除方式直接执行（无弹窗，
-        // 永久删除是常规操作）；=开 → 弹确认卡（FloatCard，无遮罩）。
+        // 永久删除是常规操作）；=开 → 弹确认卡（FloatCard，无遮罩）。批量选区 = 整个选区一次走同一矩阵。
+        const targets = targetsFor(node)
         const { delete_confirm: confirm } = getState().settings
-        if (!confirm) void confirmDelete(node.path)
-        else setDeleting({ path: node.path })
+        if (!confirm) void confirmDelete(targets)
+        else setDeleting({ paths: targets })
         break
       }
       case 'copylink':
@@ -541,6 +595,9 @@ export const FileTree = memo(function FileTree({
       case 'cite':
         addCitation(node.path)
         break
+      case 'share':
+        setSharing(node.path)
+        break
       case 'createDoc':
         void create(node.kind === 'dir' ? node.path : dirname(node.path))
         break
@@ -550,11 +607,12 @@ export const FileTree = memo(function FileTree({
     }
   }
 
-  /** 「移动到…」确认：落点目录树里已被占用时由 store.movePath 自动加后缀 */
-  const confirmMove = async (path: string, targetDir: string) => {
+  /** 「移动到…」确认：落点目录树里已被占用时由 store.movePath 自动加后缀；批量 = 逐个移动（后缀按落点现况续排） */
+  const confirmMove = async (paths: string[], targetDir: string) => {
     setMoving(null)
+    clearSel()
     try {
-      await onMove(path, targetDir)
+      for (const p of paths) await onMove(p, targetDir)
     } catch (e) {
       setError(fail(e, '移动失败'))
     }
@@ -576,12 +634,13 @@ export const FileTree = memo(function FileTree({
     return null
   }
 
-  /** force=true = 无视删除方式直接永久（Shift+Del 快捷键语义）；仍尊重二次确认开关 */
-  const confirmDelete = async (path: string, force = false) => {
+  /** force=true = 无视删除方式直接永久（Shift+Del 快捷键语义）；仍尊重二次确认开关。批量 = 逐个走同一矩阵 */
+  const confirmDelete = async (paths: string[], force = false) => {
     setDeleting(null)
+    clearSel()
     try {
       const permanent = force || getState().settings.delete_mode === 'permanent'
-      await (permanent ? onPermanent(path) : onTrash(path))
+      for (const p of paths) await (permanent ? onPermanent(p) : onTrash(p))
     } catch (e) {
       setError(fail(e, '删除失败'))
     }
@@ -645,15 +704,17 @@ export const FileTree = memo(function FileTree({
         break
       case 'Delete': {
         // 删除快捷键（负责人 2026-12-11）：Del = 按配置矩阵（确认开则弹卡）；Shift+Del = 直接永久
-        //（明确意图；确认开时弹永久卡，关则立即执行）。节点从 rows 取，与右键菜单同一执行通道。
+        //（明确意图；确认开时弹永久卡，关则立即执行）。节点从 rows 取，与右键菜单同一执行通道；
+        // 焦点行在批量选区里 = 整个选区一起删（Windows 多选语义）。
         const p = row.dataset.path ?? ''
         const hit = rows.find(r => r.node.path === p)
         if (p && hit) {
           e.preventDefault()
+          const targets = targetsFor(hit.node)
           if (e.shiftKey) {
             const { delete_confirm: confirm } = getState().settings
-            if (!confirm) void confirmDelete(p, true)
-            else setDeleting({ path: p, force: true })
+            if (!confirm) void confirmDelete(targets, true)
+            else setDeleting({ paths: targets, force: true })
           } else {
             runMenuAction(hit.node, 'trash')
           }
@@ -690,6 +751,7 @@ export const FileTree = memo(function FileTree({
         {rows.map((row, i) => {
           const { node, depth } = row
           const on = node.path === activePath
+          const sel = selected.has(node.path)
           const pad = 12 + depth * 14
           return (
             <div
@@ -702,6 +764,8 @@ export const FileTree = memo(function FileTree({
               draggable={node.kind === 'file'}
               onContextMenu={e => {
                 e.preventDefault()
+                // 右键点在选区外 = 选区重置为该行；点在选区里 = 保留选区（删除/移动批量生效）
+                if (!sel) startSel(node)
                 openMenuAt(e.clientX, e.clientY, node)
               }}
               onDragStart={e => {
@@ -713,7 +777,7 @@ export const FileTree = memo(function FileTree({
               className={cls(
                 'group relative flex min-h-7 items-center border-l-2 transition-colors duration-(--nova-duration-fast) ease-standard',
                 on ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-line-soft',
-                revealed === node.path && !on && 'bg-accent-soft',
+                !on && (sel || revealed === node.path) && 'bg-accent-soft',
               )}
             >
               {renaming === node.path ? (
@@ -733,7 +797,16 @@ export const FileTree = memo(function FileTree({
                     aria-expanded={open.has(node.path)}
                     tabIndex={i === 0 ? 0 : -1}
                     title={node.name}
-                    onClick={() => toggle(node.path)}
+                    onClick={e => {
+                      // Shift+点选 = 只选区间不折叠展开；普通点击照常 toggle 并重置选区
+                      if (e.shiftKey) {
+                        e.preventDefault()
+                        shiftSelect(node)
+                        return
+                      }
+                      startSel(node)
+                      toggle(node.path)
+                    }}
                     className="flex h-7 min-w-0 flex-1 items-center gap-1.5 pr-1 text-left text-label text-muted"
                     style={{ paddingLeft: pad }}
                   >
@@ -758,11 +831,20 @@ export const FileTree = memo(function FileTree({
                     type="button"
                     role="treeitem"
                     aria-level={depth + 1}
-                    aria-selected={on}
+                    aria-selected={on || sel}
                     tabIndex={i === 0 ? 0 : -1}
                     title={node.name}
-                    // 鼠标打开：焦点交给正文；键盘（Enter / 空格，click.detail 为 0）打开：焦点留在树里，↑↓ 接着走
-                    onClick={e => onOpen(node.path, e.ctrlKey || e.metaKey, e.detail > 0)}
+                    // 鼠标打开：焦点交给正文；键盘（Enter / 空格，click.detail 为 0）打开：焦点留在树里，↑↓ 接着走。
+                    // Shift+点选 = 只选区间不打开（Windows 多选语义）；普通/Ctrl 点击照常打开并重置选区
+                    onClick={e => {
+                      if (e.shiftKey) {
+                        e.preventDefault()
+                        shiftSelect(node)
+                        return
+                      }
+                      startSel(node)
+                      onOpen(node.path, e.ctrlKey || e.metaKey, e.detail > 0)
+                    }}
                     onMouseDown={e => {
                       if (e.button === 1) {
                         e.preventDefault() // 否则触发浏览器自动滚动
@@ -790,7 +872,7 @@ export const FileTree = memo(function FileTree({
         <RowMenu
           x={menu.x}
           y={menu.y}
-          items={menuItemsFor(menu.node.kind, { favorited: favorites.includes(menu.node.path) })}
+          items={menuItemsFor(menu.node.kind, { favorited: favorites.includes(menu.node.path), shareable: getState().account.state === 'logged_in' })}
           onPick={action => runMenuAction(menu.node, action)}
           onClose={closeMenu}
         />
@@ -798,7 +880,7 @@ export const FileTree = memo(function FileTree({
       {moving !== null && (
         <MoveDialog
           tree={view}
-          movingPath={moving}
+          movingPaths={moving}
           loadDir={loadDir}
           onPick={dir => void confirmMove(moving, dir)}
           onClose={() => setMoving(null)}
@@ -806,13 +888,14 @@ export const FileTree = memo(function FileTree({
       )}
       {deleting !== null && (
         <DeleteDialog
-          name={deleting.path.split('/').pop() ?? deleting.path}
-          backlinks={delLinks?.path === deleting.path ? delLinks.count : null}
+          names={deleting.paths.map(p => p.split('/').pop() ?? p)}
+          backlinks={deleting.paths.length === 1 && delLinks?.path === deleting.paths[0] ? delLinks.count : null}
           permanent={deleting.force || getState().settings.delete_mode === 'permanent'}
           onCancel={() => setDeleting(null)}
-          onConfirm={() => void confirmDelete(deleting.path, deleting.force)}
+          onConfirm={() => void confirmDelete(deleting.paths, deleting.force)}
         />
       )}
+      {sharing && <SharePanel root={root} path={sharing} onClose={() => setSharing(null)} />}
     </div>
   )
 })

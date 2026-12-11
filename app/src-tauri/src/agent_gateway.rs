@@ -206,8 +206,7 @@ pub fn cancel_session(session_id: &str) -> bool {
     session.cancelled.store(true, Ordering::SeqCst);
     let mut child = lock(&session.child);
     if let Some(mut c) = child.take() {
-        let _ = c.kill();
-        let _ = c.wait();
+        kill_tree(&mut c);
         true
     } else {
         false
@@ -216,6 +215,23 @@ pub fn cancel_session(session_id: &str) -> bool {
 
 fn drop_session(session_id: &str) {
     lock(sessions()).remove(session_id);
+}
+/// 杀整棵进程树再收割（T-40）：Windows 上 `claude` 常是 cmd shim（npm 的 .cmd），
+/// child.kill 只杀 cmd 本体、node 孙进程会活到自然结束——taskkill /T /F 连树一起砍；
+/// Unix 单进程 SIGKILL 即够。taskkill 后照旧 kill+wait 兜底收割（已死则报错吞掉，wait 收尸）。
+fn kill_tree(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        let pid = child.id();
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW：后台杀树不闪控制台窗
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .creation_flags(0x0800_0000)
+            .output();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 // ---------- 进程执行（stdout stream-json 逐行 → Step；stderr 尾部 4000 字符留诊断） ----------
@@ -367,8 +383,7 @@ pub fn run_process(
                 if Instant::now() >= deadline {
                     session.timed_out.store(true, Ordering::SeqCst);
                     if let Some(mut c) = lock(&session.child).take() {
-                        let _ = c.kill();
-                        let _ = c.wait();
+                        kill_tree(&mut c);
                     }
                     session.done.store(true, Ordering::SeqCst);
                     return;
@@ -411,8 +426,7 @@ pub fn run_process(
                     if line.len() as u64 > MAX_LINE {
                         // 资源耗尽缓解：单行超限即杀进程（14 号 §7 同口径）
                         if let Some(mut c) = lock(&session.child).take() {
-                            let _ = c.kill();
-                            let _ = c.wait();
+                            kill_tree(&mut c);
                         }
                         session.done.store(true, Ordering::SeqCst);
                         drop_session(session_id);
@@ -471,6 +485,10 @@ pub fn under_repo(repo: &str, file: &str) -> bool {
     let norm = |s: &str| s.trim().trim_end_matches(['/', '\\']).replace('/', "\\").to_lowercase();
     let (r, f) = (norm(repo), norm(file));
     if r.is_empty() || f.len() <= r.len() || !f.starts_with(&r) {
+        return false;
+    }
+    // `..` 段一票拒绝（T-40）：纯前缀校验不吃目录穿越，repo\..\elsewhere 前缀合法但产物在库外
+    if f.split('\\').any(|seg| seg == "..") {
         return false;
     }
     f.as_bytes()[r.len()] == b'\\'
@@ -604,6 +622,9 @@ mod tests {
         assert!(!under_repo(repo, "E:\\elsewhere\\a.md"));
         assert!(!under_repo(repo, "..\\..\\escape.md"));
         assert!(!under_repo("", "D:\\x\\y.md"), "未关联仓库一律拒绝");
+        assert!(!under_repo(repo, "D:\\work\\repo\\..\\escape\\a.md"), "`..` 段一票拒绝（T-40）");
+        assert!(!under_repo(repo, "D:\\work\\repo\\sub\\..\\..\\x.md"), "多级回退也拒绝");
+        assert!(under_repo(repo, "D:\\work\\repo\\a..b\\c.md"), "文件名含 .. 不是穿越段");
     }
 
     // ---------- 进程执行（node 假 claude 真 spawn；无 node 跳过，沿 transport 测试口径） ----------
@@ -703,5 +724,58 @@ mod tests {
         let cwd = std::env::temp_dir();
         let err = run_process("nova-definitely-not-a-command-xyz", &[], &cwd, "run-bad", "p", 5, &mut |_| {}).unwrap_err();
         assert!(err.contains("无法启动"), "{err}");
+    }
+    /// T-40：cmd shim 的孙进程也得死——child.kill 只杀 cmd 本体（ping 活满全程），
+    /// cancel 的 taskkill /T /F 连树一起砍。层级模拟 claude.cmd → node（Windows only）。
+    #[cfg(windows)]
+    #[test]
+    fn cancel_kills_the_shim_tree_on_windows() {
+        let shim = Command::new("cmd")
+            .args(["/C", "ping -n 60 127.0.0.1 > nul"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let shim_pid = shim.id();
+        // 孙进程 pid：CIM 按「父进程 + PING.EXE」查（cmd 可能带 conhost 等其他子进程，按名过滤）
+        let ping_pid_of = |pid: u32| -> Option<u32> {
+            let ps = format!("(Get-CimInstance Win32_Process -Filter \"ParentProcessId={pid} AND Name='PING.EXE'\").ProcessId");
+            let out = Command::new("powershell").args(["-NoProfile", "-Command", &ps]).output().ok()?;
+            String::from_utf8_lossy(&out.stdout).split_whitespace().next()?.parse().ok()
+        };
+        let mut ping_pid = None;
+        for _ in 0..50 {
+            if let Some(p) = ping_pid_of(shim_pid) {
+                ping_pid = Some(p);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let ping_pid = ping_pid.expect("shim 的孙进程 ping 已起");
+        // 手工登记会话（run_process 同形态）再取消
+        let session = Arc::new(Session {
+            child: Mutex::new(Some(shim)),
+            cancelled: AtomicBool::new(false),
+            timed_out: AtomicBool::new(false),
+            done: AtomicBool::new(false),
+        });
+        lock(sessions()).insert("run-shim-tree".into(), session);
+        assert!(cancel_session("run-shim-tree"), "会话已登记，取消命中");
+        let alive = |pid: u32| {
+            Command::new("tasklist")
+                .args(["/NH", "/FO", "CSV", "/FI", &format!("PID eq {pid}")])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).to_uppercase().contains("PING.EXE"))
+                .unwrap_or(true)
+        };
+        // taskkill 发令是异步的：轮询到孙进程死透
+        for _ in 0..50 {
+            if !alive(ping_pid) {
+                assert!(!cancel_session("run-shim-tree"), "结束后会话已摘除，再取消 false");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        panic!("taskkill /T /F 未杀掉 shim 的孙进程 ping（pid {ping_pid}）");
     }
 }

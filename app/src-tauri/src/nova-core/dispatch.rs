@@ -1386,7 +1386,7 @@ fn workflow_sweep(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError>
 fn skills_list(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let skills = skills::skills_dir_at(home)?;
     let state = skills::load_state_dir(home);
-    to_plain(skills::load_all_sources(&skills, param_opt_str(p, "root").as_deref(), home, &state))
+    to_plain(skills::load_all_sources(&skills, param_opt_str(p, "root").as_deref(), home, &state.enabled))
 }
 
 /// skills_install → skills::install_dir（装上即可选；成功广播 skills-changed）
@@ -1539,6 +1539,36 @@ fn account_get_state(_app: &App, _home: &Path, _p: &Value) -> Result<Value, RpcE
 /// account_entitlements → account::do_entitlements（未登录短路 NEED_RELOGIN 不发请求）
 fn account_entitlements(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
     to_acct(account::do_entitlements(&account::transport(), &account::api_base_dir(home)?))
+}
+
+/// account_unbind_request → account::do_unbind_request（免登录解绑验证码请求，409 死锁出口）
+fn account_unbind_request(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let base = account::api_base_dir(home)?;
+    to_acct(account::do_unbind_request(&account::transport(), &base, &param_str(p, "email")?, &param_str(p, "device_id")?))
+}
+
+/// account_unbind_confirm → account::do_unbind_confirm
+fn account_unbind_confirm(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let base = account::api_base_dir(home)?;
+    to_acct(account::do_unbind_confirm(&account::transport(), &base, &param_str(p, "email")?, &param_str(p, "device_id")?, &param_str(p, "code")?))
+}
+
+/// account_recover_request → account::do_recover_request（找回令牌邮件）
+fn account_recover_request(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let base = account::api_base_dir(home)?;
+    to_acct(account::do_recover_request(&account::transport(), &base, &param_str(p, "email")?))
+}
+
+/// account_recover_confirm → account::do_recover_confirm（令牌 + 新密码；服务端吊销全部 refresh）
+fn account_recover_confirm(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let base = account::api_base_dir(home)?;
+    to_acct(account::do_recover_confirm(&account::transport(), &base, &param_str(p, "token")?, &param_str(p, "new_password")?))
+}
+
+/// account_verify_email → account::do_verify_email（生产态注册验证路径）
+fn account_verify_email(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let base = account::api_base_dir(home)?;
+    to_acct(account::do_verify_email(&account::transport(), &base, &param_str(p, "token")?))
 }
 
 // ---- 官方云同步（W3c / ADR-050）：HTTP 全在 Rust 侧；命令过 B4 授权 + 登录门 ----
@@ -1997,6 +2027,11 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("account_cancel_delete", account_cancel_delete);
     put("account_get_state", account_get_state);
     put("account_entitlements", account_entitlements);
+    put("account_unbind_request", account_unbind_request);
+    put("account_unbind_confirm", account_unbind_confirm);
+    put("account_recover_request", account_recover_request);
+    put("account_recover_confirm", account_recover_confirm);
+    put("account_verify_email", account_verify_email);
     put("cloud_sync_push", cloud_sync_push);
     put("cloud_sync_pull", cloud_sync_pull);
     put("cloud_sync_state", cloud_sync_state);
@@ -2356,6 +2391,23 @@ mod tests {
             "ai_search_notes_authed", "ai_create_todo_authed",
         ] {
             assert!(src_of_table().iter().any(|l| l.contains(&format!("put(\"{cmd}\""))), "缺注册：{cmd}");
+        }
+    }
+
+    #[test]
+    fn account_recovery_commands_are_registered() {
+        // T-86 免登录解绑/找回/邮箱验证五个免登录命令全部入表（壳零翻译合同）
+        for (cmd, params) in [
+            ("account_unbind_request", json!({ "email": "a@b.c", "device_id": "d" })),
+            ("account_unbind_confirm", json!({ "email": "a@b.c", "device_id": "d", "code": "654321" })),
+            ("account_recover_request", json!({ "email": "a@b.c" })),
+            ("account_recover_confirm", json!({ "token": "t", "new_password": "pw123456" })),
+            ("account_verify_email", json!({ "token": "t" })),
+        ] {
+            let app = App::new();
+            let home = temp_dir("acct-reg-home");
+            let response = call(&app, &home, cmd, params);
+            assert_ne!(err_code(&response), METHOD_NOT_FOUND, "缺注册：{cmd}");
         }
     }
 

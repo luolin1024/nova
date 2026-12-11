@@ -75,6 +75,20 @@ export function slashCandidates(skills: SkillView[], query: string): SkillView[]
   )
 }
 
+/** T-32：触发词接近建议——查询词是某触发词的前缀（正在打）或包含触发词（词已打进输入）即命中。
+ *  `/` 面板在 name/description/id 都不沾边时提示「匹配技能 X——按 Tab 采用」（触发词常与 id/名称不同词）。 */
+export function triggerSuggestions(skills: SkillView[], query: string): SkillView[] {
+  const q = query.trim().toLowerCase()
+  if (q === '') return []
+  return skills.filter(s => {
+    if (!s.enabled || s.shadowed) return false
+    return s.triggers.some(t => {
+      const tr = t.trim().toLowerCase()
+      return tr.length > 0 && (tr.startsWith(q) || q.includes(tr))
+    })
+  })
+}
+
 /** 发送时的前导 `/技能` 解析（PRD 裁定 1：`/名称 问题` 直发=等价）。
  *  非 `/` 开头或裸 `/` 返回 null；命中启用技能（id 或名称精确匹配）→ { id, rest }；
  *  未知 /名称 → { id: null, token, rest: 整段原文 }（调用方按普通对话发送 + notice）。 */

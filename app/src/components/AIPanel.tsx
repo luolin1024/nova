@@ -11,7 +11,7 @@ import { parseMentionToken, rankNotes, removeMention, type MentionToken } from '
 import { splitFrontmatter } from '../lib/frontmatter'
 import { summarizeArgs } from '../lib/mcp'
 import { chainLabel, reportTitle, resumeFromStage, runBreakdown, runRetrievalAndReport, type ResearchRunDeps, type ResearchStep } from '../lib/research'
-import { matchesTriggers, RESEARCH_SKILL_ID, slashCandidates, slashQuery, type SlashState } from '../lib/skills'
+import { matchesTriggers, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SlashState } from '../lib/skills'
 import { btwPrompt, chatContextMessages, compactPrompt, historyContentOf, historyRoleOf, resolveSlashCommand, SLASH_COMMANDS, type BuiltinCommandId, type SlashCommand } from '../lib/chatCommands'
 import { BrandMark } from './BrandMark'
 import { AiMarkdown } from './AiMarkdown'
@@ -423,13 +423,15 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   // W2：研究开关打开，或选中「知识研究」技能（选中即入研究模式），都算研究模式
   const researchActive = researchMode || skill === RESEARCH_SKILL_ID
 
-  /** `/` 补全候选（PRD 裁定 1 + ChatReview 命令组）：内置命令置顶 + 启用技能按优先级序，
-   *  子串不分大小写过滤；含遮蔽旁（标注「被同名覆盖」） */
+  /** `/` 补全候选（PRD 裁定 1 + ChatReview 命令组）：内置命令置顶 + 启用技能按优先级序 +
+   *  触发词接近建议（T-32，只列 name/description/id 都没沾边的）；子串不分大小写过滤；含遮蔽旁（标注「被同名覆盖」） */
   const commandMatches = slash ? SLASH_COMMANDS.filter(c => c.name.includes(slash.query.toLowerCase()) || c.description.toLowerCase().includes(slash.query.toLowerCase())) : []
   const skillMatches = slash ? slashCandidates(skills, slash.query) : []
+  const triggerHits = slash ? triggerSuggestions(skills, slash.query).filter(s => !skillMatches.some(m => m.id === s.id)) : []
   const slashOptions: ({ kind: 'cmd'; cmd: SlashCommand } | { kind: 'skill'; skill: SkillView })[] = [
     ...commandMatches.map(cmd => ({ kind: 'cmd' as const, cmd })),
     ...skillMatches.map(skill => ({ kind: 'skill' as const, skill })),
+    ...triggerHits.map(skill => ({ kind: 'skill' as const, skill })),
   ]
 
   /** ---------- 斜杠内置命令（ChatReview PRD §3） ---------- */
@@ -1794,6 +1796,30 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                           <span className="min-w-0 flex-1 truncate text-caption">
                             {s.shadowed ? '被同名覆盖：生效的是更高优先级那份' : s.description}
                           </span>
+                        </button>
+                      )
+                    })}
+                    {triggerHits.length > 0 && <p className="px-2 pt-1 text-caption text-faint">触发词</p>}
+                    {triggerHits.map(s => {
+                      const i = commandMatches.length + skillMatches.length + triggerHits.indexOf(s)
+                      return (
+                        <button
+                          key={`trigger-${s.origin}/${s.id}`}
+                          type="button"
+                          role="option"
+                          aria-selected={i === slash.idx}
+                          onMouseDown={e => {
+                            e.preventDefault()
+                            pickSlashOption({ kind: 'skill', skill: s })
+                          }}
+                          onMouseEnter={() => setSlash({ ...slash, idx: i })}
+                          className={cls(
+                            'flex w-full items-baseline gap-1.5 rounded-sm px-2 py-1.5 text-left text-small',
+                            i === slash.idx ? 'bg-accent-soft text-accent-ink' : 'text-ink hover:bg-hover',
+                          )}
+                        >
+                          <span className="flex-none font-medium">/{s.id}</span>
+                          <span className="min-w-0 flex-1 truncate text-caption">匹配技能 {s.name}——按 Tab 采用</span>
                         </button>
                       )
                     })}

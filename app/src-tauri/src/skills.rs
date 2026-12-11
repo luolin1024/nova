@@ -8,6 +8,7 @@
 //! 运行期零脚本：技能只产出提示词模板（变量替换）与 MCP 工具白名单（与授权取交集），
 //! 所有副作用仍走 MCP 的 P5 网关（写类逐次确认不因技能放宽）。
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -155,22 +156,38 @@ pub fn skills_dir_at(home: &std::path::Path) -> Res<PathBuf> {
     Ok(dir)
 }
 
-pub fn load_state(handle: &tauri::AppHandle) -> HashMap<String, bool> {
+/// skills-state.json 的落盘形态（T-24 起）：enabled = 启停表；versions = 已装技能版本
+/// （「包内 > 已装才覆盖升级」的判定记录，卸载同步清）。旧形态是纯 `{id: bool}`，读取先行兼容。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkillsState {
+    #[serde(default)]
+    pub enabled: HashMap<String, bool>,
+    #[serde(default)]
+    pub versions: HashMap<String, String>,
+}
+
+pub fn load_state(handle: &tauri::AppHandle) -> SkillsState {
     crate::settings::config_dir(handle).map(|home| load_state_dir(&home)).unwrap_or_default()
 }
 
-pub fn load_state_dir(home: &std::path::Path) -> HashMap<String, bool> {
+pub fn load_state_dir(home: &std::path::Path) -> SkillsState {
     fs::read(home.join("skills-state.json"))
         .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|bytes| {
+            // 旧形态（纯 id→bool）先试：serde 默认忽略未知字段，新形态解析不会报错，顺序不能反
+            if let Ok(enabled) = serde_json::from_slice::<HashMap<String, bool>>(&bytes) {
+                return Some(SkillsState { enabled, versions: HashMap::new() });
+            }
+            serde_json::from_slice::<SkillsState>(&bytes).ok()
+        })
         .unwrap_or_default()
 }
 
-pub fn save_state(handle: &tauri::AppHandle, state: &HashMap<String, bool>) -> Res<()> {
+pub fn save_state(handle: &tauri::AppHandle, state: &SkillsState) -> Res<()> {
     save_state_dir(&crate::settings::config_dir(handle)?, state)
 }
 
-pub fn save_state_dir(home: &std::path::Path, state: &HashMap<String, bool>) -> Res<()> {
+pub fn save_state_dir(home: &std::path::Path, state: &SkillsState) -> Res<()> {
     let bytes = serde_json::to_vec_pretty(state).map_err(|e| e.to_string())?;
     notes::write_atomic(&home.join("skills-state.json"), &bytes)
 }
@@ -395,11 +412,8 @@ pub fn active(handle: &tauri::AppHandle, vault_root: Option<&str>, id: &str, que
 pub fn active_dir(home: &std::path::Path, vault_root: Option<&str>, id: &str, query: &str, citations: &[String]) -> Res<Option<Active>> {
     let dir = home.join("skills");
     std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建技能目录：{e}"))?;
-    let state = std::fs::read(home.join("skills-state.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<HashMap<String, bool>>(&bytes).ok())
-        .unwrap_or_default();
-    active_from(&dir, vault_root, home, &state, id, query, citations)
+    let state = load_state_dir(home);
+    active_from(&dir, vault_root, home, &state.enabled, id, query, citations)
 }
 
 /// 落库消息里的紧凑引用标记（与前端 aiPanel.ts 的 withCiteMarkers 同口径）：模板变量不带它
@@ -456,10 +470,28 @@ fn builtin_src(handle: &tauri::AppHandle) -> Option<PathBuf> {
     None
 }
 
-/// 把缺失的内置技能复制进 skills/（只补缺失目录，用户停用/删改过的副本不动）。
-/// 新装上的 id 由调用方置为启用（与手动安装「装上即可选」同语义），返回新装 id 列表。
-pub fn ensure_builtin(src: &Path, skills: &Path, state: &mut HashMap<String, bool>) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(src) else { return Vec::new() };
+/// 版本比较（'.' 分段取数字，缺段/非数字段按 0）：Greater = a 更新。内置技能版本是
+/// x.y.z 形态，数字段够用；带 -beta 后缀的段按同数字处理（1.0.0-beta ≈ 1.0.0，不触发覆盖）。
+fn version_cmp(a: &str, b: &str) -> Ordering {
+    let segs = |s: &str| -> Vec<u64> {
+        s.split('.').map(|p| p.split('-').next().unwrap_or("").trim().parse::<u64>().unwrap_or(0)).collect()
+    };
+    let (ia, ib) = (segs(a), segs(b));
+    for i in 0..ia.len().max(ib.len()) {
+        let ord = ia.get(i).copied().unwrap_or(0).cmp(&ib.get(i).copied().unwrap_or(0));
+        if ord != Ordering::Equal {
+            return ord;
+        }
+    }
+    Ordering::Equal
+}
+
+/// 把缺失的内置技能复制进 skills/；已装副本只在包内版本更高时覆盖升级（T-24）——
+/// 用户自装技能不在 BUILTIN_IDS 里永不触碰；同版/降版/读不出版本的坏副本都保持原样。
+/// 新装的 id 置为启用（与手动安装「装上即可选」同语义）并记版本；升级不动启停。
+/// 返回（新装 id 列表，升级 id 列表）。
+pub fn ensure_builtin(src: &Path, skills: &Path, state: &mut SkillsState) -> (Vec<String>, Vec<String>) {
+    let Ok(entries) = fs::read_dir(src) else { return (Vec::new(), Vec::new()) };
     let mut ids: Vec<String> = entries
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
@@ -468,21 +500,30 @@ pub fn ensure_builtin(src: &Path, skills: &Path, state: &mut HashMap<String, boo
         .collect();
     ids.sort();
     let mut installed = Vec::new();
+    let mut upgraded = Vec::new();
     for id in ids {
         let dst = skills.join(&id);
+        // 随包目录先校验再落盘：不完整的包不复制（不制造坏目录让设置页报错）
+        let Ok((_, pkg)) = load_one(&src.join(&id)) else { continue };
         if dst.join("manifest.json").exists() {
-            continue;
-        }
-        // 随包目录先校验再复制：不完整的包不落盘（不制造坏目录让设置页报错）
-        if load_one(&src.join(&id)).is_err() {
+            // 已装：包内版本更高才覆盖（读不出已装版本的坏副本不动，不靠覆盖去救）
+            let Ok((_, cur)) = load_one(&dst) else { continue };
+            if version_cmp(&pkg.version, &cur.version) != Ordering::Greater {
+                continue;
+            }
+            if copy_dir_all(&src.join(&id), &dst).is_ok() {
+                state.versions.insert(id.clone(), pkg.version.clone());
+                upgraded.push(id);
+            }
             continue;
         }
         if copy_dir_all(&src.join(&id), &dst).is_ok() {
-            state.insert(id.clone(), true);
+            state.enabled.insert(id.clone(), true);
+            state.versions.insert(id.clone(), pkg.version.clone());
             installed.push(id);
         }
     }
-    installed
+    (installed, upgraded)
 }
 
 // ---------- 安装 / 启停 / 卸载 ----------
@@ -504,7 +545,7 @@ fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
 }
 
 /// 文件夹导入（ADR-052 本期唯一安装途径）：先完整校验源目录，再整目录复制到 skills/<id>/
-pub fn install_from_dir(src: &Path, skills: &Path, state: &mut HashMap<String, bool>) -> Res<SkillView> {
+pub fn install_from_dir(src: &Path, skills: &Path, state: &mut SkillsState) -> Res<SkillView> {
     let (md, manifest) = load_one(src).map_err(|e| format!("技能目录不合法：{e}"))?;
     let id = crate::plugin::slug_of(&md.name);
     let dst = skills.join(&id);
@@ -512,7 +553,8 @@ pub fn install_from_dir(src: &Path, skills: &Path, state: &mut HashMap<String, b
         return Err(format!("技能「{}」已安装（{id}），请先删除再安装", md.name));
     }
     copy_dir_all(src, &dst).map_err(|e| format!("复制技能文件失败：{e}"))?;
-    state.insert(id.clone(), true);
+    state.enabled.insert(id.clone(), true);
+    state.versions.insert(id.clone(), manifest.version.clone());
     Ok(SkillView {
         enabled: true,
         id,
@@ -548,7 +590,8 @@ pub fn uninstall_dir(home: &std::path::Path, id: &str) -> Res<()> {
     let dir = skills_dir_at(home)?;
     let mut state = load_state_dir(home);
     fs::remove_dir_all(dir.join(id)).map_err(|e| format!("删除失败：{e}"))?;
-    state.remove(id);
+    state.enabled.remove(id);
+    state.versions.remove(id);
     save_state_dir(home, &state)
 }
 
@@ -562,7 +605,7 @@ pub fn set_enabled_dir(home: &std::path::Path, id: &str, enabled: bool) -> Res<(
         return Err(format!("技能未安装：{id}"));
     }
     let mut state = load_state_dir(home);
-    state.insert(id.to_string(), enabled);
+    state.enabled.insert(id.to_string(), enabled);
     save_state_dir(home, &state)
 }
 
@@ -588,15 +631,15 @@ pub fn autostart(handle: &tauri::AppHandle) {
 /// 资源根同 plugin 的 ensure_official_dir 口径）。加载失败只留日志，不弹窗打断启动
 pub fn autostart_dir(src: Option<&std::path::Path>, home: &std::path::Path) {
     let Ok(dir) = skills_dir_at(home) else { return };
-    // 内置技能缺失即补齐（升级重装/被删后回来）；只有本轮新装的置为启用，手动停过的保持停用
+    // 内置技能缺失即补齐、包内版本更高即升级（升级不动启停）；只有新装的置为启用，手动停过的保持停用
     if let Some(src) = src {
         let mut state = load_state_dir(home);
-        let installed = ensure_builtin(src, &dir, &mut state);
-        if !installed.is_empty() {
+        let (installed, upgraded) = ensure_builtin(src, &dir, &mut state);
+        if !installed.is_empty() || !upgraded.is_empty() {
             let _ = save_state_dir(home, &state);
         }
     }
-    let list = load_all(&dir, &load_state_dir(home));
+    let list = load_all(&dir, &load_state_dir(home).enabled);
     for e in &list.errors {
         tracing::warn!("skill load skipped: {e}");
     }
@@ -622,7 +665,7 @@ pub async fn skills_list(handle: tauri::AppHandle, root: Option<String>) -> Resu
     crate::state::blocking(handle.clone(), move |_| {
         let state = load_state(&handle);
         let home = crate::settings::config_dir(&handle)?;
-        Ok(load_all_sources(&skills_dir(&handle)?, root.as_deref(), &home, &state))
+        Ok(load_all_sources(&skills_dir(&handle)?, root.as_deref(), &home, &state.enabled))
     })
     .await
 }
@@ -804,22 +847,24 @@ mod tests {
         let src = dir.join("src");
         let skills = dir.join("skills");
         fs::create_dir_all(&skills).unwrap();
-        let mut state = HashMap::new();
+        let mut state = SkillsState::default();
 
         let view = install_from_dir(&src, &skills, &mut state).unwrap();
         assert_eq!(view.id, "weekly-review", "id = 名称的 slug");
         assert!(view.enabled, "安装即启用（面板能直接选到）");
         assert!(skills.join("weekly-review/prompts/main.md").is_file(), "整目录复制");
-        assert_eq!(state["weekly-review"], true);
+        assert_eq!(state.enabled["weekly-review"], true);
+        assert_eq!(state.versions["weekly-review"], "1.0.0", "安装即记版本");
         // 重复安装被拒
         assert!(install_from_dir(&src, &skills, &mut state).is_err());
 
         // 启停与卸载（不经 handle，直接走目录与状态表）
         assert!(skills.join("weekly-review").is_dir());
-        state.insert("weekly-review".into(), false);
-        assert_eq!(state["weekly-review"], false);
+        state.enabled.insert("weekly-review".into(), false);
+        assert_eq!(state.enabled["weekly-review"], false);
         fs::remove_dir_all(skills.join("weekly-review")).unwrap();
-        state.remove("weekly-review");
+        state.enabled.remove("weekly-review");
+        state.versions.remove("weekly-review");
         assert!(!skills.join("weekly-review").exists());
     }
 
@@ -834,7 +879,7 @@ mod tests {
         fs::write(src.join("prompts/main.md"), "x").unwrap();
         let skills = dir.join("skills");
         fs::create_dir_all(&skills).unwrap();
-        let view = install_from_dir(&src, &skills, &mut HashMap::new()).unwrap();
+        let view = install_from_dir(&src, &skills, &mut SkillsState::default()).unwrap();
         assert_eq!(view.id, crate::plugin::slug_of("纯中文技能"));
         assert!(skills.join(view.id).join("SKILL.md").is_file());
     }
@@ -896,30 +941,103 @@ mod tests {
         let skills = dir.join("skills");
         fs::remove_dir_all(&skills).ok();
         fs::create_dir_all(&skills).unwrap();
-        let mut state = HashMap::new();
+        let mut state = SkillsState::default();
 
-        let installed = ensure_builtin(&src, &skills, &mut state);
+        let (installed, _upgraded) = ensure_builtin(&src, &skills, &mut state);
         let mut expect = BUILTIN_IDS.to_vec();
         expect.sort_unstable();
         assert_eq!(installed, expect, "六个全补齐");
         for id in &installed {
-            assert_eq!(state[id], true, "新装的默认启用（面板能直接选到）");
+            assert_eq!(state.enabled[id], true, "新装的默认启用（面板能直接选到）");
             assert!(skills.join(id).join("prompts/main.md").is_file(), "整目录复制");
         }
         // 已存在不再复制；用户改过的副本保持原样
         let probe = skills.join("knowledge-review/prompts/main.md");
         fs::write(&probe, "用户自己的定制").unwrap();
-        assert!(ensure_builtin(&src, &skills, &mut state).is_empty());
+        let (again, upgraded) = ensure_builtin(&src, &skills, &mut state);
+        assert!(again.is_empty() && upgraded.is_empty(), "同版不再复制也不升级");
         assert_eq!(fs::read_to_string(&probe).unwrap(), "用户自己的定制");
         // 非内置目录无视（BUILTIN_IDS 之外的随包目录不装）
         let rogue = dir.join("rogue-src");
         fs::create_dir_all(rogue.join("knowledge-rogue")).unwrap();
-        assert!(ensure_builtin(&rogue, &skills, &mut state).is_empty());
+        let (again, upgraded) = ensure_builtin(&rogue, &skills, &mut state);
+        assert!(again.is_empty() && upgraded.is_empty(), "非内置目录无视");
         // 只停用未删除：目录还在就不复制，启停状态不被启动补齐覆盖
-        state.clear();
-        state.insert("knowledge-review".into(), false);
-        assert!(ensure_builtin(&src, &skills, &mut state).is_empty());
-        assert_eq!(state["knowledge-review"], false, "停用状态不受启动补齐影响");
+        state.enabled.clear();
+        state.versions.clear();
+        state.enabled.insert("knowledge-review".into(), false);
+        let (again, upgraded) = ensure_builtin(&src, &skills, &mut state);
+        assert!(again.is_empty() && upgraded.is_empty(), "停用的已装副本不复制不升级");
+        assert_eq!(state.enabled["knowledge-review"], false, "停用状态不受启动补齐影响");
+    }
+    /// T-24：包内版本更高 → 覆盖升级并把版本记进 skills-state.json；同版/旧版包不动；
+    /// 升级不翻动启停（停用的升级后仍停用），用户改过的正文被包内版替换
+    #[test]
+    fn ensure_builtin_upgrades_newer_package_and_records_version() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources").join("skills");
+        let dir = test_dir("skills-builtin-upgrade");
+        let skills = dir.join("skills");
+        fs::create_dir_all(&skills).unwrap();
+        let mut state = SkillsState::default();
+        let (installed, _) = ensure_builtin(&src, &skills, &mut state);
+        let mut expect = BUILTIN_IDS.to_vec();
+        expect.sort_unstable();
+        assert_eq!(installed, expect, "首次全装");
+        assert_eq!(state.versions["knowledge-review"], "1.0.0", "安装即记版本");
+
+        // 用户改过内容并停用（SKILL.md 保持合法——读不出版本的坏副本按「不动」口径，不靠升级去救）
+        let probe = skills.join("knowledge-review/prompts/main.md");
+        fs::write(&probe, "用户自己的定制").unwrap();
+        state.enabled.insert("knowledge-review".into(), false);
+
+        // 包内出 9.9.9 新版：覆盖升级，版本记录刷新，启停不动，正文被包内版替换
+        let newer = dir.join("newer");
+        copy_dir_all(&src.join("knowledge-review"), &newer.join("knowledge-review")).unwrap();
+        let manifest_path = newer.join("knowledge-review/manifest.json");
+        let manifest = fs::read_to_string(&manifest_path).unwrap().replace("\"1.0.0\"", "\"9.9.9\"");
+        fs::write(&manifest_path, manifest).unwrap();
+        let (again, upgraded) = ensure_builtin(&newer, &skills, &mut state);
+        assert!(again.is_empty());
+        assert_eq!(upgraded, ["knowledge-review".to_string()]);
+        assert_eq!(state.versions["knowledge-review"], "9.9.9", "版本记录进 skills-state.json");
+        assert_eq!(state.enabled["knowledge-review"], false, "升级不翻动启停");
+        assert!(!fs::read_to_string(&probe).unwrap().contains("用户自己的定制"), "包内版覆盖用户副本");
+        assert_eq!(load_one(&skills.join("knowledge-review")).unwrap().1.version, "9.9.9");
+        // 同版再跑：不再升级；旧版包不降级
+        let (again, upgraded) = ensure_builtin(&newer, &skills, &mut state);
+        assert!(again.is_empty() && upgraded.is_empty());
+        let (again, upgraded) = ensure_builtin(&src, &skills, &mut state);
+        assert!(again.is_empty() && upgraded.is_empty(), "包内版本更低不回滚");
+        assert_eq!(state.versions["knowledge-review"], "9.9.9");
+    }
+
+    /// T-24：skills-state.json 旧形态（纯 id→bool）照读不丢启停；新形态往返保留版本
+    #[test]
+    fn state_file_reads_legacy_map_and_keeps_versions() {
+        let dir = test_dir("skills-state-legacy");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("skills-state.json"), r#"{"knowledge-review": false, "weekly-review": true}"#).unwrap();
+        let mut st = load_state_dir(&dir);
+        assert_eq!(st.enabled["knowledge-review"], false, "旧形态启停不丢");
+        assert_eq!(st.enabled["weekly-review"], true);
+        assert!(st.versions.is_empty(), "旧形态无版本记录");
+
+        st.versions.insert("knowledge-review".into(), "2.0.0".into());
+        save_state_dir(&dir, &st).unwrap();
+        let reloaded = load_state_dir(&dir);
+        assert_eq!(reloaded.enabled["knowledge-review"], false);
+        assert_eq!(reloaded.versions["knowledge-review"], "2.0.0", "新形态版本往返");
+    }
+
+    /// T-24：版本比较——逐数字段比，缺段补 0，非数字段按 0（后缀不算版本差）
+    #[test]
+    fn version_cmp_compares_numeric_segments() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        assert_eq!(version_cmp("1.0.0", "1.0.0"), Equal);
+        assert_eq!(version_cmp("1.2.0", "1.10.0"), Less, "数字段不是字典序");
+        assert_eq!(version_cmp("2.0", "1.9.9"), Greater, "缺段补 0");
+        assert_eq!(version_cmp("1.0.0-beta", "1.0.0"), Equal, "后缀不参与");
+        assert_eq!(version_cmp("", "0.0.1"), Less);
     }
 
     /// 内置技能不可卸载、可停用；非法 id 照旧拒绝
