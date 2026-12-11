@@ -1,9 +1,9 @@
 // Automation MVP（PRD docs/prd/2026-12-07-Automation-MVP-PRD.md）的前端纯函数：
 // 节点类型与状态的中文标签、表单式新建的线性定义组装（节点序列按顺序连 next，非画布）。
 // 运行：node --test src/lib/automation.test.ts
-import type { WorkflowDefinition, WorkflowNodeDef, WorkflowTriggerDef } from './backend'
+import type { WorkflowDefinition, WorkflowNodeDef, WorkflowTriggerDef, WorkflowTriggerKind } from './backend'
 
-/** 9 种节点（与 automation.rs NODE_TYPES 一一对应） */
+/** 11 种节点（与 automation.rs NODE_TYPES 一一对应） */
 export interface NodeTypeSpec {
   value: string
   label: string
@@ -14,6 +14,8 @@ export interface NodeTypeSpec {
 export const NODE_TYPES: NodeTypeSpec[] = [
   { value: 'manual_trigger', label: '手动触发', fields: [] },
   { value: 'event_trigger', label: '事件触发', fields: [] },
+  { value: 'schedule_trigger', label: '定时触发', fields: [] },
+  { value: 'file_trigger', label: '文件触发', fields: [] },
   { value: 'ai_analysis', label: 'AI 分析', fields: [['提示词', 'prompt']] },
   { value: 'knowledge_search', label: '知识检索', fields: [['查询词', 'query']] },
   { value: 'agent_execute', label: 'Agent 执行', fields: [['目标', 'goal'], ['项目 id（可选）', 'project_id'], ['任务 id（可选）', 'task_id']] },
@@ -55,8 +57,12 @@ export interface NodeDraft {
 }
 
 export interface WorkflowDraft {
-  trigger: 'manual' | 'event'
+  trigger: WorkflowTriggerKind
   eventType: string
+  /** 定时触发：调度表达式（5m / 1h / cron），仅 schedule 用 */
+  schedule: string
+  /** 文件触发：路径模式（notes/*.md），仅 file 用 */
+  pattern: string
   nodes: NodeDraft[]
 }
 
@@ -72,7 +78,37 @@ export function buildDefinition(draft: WorkflowDraft): WorkflowDefinition {
   }))
   const trigger: WorkflowTriggerDef = { type: draft.trigger }
   if (draft.trigger === 'event') trigger.event_type = draft.eventType.trim()
+  if (draft.trigger === 'schedule') trigger.schedule = draft.schedule.trim()
+  if (draft.trigger === 'file') trigger.pattern = draft.pattern.trim()
   return { trigger, nodes }
+}
+
+/** 触发方式中文标签（手动 / 事件 / 定时 / 文件） */
+export const TRIGGER_LABELS: Record<string, string> = { manual: '手动', event: '事件', schedule: '定时', file: '文件' }
+
+/** 触发历史里已知事件类型的中文标签，未知原样显示 */
+export const EVENT_TYPE_LABELS: Record<string, string> = {
+  'schedule.due': '定时到期',
+  'file.changed': '文件变更',
+  'doc.saved': '文档保存',
+  'research.completed': '研究完成',
+  'run.state_changed': '运行状态变更',
+  'task.created': '任务新建',
+  'task.updated': '任务更新',
+}
+
+/** 工作流列表一行的触发摘要 */
+export function triggerText(trigger?: WorkflowTriggerDef | null): string {
+  switch (trigger?.type) {
+    case 'event':
+      return `事件：${trigger.event_type ?? ''}`
+    case 'schedule':
+      return `定时：${trigger.schedule ?? ''}`
+    case 'file':
+      return `文件：${trigger.pattern ?? ''}`
+    default:
+      return '手动'
+  }
 }
 
 /** 节点序列的展示摘要（列表页一行的节点链） */

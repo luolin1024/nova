@@ -2,12 +2,26 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   backend,
   onAutomationEvent,
+  type AutomationEventView,
   type NodeLogView,
   type WorkflowRunView,
   type WorkflowTriggerKind,
   type WorkflowView,
 } from '../../lib/backend'
-import { NODE_STATE_LABELS, NODE_TYPES, RUN_STATE_LABELS, buildDefinition, nodeChain, nodeFields, nodeLabel, type NodeDraft, type WorkflowDraft } from '../../lib/automation'
+import {
+  EVENT_TYPE_LABELS,
+  NODE_STATE_LABELS,
+  NODE_TYPES,
+  RUN_STATE_LABELS,
+  TRIGGER_LABELS,
+  buildDefinition,
+  nodeChain,
+  nodeFields,
+  nodeLabel,
+  triggerText,
+  type NodeDraft,
+  type WorkflowDraft,
+} from '../../lib/automation'
 import { cls, toast } from '../../lib/store'
 
 /** 自动化视图（PRD docs/prd/2026-12-07-Automation-MVP-PRD.md）：工作流列表（启停）+ 表单式新建
@@ -30,6 +44,14 @@ const STATE_DOT: Record<string, string> = {
   interrupted: 'bg-warning',
 }
 
+/** 首节点专属的触发节点类型（新建表单按触发方式联动） */
+const TRIGGER_NODE_TYPES: Record<string, true> = {
+  manual_trigger: true,
+  event_trigger: true,
+  schedule_trigger: true,
+  file_trigger: true,
+}
+
 function StateChip({ state }: { state: string }) {
   const labels = { ...RUN_STATE_LABELS, ...NODE_STATE_LABELS }
   return (
@@ -43,6 +65,8 @@ function StateChip({ state }: { state: string }) {
 const newDraft = (): WorkflowDraft => ({
   trigger: 'manual',
   eventType: '',
+  schedule: '',
+  pattern: '',
   nodes: [
     { id: 'n1', type: 'manual_trigger', params: {}, attempts: 1 },
     { id: 'n2', type: 'ai_analysis', params: { prompt: '' }, attempts: 1 },
@@ -98,13 +122,15 @@ function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
               ...d,
               trigger,
               eventType: trigger === 'event' && !d.eventType ? 'research.completed' : d.eventType,
-              nodes: d.nodes.map((n, i) => (i === 0 ? { ...n, type: trigger === 'manual' ? 'manual_trigger' : 'event_trigger' } : n)),
+              nodes: d.nodes.map((n, i) => (i === 0 ? { ...n, type: `${trigger}_trigger` } : n)),
             }))
           }}
           className="rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
         >
           <option value="manual">手动触发</option>
           <option value="event">事件触发</option>
+          <option value="schedule">定时触发</option>
+          <option value="file">文件触发</option>
         </select>
         {draft.trigger === 'event' && (
           <input
@@ -112,6 +138,24 @@ function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
             aria-label="事件类型"
             placeholder="事件类型，如 research.completed"
             onChange={e => setDraft(d => ({ ...d, eventType: e.target.value }))}
+            className="min-w-0 flex-1 rounded-sm border border-line bg-paper px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+          />
+        )}
+        {draft.trigger === 'schedule' && (
+          <input
+            value={draft.schedule}
+            aria-label="调度表达式"
+            placeholder="调度表达式：5m、1h 或 */5 * * * *"
+            onChange={e => setDraft(d => ({ ...d, schedule: e.target.value }))}
+            className="min-w-0 flex-1 rounded-sm border border-line bg-paper px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+          />
+        )}
+        {draft.trigger === 'file' && (
+          <input
+            value={draft.pattern}
+            aria-label="路径模式"
+            placeholder="路径模式：notes/*.md 或 **/*.md"
+            onChange={e => setDraft(d => ({ ...d, pattern: e.target.value }))}
             className="min-w-0 flex-1 rounded-sm border border-line bg-paper px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
           />
         )}
@@ -127,7 +171,7 @@ function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
               onChange={e => patchNode(i, { type: e.target.value, params: {} })}
               className="rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent disabled:opacity-60"
             >
-              {NODE_TYPES.filter(t => i === 0 === (t.value === 'manual_trigger' || t.value === 'event_trigger')).map(t => (
+              {NODE_TYPES.filter(t => i === 0 === (t.value in TRIGGER_NODE_TYPES)).map(t => (
                 <option key={t.value} value={t.value}>
                   {t.label}
                 </option>
@@ -201,6 +245,7 @@ function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
 export function AutomationView({ root }: Props) {
   const [workflows, setWorkflows] = useState<WorkflowView[] | null>(null)
   const [runs, setRuns] = useState<WorkflowRunView[] | null>(null)
+  const [events, setEvents] = useState<AutomationEventView[] | null>(null)
   const [creating, setCreating] = useState(false)
   const [openRun, setOpenRun] = useState<string | null>(null)
   const [logs, setLogs] = useState<NodeLogView[]>([])
@@ -209,10 +254,11 @@ export function AutomationView({ root }: Props) {
   const refresh = useCallback(() => setTick(t => t + 1), [])
   useEffect(() => {
     let alive = true
-    void Promise.all([backend.workflowList(root), backend.workflowRuns(root)]).then(([w, r]) => {
+    void Promise.all([backend.workflowList(root), backend.workflowRuns(root), backend.automationEvents(root)]).then(([w, r, e]) => {
       if (!alive) return
       setWorkflows(w)
       setRuns(r)
+      setEvents(e)
     })
     return () => {
       alive = false
@@ -315,9 +361,7 @@ export function AutomationView({ root }: Props) {
             {workflows.map(w => (
               <li key={w.id} className="flex flex-wrap items-center gap-2 rounded-sm border border-line bg-panel px-3 py-2">
                 <span className="min-w-0 flex-1 truncate text-small font-medium text-ink">{w.name}</span>
-                <span className="text-caption text-faint">
-                  {w.definition?.trigger.type === 'event' ? `事件：${w.definition?.trigger.event_type ?? ''}` : '手动'}
-                </span>
+                <span className="text-caption text-faint">{triggerText(w.definition?.trigger)}</span>
                 <span className="min-w-0 flex-1 truncate text-caption text-faint" title={nodeChain(w.definition)}>
                   {nodeChain(w.definition)}
                 </span>
@@ -355,7 +399,7 @@ export function AutomationView({ root }: Props) {
                   <StateChip state={r.state} />
                   <button type="button" onClick={() => openLogs(r.id)} className="min-w-0 flex-1 truncate text-left text-small text-ink hover:text-accent-ink">
                     {r.workflow_name}
-                    <span className="ml-1.5 text-caption text-faint">{r.trigger_kind === 'event' ? '事件触发' : '手动'}</span>
+                    <span className="ml-1.5 text-caption text-faint">{TRIGGER_LABELS[r.trigger_kind] ?? r.trigger_kind}触发</span>
                   </button>
                   <span className="text-caption text-faint">{timeText(r.updated_at)}</span>
                   {(r.state === 'failed' || r.state === 'interrupted') && (
@@ -397,6 +441,27 @@ export function AutomationView({ root }: Props) {
                     ))}
                   </ul>
                 )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section aria-label="触发历史">
+        <h3 className="mb-2 text-small font-medium text-muted">触发历史</h3>
+        {events === null ? (
+          <p className="text-small text-faint">加载中…</p>
+        ) : events.length === 0 ? (
+          <p className="text-small text-faint">还没有触发记录。定时到期、文件变更、事件发射都会在这里留痕。</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {events.map(e => (
+              <li key={e.id} className="flex items-center gap-2 rounded-sm border border-line-soft bg-panel px-3 py-1.5 text-caption">
+                <span className="font-medium text-muted">{EVENT_TYPE_LABELS[e.type] ?? e.type}</span>
+                <span className="text-faint">{e.source}</span>
+                <span className="min-w-0 flex-1 truncate text-faint" title={e.correlation_id}>
+                  {e.correlation_id}
+                </span>
+                <span className="text-faint">{timeText(e.timestamp)}</span>
               </li>
             ))}
           </ul>

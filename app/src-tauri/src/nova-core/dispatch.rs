@@ -1379,6 +1379,13 @@ fn workflow_sweep(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError>
     to_value(app.db().with(&root, |c| automation::sweep_runs(c, &root)))
 }
 
+/// automation_events → automation::list_events（触发历史）
+fn automation_events(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(app.db().with_read(&root, |c| automation::list_events(c, &root, 100)))
+}
+
 // ---- Skills 本地技能（N3b：文件夹导入、启停、删除；清单变化经 skills-changed 通知行） ----
 
 /// skills_list → skills::load_all_sources（全源清单；root 只用于库级目录发现，不属 B4 授权面——
@@ -1968,6 +1975,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("workflow_runs", workflow_runs);
     put("workflow_node_logs", workflow_node_logs);
     put("workflow_sweep", workflow_sweep);
+    put("automation_events", automation_events);
     // 历史版本 / 附件 / recreate_note
     put("create_version", create_version);
     put("list_versions", list_versions);

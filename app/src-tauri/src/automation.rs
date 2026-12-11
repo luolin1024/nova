@@ -3,7 +3,10 @@
 //! 的最小事件；workflows 存线性 + 前向分支的定义（9 种节点，保存时校验，天然无环）；
 //! workflow_runs 沿 orchestrator 八态形态裁出七态链，全量落库 + 重启清扫；workflow_node_logs
 //! 每次尝试一行。事件触发的工作流在发射点登记 run（部分唯一索引做同一事件不重复触发），
-//! 在后台线程执行；手动运行在命令线程同步执行。
+//! 在后台线程执行；手动运行在命令线程同步执行。T-28 第二批：定时触发（间隔或五段 cron，
+//! 调度线程每 15s 心跳，错过多个周期只补发一次防风暴）与文件触发（复用 watch.rs 防抖批次，
+//! 路径已过监听器同款压制：is_self_write / 删除中子树 / `.nova` / 临时文件；同批次去重，
+//! 一工作流一批次至多一条运行）。
 //!
 //! 节点复用既有管线：ai_analysis / knowledge_search 走 `crate::ai` 的 complete_once / retrieve_hits
 //! （openai/anthropic 双协议自适配零新代码）；agent_execute 调 Orchestrator create_run→approve→
@@ -32,6 +35,8 @@ pub const EVT_RUN_STATE_CHANGED: &str = "run.state_changed";
 pub const EVT_DOC_SAVED: &str = "doc.saved";
 pub const EVT_TASK_CREATED: &str = "task.created";
 pub const EVT_TASK_UPDATED: &str = "task.updated";
+pub const EVT_SCHEDULE_DUE: &str = "schedule.due";
+pub const EVT_FILE_CHANGED: &str = "file.changed";
 
 /// 事件入库（调用方在业务写事务内调用，保证与业务同事务）。返回事件 id 供触发登记。
 /// 发射失败不阻塞原命令由调用方兜底（这里的错误原样上抛，调用方吞掉记日志）
@@ -70,6 +75,15 @@ fn spawn_execute(app: &App, rt: crate::ai::AiRt, root: &str, run_id: &str) {
         }
     });
 }
+/// 登记成功的运行转后台执行（AI 运行时可用时）+ 实时推送（事件 / 定时 / 文件三类触发共用收尾）
+fn launch_runs(app: &App, root: &str, event_type: &str, runs: &[String]) {
+    if let Some(rt) = crate::ai::current(app) {
+        for run_id in runs {
+            spawn_execute(app, rt.clone(), root, run_id);
+        }
+    }
+    notify(app, root, event_type);
+}
 
 /// 发射点收尾（业务事务提交后调用）：按 type + correlation 找到刚写入的事件，登记事件触发的
 /// 工作流（同事件去重）→ 后台线程执行 + 实时推送。重复发射同一事件时登记被唯一索引挡下，静默跳过
@@ -87,14 +101,7 @@ pub fn dispatch_and_launch(app: &App, root: &str, event_type: &str, correlation_
         dispatch_starts(c, root, event_type, &event_id)
     });
     match started {
-        Ok(runs) => {
-            if let Some(rt) = crate::ai::current(app) {
-                for run_id in &runs {
-                    spawn_execute(app, rt.clone(), root, run_id);
-                }
-            }
-            notify(app, root, event_type);
-        }
+        Ok(runs) => launch_runs(app, root, event_type, &runs),
         Err(e) => tracing::warn!("event {event_type}: {e}"),
     }
 }
@@ -113,6 +120,19 @@ pub fn emit_event(app: &App, root: &str, type_: &str, source: &str, payload: ser
 /// 事件触发的运行登记：enabled 且 trigger 命中的工作流各登记一条 created 运行；
 /// 同一 (workflow_id, event_id) 二次登记被部分唯一索引挡下（PRD §4：静默跳过，不产生 run）
 pub fn dispatch_starts(conn: &Connection, root: &str, event_type: &str, event_id: &str) -> Res<Vec<String>> {
+    dispatch_kind_starts(conn, root, "event", event_type, event_id, None)
+}
+
+/// 按 trigger 类型分派登记（manual 不走此路；schedule / file 与 event 共用唯一索引去重）：
+/// event 按 event_type 相等命中，file 按路径模式命中任一变更文件
+fn dispatch_kind_starts(
+    conn: &Connection,
+    root: &str,
+    kind: &str,
+    event_type: &str,
+    event_id: &str,
+    paths: Option<&[String]>,
+) -> Res<Vec<String>> {
     let mut started = Vec::new();
     let rows: Vec<(String, String)> = {
         let mut stmt = conn
@@ -123,15 +143,20 @@ pub fn dispatch_starts(conn: &Connection, root: &str, event_type: &str, event_id
     };
     for (workflow_id, def_json) in rows {
         let Ok(def) = serde_json::from_str::<WorkflowDef>(&def_json) else { continue };
-        if def.trigger.kind != "event" || def.trigger.event_type != event_type {
+        if def.trigger.kind != kind {
             continue;
+        }
+        match kind {
+            "event" if def.trigger.event_type != event_type => continue,
+            "file" if !paths.into_iter().flatten().any(|p| glob_match(&def.trigger.pattern, p)) => continue,
+            _ => {}
         }
         let id = new_id("wrun");
         let now = now_secs();
         let inserted = conn.execute(
             "INSERT INTO workflow_runs (id, vault_root, workflow_id, trigger_kind, event_id, state, created_at, updated_at)
-             VALUES (?1, ?2, ?3, 'event', ?4, 'created', ?5, ?5)",
-            params![id, root, workflow_id, event_id, now],
+             VALUES (?1, ?2, ?3, ?4, ?5, 'created', ?6, ?6)",
+            params![id, root, workflow_id, kind, event_id, now],
         );
         match inserted {
             Ok(_) => started.push(id),
@@ -142,12 +167,99 @@ pub fn dispatch_starts(conn: &Connection, root: &str, event_type: &str, event_id
     Ok(started)
 }
 
+/// 定时触发心跳（调度线程每 15s 调一次）：到期工作流登记 schedule.due 事件与运行。
+/// 锚点 = 上次 schedule 运行的 created_at（没有则用工作流创建时间）；next_after(锚点) <= now
+/// 即到期。错过多个周期只登记一条运行（防风暴）；同一心跳内锚点前移，不会重复登记。
+pub fn schedule_tick(conn: &Connection, root: &str, now: i64) -> Res<Vec<String>> {
+    let rows: Vec<(String, String, i64, Option<i64>)> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT w.id, w.definition_json, w.created_at,
+                        (SELECT MAX(r.created_at) FROM workflow_runs r WHERE r.workflow_id = w.id AND r.trigger_kind = 'schedule')
+                 FROM workflows w WHERE w.vault_root = ?1 AND w.enabled = 1 ORDER BY w.rowid",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([root], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())?
+    };
+    let mut started = Vec::new();
+    for (workflow_id, def_json, created_at, last_run) in rows {
+        let Ok(def) = serde_json::from_str::<WorkflowDef>(&def_json) else { continue };
+        if def.trigger.kind != "schedule" {
+            continue;
+        }
+        let Ok(expr) = parse_schedule(&def.trigger.schedule) else { continue };
+        let last = last_run.unwrap_or(created_at);
+        if expr.next_after(last) > now {
+            continue;
+        }
+        let ev = record_event(conn, root, EVT_SCHEDULE_DUE, "scheduler", serde_json::json!({ "workflow_id": workflow_id }), &workflow_id)?;
+        started.extend(dispatch_kind_starts(conn, root, "schedule", EVT_SCHEDULE_DUE, &ev, None)?);
+    }
+    Ok(started)
+}
+
+/// 调度线程入口：到期工作流登记运行并转后台执行。失败只记日志，不中断心跳。
+pub fn scheduler_fire(app: &App, root: &str, now: i64) {
+    match app.db().with(root, |c| schedule_tick(c, root, now)) {
+        Ok(runs) if !runs.is_empty() => launch_runs(app, root, EVT_SCHEDULE_DUE, &runs),
+        Ok(_) => {}
+        Err(e) => tracing::warn!("schedule tick: {e}"),
+    }
+}
+
+/// 文件触发收尾（watch.rs 防抖批次回填）：路径已经过监听器同款压制（is_self_write /
+/// 删除中子树 / `.nova` / 临时文件——只复用该监听器这唯一入口，不另挂 watcher）。
+/// 同批次先去重再按模式匹配；一批次一事件，同一工作流一批次至多一条运行（唯一索引兜底）。
+/// 无工作流命中时不落事件不写盘（触发历史只记真实触发，普通存盘零额外写）。
+pub fn on_fs_batch(app: &App, root: &str, rel_paths: &[String]) {
+    let mut dedup: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let paths: Vec<String> = rel_paths.iter().filter(|p| dedup.insert(p.as_str())).cloned().collect();
+    if paths.is_empty() {
+        return;
+    }
+    let rows: Vec<String> = match app.db().with_read(root, |c| {
+        let mut stmt = c
+            .prepare("SELECT definition_json FROM workflows WHERE vault_root = ?1 AND enabled = 1")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt.query_map([root], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())
+    }) {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::warn!("file trigger: {e}");
+            return;
+        }
+    };
+    let hit = rows.iter().any(|def_json| {
+        serde_json::from_str::<WorkflowDef>(def_json)
+            .map(|d| d.trigger.kind == "file" && paths.iter().any(|p| glob_match(&d.trigger.pattern, p)))
+            .unwrap_or(false)
+    });
+    if !hit {
+        return;
+    }
+    let correlation = paths.first().cloned().unwrap_or_default();
+    let launched = app.db().with(root, |c| {
+        let ev = record_event(c, root, EVT_FILE_CHANGED, "watcher", serde_json::json!({ "paths": paths }), &correlation)?;
+        dispatch_kind_starts(c, root, "file", EVT_FILE_CHANGED, &ev, Some(&paths))
+    });
+    match launched {
+        Ok(runs) => launch_runs(app, root, EVT_FILE_CHANGED, &runs),
+        Err(e) => tracing::warn!("file trigger: {e}"),
+    }
+}
+
 // ---------- 定义（definition_json 的形状与保存校验，PRD §1） ----------
 
-/// 9 种节点（PRD §1）
-pub const NODE_TYPES: [&str; 9] = [
+/// 11 种节点（PRD §1 + T-28 第二批的 schedule / file 触发节点）
+pub const NODE_TYPES: [&str; 11] = [
     "manual_trigger",
     "event_trigger",
+    "schedule_trigger",
+    "file_trigger",
     "ai_analysis",
     "knowledge_search",
     "agent_execute",
@@ -166,6 +278,12 @@ pub struct TriggerDef {
     /// PRD 字段：保留位，MVP 不做过滤语义（命中 event_type 即触发）
     #[serde(default)]
     pub event_filter: String,
+    /// 定时触发的调度表达式（`5m` / `1h` / `*/5 * * * *`），kind = schedule 时必填
+    #[serde(default)]
+    pub schedule: String,
+    /// 文件触发的路径模式（`notes/*.md`），kind = file 时必填
+    #[serde(default)]
+    pub pattern: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -205,16 +323,30 @@ pub struct WorkflowDef {
 /// 保存校验（PRD §1/§4）：首节点必须是触发类型；next / next_false 只许指向更后下标的节点
 /// （前向分支天然无环）；未知目标同样拒绝——它也不是「后面的节点」
 pub fn validate_def(def: &WorkflowDef) -> Res<()> {
-    if !matches!(def.trigger.kind.as_str(), "manual" | "event") {
+    if !matches!(def.trigger.kind.as_str(), "manual" | "event" | "schedule" | "file") {
         return Err(format!("未知的触发方式：{}", def.trigger.kind));
     }
     if def.trigger.kind == "event" && def.trigger.event_type.trim().is_empty() {
         return Err("事件触发必须填写事件类型".into());
     }
+    if def.trigger.kind == "schedule" {
+        if def.trigger.schedule.trim().is_empty() {
+            return Err("定时触发必须填写调度表达式".into());
+        }
+        parse_schedule(&def.trigger.schedule).map_err(|e| format!("定时表达式无效：{e}"))?;
+    }
+    if def.trigger.kind == "file" && def.trigger.pattern.trim().is_empty() {
+        return Err("文件触发必须填写路径模式".into());
+    }
     let first = def.nodes.first().ok_or("工作流至少要有一个触发节点")?;
-    let want = if def.trigger.kind == "manual" { "manual_trigger" } else { "event_trigger" };
+    let want = match def.trigger.kind.as_str() {
+        "manual" => "manual_trigger",
+        "event" => "event_trigger",
+        "schedule" => "schedule_trigger",
+        _ => "file_trigger",
+    };
     if first.kind != want {
-        return Err("工作流必须以「手动触发」或「事件触发」节点开头。".into());
+        return Err("工作流必须以触发节点（手动 / 事件 / 定时 / 文件）开头。".into());
     }
     let mut index_of: HashMap<&str, usize> = HashMap::new();
     for (i, n) in def.nodes.iter().enumerate() {
@@ -247,6 +379,179 @@ pub fn validate_def(def: &WorkflowDef) -> Res<()> {
         }
     }
     Ok(())
+}
+
+// ---------- 定时表达式与文件模式（schedule / file 触发的参数解析） ----------
+
+/// 定时表达式（TriggerDef.schedule）：`10s` / `5m` / `2h` / `1d` 间隔，或五段 cron
+/// `分 时 日 月 周`（段支持 `*`、`*/步长`、`a-b`、`a,b`、`a-b/步长`；周日 = 0，兼容 7）。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Schedule {
+    /// 间隔秒数
+    Interval(i64),
+    /// 每段一个位集（值减基值后置位）；dom_any / dow_any 记该段是否为裸 `*`
+    /// （标准 cron 语义：日与周都受限时命中其一即可）
+    Cron { bits: [u64; 5], dom_any: bool, dow_any: bool },
+}
+
+/// 各段（基值, 取值个数）：分 0-59 / 时 0-23 / 日 1-31 / 月 1-12 / 周 0-7
+const CRON_FIELDS: [(u64, u64); 5] = [(0, 60), (0, 24), (1, 31), (1, 12), (0, 7)];
+
+pub fn parse_schedule(expr: &str) -> Res<Schedule> {
+    let expr = expr.trim();
+    for (unit, mul) in [("s", 1i64), ("m", 60i64), ("h", 3600i64), ("d", 86400i64)] {
+        if let Some(num) = expr.strip_suffix(unit) {
+            let n: i64 = num.parse().map_err(|_| format!("无法识别的定时表达式：{expr}"))?;
+            let secs = n.checked_mul(mul).ok_or("间隔过大")?;
+            if secs < 1 {
+                return Err("间隔至少 1 秒".into());
+            }
+            if secs > 366 * 86400 {
+                return Err("间隔最长 366 天".into());
+            }
+            return Ok(Schedule::Interval(secs));
+        }
+    }
+    let fields: Vec<&str> = expr.split_whitespace().collect();
+    if fields.len() != 5 {
+        return Err(format!("cron 需要 5 段（分 时 日 月 周）：{expr}"));
+    }
+    let mut bits = [0u64; 5];
+    let mut dom_any = false;
+    let mut dow_any = false;
+    for (i, field) in fields.iter().enumerate() {
+        let (b, any) = parse_cron_field(field, i)?;
+        bits[i] = b;
+        if i == 2 {
+            dom_any = any;
+        }
+        if i == 4 {
+            dow_any = any;
+        }
+    }
+    Ok(Schedule::Cron { bits, dom_any, dow_any })
+}
+
+/// 一段的位集（值减基值后置位）与是否为裸 `*`
+fn parse_cron_field(spec: &str, idx: usize) -> Res<(u64, bool)> {
+    let (base, count) = CRON_FIELDS[idx];
+    let mut bits = 0u64;
+    let mut any = false;
+    for item in spec.split(',') {
+        let item = item.trim();
+        let (range, step) = match item.split_once('/') {
+            Some((r, s)) => (r, s.parse::<u64>().map_err(|_| format!("步长无效：{item}"))?.max(1)),
+            None => (item, 1),
+        };
+        let (lo, hi) = if range == "*" {
+            any = true;
+            (base, base + count - 1)
+        } else if let Some((a, b)) = range.split_once('-') {
+            let (lo, hi) = (cron_value(a, base, count)?, cron_value(b, base, count)?);
+            if lo > hi {
+                return Err(format!("区间无效：{item}"));
+            }
+            (lo, hi)
+        } else {
+            let v = cron_value(range, base, count)?;
+            (v, v)
+        };
+        let mut v = lo;
+        while v <= hi {
+            bits |= 1 << (v - base);
+            v += step;
+        }
+    }
+    Ok((bits, any))
+}
+
+/// 单值合法性（周字段的 7 归零为周日）
+fn cron_value(v: &str, base: u64, count: u64) -> Res<u64> {
+    let n: i64 = v.trim().parse().map_err(|_| format!("数值无效：{v}"))?;
+    let n = if count == 7 && n == 7 { 0 } else { n };
+    if n < base as i64 || n >= (base + count) as i64 {
+        return Err(format!("取值超出范围：{v}"));
+    }
+    Ok(n as u64)
+}
+
+impl Schedule {
+    /// from（秒）之后的下一次到期（秒）。cron 逐分钟扫描，当日/当月不命中按天跳，上限 366 天。
+    pub fn next_after(&self, from: i64) -> i64 {
+        match *self {
+            Schedule::Interval(secs) => from + secs,
+            Schedule::Cron { bits, dom_any, dow_any } => {
+                use chrono::{Datelike, Duration, TimeZone, Timelike, Utc};
+                let stamp = |secs: i64| Utc.timestamp_opt(secs, 0).single();
+                let Some(start) = stamp(from) else { return from };
+                let limit = start + Duration::days(366);
+                let day_hit = |d: chrono::NaiveDate| -> bool {
+                    let dom = (bits[2] >> (d.day() - 1)) & 1 != 0;
+                    let dow = (bits[4] >> d.weekday().num_days_from_sunday()) & 1 != 0;
+                    if dom_any && dow_any {
+                        dom || dow
+                    } else {
+                        dom && dow
+                    }
+                };
+                let mut cur = from.div_euclid(60) * 60 + 60;
+                while let Some(t) = stamp(cur) {
+                    if t >= limit {
+                        return from;
+                    }
+                    let d = t.date_naive();
+                    if (bits[3] >> (d.month() - 1)) & 1 == 0 || !day_hit(d) {
+                        // 当月 / 当日不命中：跳到明天零点再扫（按天跳步，防长扫描）
+                        cur += 86400;
+                        if let Some(t2) = stamp(cur) {
+                            cur = t2.with_hour(0).and_then(|t| t.with_minute(0)).and_then(|t| t.with_second(0)).unwrap_or(t2).timestamp();
+                        }
+                        continue;
+                    }
+                    if (bits[1] >> t.hour()) & 1 != 0 && (bits[0] >> t.minute()) & 1 != 0 {
+                        return cur;
+                    }
+                    cur += 60;
+                }
+                from
+            }
+        }
+    }
+}
+
+/// 文件触发的路径模式（TriggerDef.pattern）：`/` 分段的轻量 glob——`*` 单段内任意、
+/// `**` 跨段任意、`?` 单字符。匹配对象是库内相对路径（watch.rs 回填，`/` 分隔）。
+pub fn glob_match(pattern: &str, path: &str) -> bool {
+    glob_segs(&glob_split(pattern), &glob_split(path))
+}
+
+fn glob_segs(pat: &[&str], val: &[&str]) -> bool {
+    match pat.first() {
+        None => val.is_empty(),
+        Some(&"**") => (0..=val.len()).any(|skip| glob_segs(&pat[1..], &val[skip..])),
+        Some(seg) => !val.is_empty() && glob_chars(seg, val[0]) && glob_segs(&pat[1..], &val[1..]),
+    }
+}
+
+/// 单段通配（`*` / `?`）
+fn glob_chars(pat: &str, val: &str) -> bool {
+    let p: Vec<char> = pat.chars().collect();
+    let v: Vec<char> = val.chars().collect();
+    glob_go(&p, &v)
+}
+
+/// 切段（去空段）——闭包返回引用切片有生命周期麻烦，用普通函数
+fn glob_split(s: &str) -> Vec<&str> {
+    s.split('/').filter(|p| !p.is_empty()).collect()
+}
+
+fn glob_go(p: &[char], v: &[char]) -> bool {
+    match p.first() {
+        None => v.is_empty(),
+        Some('*') => (0..=v.len()).any(|skip| glob_go(&p[1..], &v[skip..])),
+        Some('?') => !v.is_empty() && glob_go(&p[1..], &v[1..]),
+        Some(c) => v.first() == Some(c) && glob_go(&p[1..], &v[1..]),
+    }
 }
 
 // ---------- 行结构与视图 ----------
@@ -507,6 +812,30 @@ fn context_outputs(conn: &Connection, run_id: &str) -> Res<serde_json::Map<Strin
         out.insert(node_id, parse_json(&output, serde_json::json!({})));
     }
     Ok(out)
+}
+
+/// 触发历史行（events 表投影；触发器配置 UI 的历史区直接消费）
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct EventView {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub source: String,
+    pub timestamp: i64,
+    pub correlation_id: String,
+}
+
+/// 触发历史（events 倒序，最近在前；limit 条）
+pub fn list_events(conn: &Connection, root: &str, limit: i64) -> Res<Vec<EventView>> {
+    let mut stmt = conn
+        .prepare("SELECT id, type, source, timestamp, correlation_id FROM events WHERE vault_root = ?1 ORDER BY timestamp DESC, rowid DESC LIMIT ?2")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![root, limit], |r| {
+            Ok(EventView { id: r.get(0)?, kind: r.get(1)?, source: r.get(2)?, timestamp: r.get(3)?, correlation_id: r.get(4)? })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())
 }
 
 // ---------- 工作流 CRUD ----------
@@ -938,7 +1267,7 @@ fn exec_node_once(
     let text_of = |key: &str| input.get(key).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     match node.kind.as_str() {
         "manual_trigger" => Ok(serde_json::json!({ "trigger": "manual" })),
-        "event_trigger" => Ok(event_payload.clone()),
+        "event_trigger" | "schedule_trigger" | "file_trigger" => Ok(event_payload.clone()),
         "ai_analysis" => {
             let prompt = text_of("prompt");
             if prompt.is_empty() {
@@ -1143,6 +1472,13 @@ pub async fn workflow_node_logs(handle: tauri::AppHandle, root: String, run_id: 
 pub async fn workflow_sweep(handle: tauri::AppHandle, root: String) -> Result<usize, String> {
     crate::state::authorize_root(&handle, &root)?;
     state::blocking(handle, move |app| app.db().with(&root, |c| sweep_runs(c, &root))).await
+}
+
+/// 触发历史（events 表倒序，最近 100 条）
+#[tauri::command]
+pub async fn automation_events(handle: tauri::AppHandle, root: String) -> Result<Vec<EventView>, String> {
+    crate::state::authorize_root(&handle, &root)?;
+    state::blocking(handle, move |app| app.db().with_read(&root, |c| list_events(c, &root, 100))).await
 }
 
 #[cfg(test)]
@@ -1487,7 +1823,7 @@ mod tests {
         });
         assert_eq!(
             create_workflow(&conn, "/v", "坏首节点", bad_first).unwrap_err(),
-            "工作流必须以「手动触发」或「事件触发」节点开头。"
+            "工作流必须以触发节点（手动 / 事件 / 定时 / 文件）开头。"
         );
         // next 指回更前的节点
         let backward = serde_json::json!({
@@ -1573,5 +1909,183 @@ mod tests {
         assert_eq!(tasks.len(), 1, "只补跑了未完成的节点");
         // completed 不能重跑
         assert!(resume_run(&app, None, &root, &run.id).is_err());
+    }
+    // ---------- T-28 第二批：定时表达式（间隔 / 五段 cron） ----------
+
+    #[test]
+    fn schedule_expressions_parse_and_resolve() {
+        // 间隔
+        assert_eq!(parse_schedule("90s").unwrap(), Schedule::Interval(90));
+        assert_eq!(parse_schedule("5m").unwrap(), Schedule::Interval(300));
+        assert_eq!(parse_schedule(" 1h ").unwrap(), Schedule::Interval(3600));
+        assert_eq!(parse_schedule("1d").unwrap(), Schedule::Interval(86400));
+        assert_eq!(Schedule::Interval(90).next_after(100), 190);
+        // 非法
+        assert!(parse_schedule("0s").is_err());
+        assert!(parse_schedule("abc").is_err());
+        assert!(parse_schedule("* * *").is_err());
+        assert!(parse_schedule("60 * * * *").is_err());
+        assert!(parse_schedule("0 0 * * 8").is_err());
+
+        // cron：1970-01-01 00:00 UTC = 0（周四）
+        let daily = parse_schedule("30 9 * * *").unwrap();
+        assert_eq!(daily.next_after(0), 34200, "当天 9:30");
+        let quarter = parse_schedule("*/15 * * * *").unwrap();
+        assert_eq!(quarter.next_after(34201), 35100, "9:30 后下一刻 = 9:45");
+        assert_eq!(quarter.next_after(35100), 36000, "整分命中也顺延到下一刻");
+        let sunday = parse_schedule("0 0 * * 0").unwrap();
+        assert_eq!(sunday.next_after(0), 259200, "下一个周日 = 1970-01-04");
+        assert_eq!(parse_schedule("0 0 * * 7").unwrap(), sunday, "周字段 7 归零为周日");
+    }
+
+    // ---------- T-28 第二批：文件模式 glob ----------
+
+    #[test]
+    fn glob_patterns_match_vault_paths() {
+        assert!(glob_match("notes/*.md", "notes/a.md"));
+        assert!(!glob_match("notes/*.md", "notes/sub/a.md"), "* 不跨段");
+        assert!(glob_match("**/*.md", "notes/sub/a.md"));
+        assert!(glob_match("*.md", "a.md"));
+        assert!(!glob_match("*.md", "sub/a.md"));
+        assert!(glob_match("pages/报告*.md", "pages/报告final.md"), "中文字面量");
+        assert!(glob_match("a?c.md", "abc.md"));
+        assert!(!glob_match("a?c.md", "ac.md"));
+        assert!(glob_match("**", "notes/sub/a.md"));
+        assert!(glob_match("**", ""), "** 允许零段");
+    }
+
+    // ---------- T-28 第二批：定时到期 / 文件触发去重 / 触发历史 ----------
+
+    #[test]
+    fn schedule_tick_fires_due_workflows_once() {
+        let conn = mem();
+        let def = serde_json::json!({
+            "trigger": { "type": "schedule", "schedule": "1h" },
+            "nodes": [
+                { "id": "n1", "type": "schedule_trigger" },
+                { "id": "n2", "type": "create_task", "params": { "title": "定时任务" } }
+            ]
+        });
+        let wf = create_workflow(&conn, "/v", "每小时", def).unwrap().id;
+        let created: i64 = conn.query_row("SELECT created_at FROM workflows WHERE id = ?1", [&wf], |r| r.get(0)).unwrap();
+
+        // 未到期：next_after(created_at) = +1h > now
+        assert!(schedule_tick(&conn, "/v", created).unwrap().is_empty());
+        // 到期：登记一条 schedule 运行 + 一条 schedule.due 事件
+        let runs = schedule_tick(&conn, "/v", created + 3600).unwrap();
+        assert_eq!(runs.len(), 1);
+        let kind: String = conn.query_row("SELECT trigger_kind FROM workflow_runs WHERE id = ?1", [&runs[0]], |r| r.get(0)).unwrap();
+        assert_eq!(kind, "schedule");
+        assert_eq!(events_of(&conn, EVT_SCHEDULE_DUE).len(), 1);
+        // 锚点已前移到这次运行的 created_at（真实墙钟）：到期点之前的心跳不再补发
+        let fired_at: i64 = conn.query_row("SELECT created_at FROM workflow_runs WHERE id = ?1", [&runs[0]], |r| r.get(0)).unwrap();
+        assert!(schedule_tick(&conn, "/v", fired_at + 3599).unwrap().is_empty());
+        assert_eq!(events_of(&conn, EVT_SCHEDULE_DUE).len(), 1, "错过多个周期只补发一次");
+        // 到期点之后再次触发（真实链路：下一周期心跳）
+        assert_eq!(schedule_tick(&conn, "/v", fired_at + 3600).unwrap().len(), 1);
+        // 停用不触发
+        patch_workflow(&conn, &wf, WorkflowPatch { enabled: Some(false), ..Default::default() }).unwrap();
+        assert!(schedule_tick(&conn, "/v", fired_at + 7200).unwrap().is_empty());
+    }
+
+    #[test]
+    fn file_triggers_dedupe_batch_and_match_patterns() {
+        let dir = crate::util::test_dir("auto-file-trig");
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        app.grant(&root);
+        let mk = |name: &str, pattern: &str| {
+            let def = serde_json::json!({
+                "trigger": { "type": "file", "pattern": pattern },
+                "nodes": [
+                    { "id": "n1", "type": "file_trigger" },
+                    { "id": "n2", "type": "create_task", "params": { "title": format!("文件任务-{name}") } }
+                ]
+            });
+            app.db().with(&root, |c| create_workflow(c, &root, name, def)).unwrap().id
+        };
+        mk("笔记触发", "notes/*.md");
+        mk("全库触发", "**/*.md");
+        let count_events = |type_: &str| -> i64 {
+            app.db()
+                .with_read(&root, |c| c.query_row("SELECT COUNT(*) FROM events WHERE type = ?1", [type_], |r| r.get(0)))
+                .unwrap()
+        };
+        let run_count = || -> usize { app.db().with_read(&root, |c| list_runs(c, &root)).unwrap().len() };
+
+        // 同批次重复路径去重：notes/a.md 出现两次，每工作流仍只登记一条运行
+        on_fs_batch(&app, &root, &["notes/a.md".into(), "notes/a.md".into(), "notes/b.md".into()]);
+        assert_eq!(run_count(), 2, "两个工作流各一条");
+        let runs = app.db().with_read(&root, |c| list_runs(c, &root)).unwrap();
+        assert!(runs.iter().all(|r| r.trigger_kind == "file"));
+        assert_eq!(count_events(EVT_FILE_CHANGED), 1, "一批次一事件");
+
+        // 不匹配的路径零登记
+        on_fs_batch(&app, &root, &["other/x.txt".into()]);
+        assert_eq!(run_count(), 2);
+        // 空批次零事件
+        on_fs_batch(&app, &root, &[]);
+        assert_eq!(count_events(EVT_FILE_CHANGED), 1);
+        // 再次匹配：事件触发链路照常再登记
+        on_fs_batch(&app, &root, &["notes/a.md".into()]);
+        assert_eq!(run_count(), 4);
+        assert_eq!(count_events(EVT_FILE_CHANGED), 2);
+    }
+
+    #[test]
+    fn trigger_history_lists_events_newest_first() {
+        let conn = mem();
+        let a = record_event(&conn, "/v", EVT_DOC_SAVED, "notes", serde_json::json!({}), "p1").unwrap();
+        let b = record_event(&conn, "/v", EVT_SCHEDULE_DUE, "scheduler", serde_json::json!({}), "w1").unwrap();
+        conn.execute("UPDATE events SET timestamp = 5 WHERE id = ?1", [&b]).unwrap();
+        conn.execute("UPDATE events SET timestamp = 9 WHERE id = ?1", [&a]).unwrap();
+        let evs = list_events(&conn, "/v", 10).unwrap();
+        assert_eq!(evs.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), [a.as_str(), b.as_str()], "timestamp 倒序");
+        assert_eq!(evs[0].kind, EVT_DOC_SAVED);
+        assert_eq!(evs[1].correlation_id, "w1");
+        assert_eq!(list_events(&conn, "/v", 1).unwrap().len(), 1, "limit 生效");
+        assert!(list_events(&conn, "/other", 10).unwrap().is_empty(), "按库隔离");
+    }
+
+    // ---------- T-28 第二批：schedule / file 定义的保存校验 ----------
+
+    #[test]
+    fn schedule_and_file_trigger_definitions_validate_params() {
+        let conn = mem();
+        let bad_expr = serde_json::json!({
+            "trigger": { "type": "schedule", "schedule": "每周八" },
+            "nodes": [ { "id": "n1", "type": "schedule_trigger" } ]
+        });
+        assert!(create_workflow(&conn, "/v", "坏表达式", bad_expr).is_err());
+        let empty_expr = serde_json::json!({
+            "trigger": { "type": "schedule", "schedule": "  " },
+            "nodes": [ { "id": "n1", "type": "schedule_trigger" } ]
+        });
+        assert_eq!(create_workflow(&conn, "/v", "空表达式", empty_expr).unwrap_err(), "定时触发必须填写调度表达式");
+        let empty_pattern = serde_json::json!({
+            "trigger": { "type": "file", "pattern": "" },
+            "nodes": [ { "id": "n1", "type": "file_trigger" } ]
+        });
+        assert_eq!(create_workflow(&conn, "/v", "空模式", empty_pattern).unwrap_err(), "文件触发必须填写路径模式");
+        // 首节点类型与触发方式不匹配
+        let wrong_first = serde_json::json!({
+            "trigger": { "type": "schedule", "schedule": "5m" },
+            "nodes": [ { "id": "n1", "type": "event_trigger" } ]
+        });
+        assert_eq!(
+            create_workflow(&conn, "/v", "首节点不配", wrong_first).unwrap_err(),
+            "工作流必须以触发节点（手动 / 事件 / 定时 / 文件）开头。"
+        );
+        // 合法定时 / 文件定义
+        let ok_schedule = serde_json::json!({
+            "trigger": { "type": "schedule", "schedule": "*/5 * * * *" },
+            "nodes": [ { "id": "n1", "type": "schedule_trigger" } ]
+        });
+        assert!(create_workflow(&conn, "/v", "合法定时", ok_schedule).is_ok());
+        let ok_file = serde_json::json!({
+            "trigger": { "type": "file", "pattern": "notes/*.md" },
+            "nodes": [ { "id": "n1", "type": "file_trigger" } ]
+        });
+        assert!(create_workflow(&conn, "/v", "合法文件", ok_file).is_ok());
     }
 }
