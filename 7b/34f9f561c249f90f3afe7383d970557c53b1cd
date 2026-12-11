@@ -1,0 +1,68 @@
+TASKS.md
+  d1acaf334240b9e2 14,19,36,102,119-124,130,139,175,201
+  aba46c535259d61d 35
+  5d19844614e24c45 66
+docs/error-handling.md
+  5d19844614e24c45 1-33
+docs/review/2026-12-12-静默失败排查.md
+  5d19844614e24c45 1-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "7b34f9f561c249f90f3afe7383d970557c53b1cd",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 88,
+      "total_deletions": 0,
+      "accepted_lines": 656,
+      "overriden_lines": 0
+    },
+    "aba46c535259d61d": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2654f-7413-7342-8376-812ea0deb758",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 8843,
+      "overriden_lines": 0
+    },
+    "b2639f267e7a1368": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2656a-37a7-70a3-b101-f7cb44004c71",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 7,
+      "total_deletions": 5,
+      "accepted_lines": 466,
+      "overriden_lines": 0
+    },
+    "d1acaf334240b9e2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2653f-542a-7645-bc84-0993912db058",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 14,
+      "overriden_lines": 0
+    }
+  }
+}
