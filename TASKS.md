@@ -112,6 +112,8 @@
 | T-73 | 待办 | mac/Linux 构建验证与签名公证（首发收缩 Windows+NSIS 后暂停，何时恢复听负责人） | HANDOFF 0r/0s② | 【待裁定】 |
 | T-74 | 待办 | 剪藏 Chrome 扩展（延后独立立项；握手=本地 loopback http+token 备选） | REBUILD-PLAN §4/§7、FEATURES | 负责人裁定延后 |
 | T-75 | 待办 | 官网/博客站建设 | 负责人指令 | 远期 |
+| T-82 | 待办 | 重启恢复路径树竞态：mount tick setKids({}) 清已载子层不补拉（FileTree.tsx:423），活动笔记祖先目录自动展开后 0 子行 >15s，手动折叠再展开恢复（BatchVerify dump 实证）| BatchVerify 上报 | 自动展开 effect 补 kids 缺层重拉或 tick 时不清已载层 |
+| T-83 | 待办 | s23b 批跑恒挂 AC5、单跑恒绿、基线批跑绿——playwright 批间干扰归因（与改动面无交集）| TreeBatch CR① | 复跑批跑定夺；红不计入回归基线 |
 | T-76 | 待办 | DocBar 分享入口 UI 回归（账号功能上线时一并恢复；后端 /v1/shares 与命令保留未删） | HANDOFF 0ab④ | 【条件性】随账号功能上线 |
 
 ### 待确认（争议项，不作定性）
@@ -166,6 +168,7 @@
 | D-27 | 已办 | T-03 resolve 收尾中断补跑：index.rs spawn_backlog_resolve（pending>悬空设计值 1000 阈值→DISTINCT target 游标分批幂等补解析，复用 vault-index-progress/done 进度，每库每进程一轮防空转），vault.rs 三收口出口统一挂钩 | HANDOFF §17 待办（数据正确性） | 中断复现单测绿（乙/占位 1002 条重开补跑转正+真悬空保持+done 恰 1 次）；cargo backlog 2/2＋resolve 7/7＋全模块 76/76；T03Res 交付合并；34257a7 |
 | D-28 | 已办 | T-01 s18-images 红归因收口：根因=测试缺陷（⑥重开步复用已入库 PNG，哈希去重零落盘 attachCount 2≠3；产品粘贴链路正常），⑥改贴全新 PNG 复跑绿 | HANDOFF §16/§19 CR1（T-01） | s18 复跑绿＋tsc 0＋node 429/429；T01Img 交付；0010a7e |
 | D-29 | 已办 | release 资产自愈：electron-builder 半截发布实证（build.9/10 仅 blockmap 落地，exe/latest.yml 缺失）→ CI ensure-assets job 校验缺件补传+终校验；gitee-release job（同 tag release+产物上传，GITEE_TOKEN 未配自动跳过）；GitHub chrome 钮改系统默认浏览器（负责人裁定） | 负责人指令「release 要有安装 exe」 | expanded_assets 实证 build.9/10 缺件；YAML_OK；296846d |
+| D-31 | 已办 | 文件树批量操作+删除 BUG 修复（负责人指令「Shift+左键批量操作/删除后目录读取失败」）：BUG 根因=重拉时单失效目录层 Promise.all 整体拒绝→逐层容错+已删目录静默收缩；Shift+点选=同父连续区间选区（视图态），批量删除逐项走确认矩阵（确认开=单卡列 N 项）、批量移动 MoveDialog 一次选目标逐个 movePath；独立实测 11/11（BatchVerify：BUG 无横幅/批量删关开/批量移动/选区语义/单行回归六口径）| 负责人指令 | EXIT=0+17 截图；verify/batch-check.mjs 可复跑；
 | D-30 | 已办 | Ponytail 死代码清扫（负责人指令「无效代码全局检查不残留」）：Rust 19 警告→3（crash.rs 整模块删——Tauri 时代崩溃上报 Electron 侧已接管、plugin/skills 两死函数、orchestrator::get_row 收私有）+ TS（SharePanel.tsx 整文件删——UI 不可达、insertMarkdown/trackedRuns/showDate/cloudStatusStore 四死符号、两处零引用类型再导出）+ CommandPalette 输入区去胶囊灰边（负责人「说人话」UI 指令）；净 -441 行＋aiOutbox 孤儿队列连根删（负责人裁定：批注反馈已由 DiffView onFeedback「反馈给 Agent」承载，outbox 为重复副本——state/push/shift/消费环/测试五处；6e7c0fa） | 负责人指令 + git 重置为 init 后的残渣清理要求 | tsc ×2 0 / node 429+16 全绿 / cargo agent 19/19；26515cc |
 
 ## 4. 已丢弃（明确裁定不做，记录防复活）
