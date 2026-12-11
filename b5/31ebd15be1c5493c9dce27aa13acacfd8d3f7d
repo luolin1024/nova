@@ -1,0 +1,23 @@
+verify/batch-check.mjs
+  640924cd5879640f 6-349
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "b531ebd15be1c5493c9dce27aa13acacfd8d3f7d",
+  "prompts": {
+    "640924cd5879640f": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a264d2-0362-7120-98b0-5322749d07f2",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 76,
+      "total_deletions": 31,
+      "accepted_lines": 60,
+      "overriden_lines": 0
+    }
+  }
+}
