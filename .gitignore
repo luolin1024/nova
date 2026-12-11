@@ -41,3 +41,10 @@ desktop/release/
 # 打包 native 物料暂存（vendor.mjs 产，electron-builder 引用，不入库）
 desktop/build/native/
 verify/run-anno-fix/
+
+# 验收截图运行产物（规则 5：运行时数据不入库；证据以截图文件本机留存，报告引用路径）
+.screenshots/
+verify/run-*/
+
+# 产物落位：临时构建目录（规则 6 navo-target-* 口径，任意层级）
+navo-target-*/
