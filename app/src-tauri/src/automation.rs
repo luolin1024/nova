@@ -595,11 +595,12 @@ pub fn cancel_run(conn: &Connection, root: &str, id: &str) -> Res<WorkflowRunVie
         return Err(format!("运行当前状态（{}）不可取消", row.state));
     }
     let now = now_secs();
-    conn.execute(
+    let n = conn.execute(
         "UPDATE workflow_runs SET state = 'cancelled', updated_at = ?3 WHERE id = ?1 AND state = ?2",
         params![id, row.state, now],
     )
     .map_err(|e| e.to_string())?;
+    gate_updated(conn, id, n, "不可取消")?;
     conn.execute(
         "UPDATE workflow_node_logs SET state = 'failed', error = '用户取消', updated_at = ?3 WHERE run_id = ?1 AND node_id = ?2 AND state = 'running'",
         params![id, row.current_node, now],
@@ -613,8 +614,19 @@ pub fn cancel_run(conn: &Connection, root: &str, id: &str) -> Res<WorkflowRunVie
     run_view(conn, get_run_row(conn, id)?.unwrap_or_else(|| unreachable!("刚更新过的行必须能读回来")))
 }
 
+/// T-09 rows-affected 判定：带状态闸门的 UPDATE 命中 0 行 = 「读校验 → 写入」的微秒间隙里
+/// 状态被并发推进（用户取消 / 清扫）。回读现态报错（沿用各入口既定文案），杜绝静默空写后
+/// 按过期假设继续（空批准 / 空取消 / 终态运行被复活）。
+fn gate_updated(conn: &Connection, run_id: &str, affected: usize, denied: &str) -> Res<()> {
+    if affected > 0 {
+        return Ok(());
+    }
+    let state = get_run_row(conn, run_id)?.map(|r| r.state).unwrap_or_default();
+    Err(format!("运行当前状态（{state}）{denied}"))
+}
 /// 审批闸门（复用确认闸门语义）：批准 → 节点 succeeded、走 next；驳回 → 走 next_false，
-/// 无驳回分支则取消运行（PRD §4 文案）。审批后续节点在调用方线程继续执行
+/// 无驳回分支则取消运行（PRD §4 文案）。审批后续节点在调用方线程继续执行。
+/// 运行状态闸门先行（T-09）：0 行 = 「读校验 → 写入」微秒间隙被并发推进，报错收场不静默
 pub fn approve_run(app: &App, rt: Option<&crate::ai::AiRt>, root: &str, run_id: &str, approved: bool) -> Res<WorkflowRunView> {
     let row = get_run_row_with(app, root, run_id)?;
     if row.state != "waiting_approval" {
@@ -634,14 +646,16 @@ pub fn approve_run(app: &App, rt: Option<&crate::ai::AiRt>, root: &str, run_id: 
     let output = serde_json::json!({ "approved": approved }).to_string();
     if !approved && node.next_false.trim().is_empty() {
         app.db().with(root, |c| {
+            let n = c
+                .execute(
+                    "UPDATE workflow_runs SET state = 'cancelled', error = ?2, current_node = '', updated_at = ?3 WHERE id = ?1 AND state = 'waiting_approval'",
+                    params![run_id, REJECT_NO_BRANCH_TEXT, now],
+                )
+                .map_err(|e| e.to_string())?;
+            gate_updated(c, run_id, n, "不在审批挂起")?;
             c.execute(
                 "UPDATE workflow_node_logs SET state = 'failed', error = ?3, updated_at = ?4 WHERE run_id = ?1 AND node_id = ?2 AND state = 'waiting'",
                 params![run_id, node.id, REJECT_NO_BRANCH_TEXT, now],
-            )
-            .map_err(|e| e.to_string())?;
-            c.execute(
-                "UPDATE workflow_runs SET state = 'cancelled', error = ?2, current_node = '', updated_at = ?3 WHERE id = ?1 AND state = 'waiting_approval'",
-                params![run_id, REJECT_NO_BRANCH_TEXT, now],
             )
             .map_err(|e| e.to_string())
         })?;
@@ -649,29 +663,36 @@ pub fn approve_run(app: &App, rt: Option<&crate::ai::AiRt>, root: &str, run_id: 
     }
     let follower = if approved { node.next.trim().to_string() } else { node.next_false.trim().to_string() };
     app.db().with(root, |c| {
-        c.execute(
-            "UPDATE workflow_node_logs SET state = 'succeeded', output_json = ?3, updated_at = ?4 WHERE run_id = ?1 AND node_id = ?2 AND state = 'waiting'",
-            params![run_id, node.id, output, now],
-        )
-        .map_err(|e| e.to_string())?;
-        if follower.is_empty() {
+        let n = if follower.is_empty() {
             c.execute(
-                "UPDATE workflow_runs SET state = 'running', current_node = '', updated_at = ?3 WHERE id = ?1 AND state = 'waiting_approval'",
+                "UPDATE workflow_runs SET state = 'running', current_node = '', updated_at = ?2 WHERE id = ?1 AND state = 'waiting_approval'",
                 params![run_id, now],
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
         } else {
             c.execute(
                 "UPDATE workflow_runs SET state = 'running', current_node = ?2, updated_at = ?3 WHERE id = ?1 AND state = 'waiting_approval'",
                 params![run_id, follower, now],
             )
-            .map_err(|e| e.to_string())?;
-        }
-        Ok::<(), String>(())
+            .map_err(|e| e.to_string())?
+        };
+        gate_updated(c, run_id, n, "不在审批挂起")?;
+        c.execute(
+            "UPDATE workflow_node_logs SET state = 'succeeded', output_json = ?3, updated_at = ?4 WHERE run_id = ?1 AND node_id = ?2 AND state = 'waiting'",
+            params![run_id, node.id, output, now],
+        )
+        .map_err(|e| e.to_string())
     })?;
     if follower.is_empty() {
-        app.db()
-            .with(root, |c| c.execute("UPDATE workflow_runs SET state = 'completed', updated_at = ?2 WHERE id = ?1 AND state = 'running'", params![run_id, now_secs()]).map_err(|e| e.to_string()))?;
+        app.db().with(root, |c| {
+            let n = c
+                .execute(
+                    "UPDATE workflow_runs SET state = 'completed', updated_at = ?2 WHERE id = ?1 AND state = 'running'",
+                    params![run_id, now_secs()],
+                )
+                .map_err(|e| e.to_string())?;
+            gate_updated(c, run_id, n, "不在审批挂起")
+        })?;
         return get_run_with(app, root, run_id);
     }
     execute_run(app, rt, root, run_id)
@@ -701,11 +722,13 @@ pub fn resume_run(app: &App, rt: Option<&crate::ai::AiRt>, root: &str, run_id: &
         .map(|n| n.id.clone())
         .ok_or("没有可续跑的节点：全部节点都已完成")?;
     app.db().with(root, |c| {
-        c.execute(
-            "UPDATE workflow_runs SET state = 'running', current_node = ?2, error = '', updated_at = ?3 WHERE id = ?1",
-            params![run_id, next, now_secs()],
-        )
-        .map_err(|e| e.to_string())
+        let n = c
+            .execute(
+                "UPDATE workflow_runs SET state = 'running', current_node = ?2, error = '', updated_at = ?3 WHERE id = ?1 AND state IN ('failed', 'interrupted')",
+                params![run_id, next, now_secs()],
+            )
+            .map_err(|e| e.to_string())?;
+        gate_updated(c, run_id, n, "不能重跑，只有失败或中断的运行可以续跑")
     })?;
     execute_run(app, rt, root, run_id)
 }
@@ -1391,6 +1414,28 @@ mod tests {
         assert_eq!(rejected.state, "completed", "驳回分支走到 n4 完成运行");
         let tasks = app.db().with_read(&root, |c| crate::projects::list_tasks(c, &root, None, None, None, None)).unwrap();
         assert!(tasks.iter().any(|t| t.title == "驳回后建的任务"), "驳回分支的任务建成");
+    }
+
+    // ---------- T-09：rows-affected 判定（读校验 → 写入 微秒间隙的 TOCTOU 硬化） ----------
+
+    #[test]
+    fn stale_gate_writes_are_rejected_with_the_live_state() {
+        let conn = mem();
+        let wf = linear_wf(&conn, "/v", "T-09 闸门", 1);
+        let run = start_manual_run(&conn, "/v", &wf).unwrap();
+        // 并发推进（用户取消 / 清扫）先落：审批挂起已被翻走
+        conn.execute("UPDATE workflow_runs SET state = 'cancelled' WHERE id = ?1", [&run.id]).unwrap();
+        // 带状态闸门的写入命中 0 行（硬化前静默空写后照常继续）
+        let n = conn
+            .execute(
+                "UPDATE workflow_runs SET state = 'running', current_node = 'n2', updated_at = 1 WHERE id = ?1 AND state = 'waiting_approval'",
+                [&run.id],
+            )
+            .unwrap();
+        assert_eq!(n, 0, "闸门空写");
+        let e = gate_updated(&conn, &run.id, n, "不在审批挂起").unwrap_err();
+        assert!(e.contains("运行当前状态（cancelled）不在审批挂起"), "{e}");
+        assert!(gate_updated(&conn, &run.id, 1, "不在审批挂起").is_ok(), "闸门命中放行");
     }
 
     // ---------- PRD 验收 6：running 中取消 → run=cancelled、当前节点 error=「用户取消」 ----------

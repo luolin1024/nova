@@ -715,20 +715,22 @@ pub fn patch_run(conn: &Connection, root: &str, id: &str, patch: RunPatch) -> Re
         return Err(format!("运行当前状态（{}）不能记录步骤", row.state));
     }
     let state_changed = patch.state.as_deref().is_some_and(|to| to != row.state);
-    conn.execute(
+    // T-10：回写包事务——主回写 / 步骤 / 状态写点 + 发射点要么全落要么全不落
+    let tx = conn.unchecked_transaction().map_err(str_err)?;
+    tx.execute(
         "UPDATE agent_runs SET output_text = COALESCE(?2, output_text), error = COALESCE(?3, error),
          tokens_in = COALESCE(?4, tokens_in), tokens_out = COALESCE(?5, tokens_out), updated_at = ?6 WHERE id = ?1",
         params![id, patch.output_text, patch.error, patch.tokens_in, patch.tokens_out, now_secs()],
     )
     .map_err(str_err)?;
     if let Some(steps) = patch.append_steps {
-        append_steps(conn, &row, steps)?;
+        append_steps(&tx, &row, steps)?;
     }
     if let (Some(to), true) = (&patch.state, state_changed) {
-        set_state(conn, &row, to, if to == "verifying" { "executed" } else { "failed" }, root)?;
+        set_state(&tx, &row, to, if to == "verifying" { "executed" } else { "failed" }, root)?;
         // 发射点（PRD 2026-12-07 §2）：run.state_changed 与状态写点同事务入库；失败不阻塞回写
         let _ = crate::automation::record_event(
-            conn,
+            &tx,
             root,
             crate::automation::EVT_RUN_STATE_CHANGED,
             "orchestrator",
@@ -736,6 +738,7 @@ pub fn patch_run(conn: &Connection, root: &str, id: &str, patch: RunPatch) -> Re
             &row.id,
         );
     }
+    tx.commit().map_err(str_err)?;
     Ok(get_row(conn, id)?.unwrap_or_else(|| unreachable!("刚更新过的行必须能读回来")).view())
 }
 
@@ -1552,6 +1555,45 @@ mod tests {
         let v = deliver_claude(&app, &root, &bare.id, "pages", "纯产出").unwrap();
         assert_eq!(v.artifact_paths.len(), 1);
         assert!(v.artifact_paths[0].starts_with("pages/"));
+    }
+
+    // ---------- T-10：patch_run 回写包事务（后段写失败，前段整体回滚） ----------
+
+    #[test]
+    fn patch_run_write_back_is_atomic() {
+        let conn = mem();
+        let p = project(&conn, "/v", "T-10").unwrap();
+        let r = run(&conn, "/v", &p.id, "", "回写目标").unwrap();
+        advance(&conn, "/v", &r.id, "planning");
+        advance(&conn, "/v", &r.id, "waiting_approval");
+        advance(&conn, "/v", &r.id, "running");
+        // 注入末段写（状态落库的 UPDATE）失败：已落的主回写与步骤必须随事务回滚
+        conn.execute(
+            "CREATE TRIGGER patch_boom BEFORE UPDATE ON agent_runs WHEN NEW.state = 'verifying' BEGIN SELECT RAISE(ABORT, 'boom'); END",
+            [],
+        )
+        .unwrap();
+        let e = patch_run(
+            &conn,
+            "/v",
+            &r.id,
+            RunPatch {
+                append_steps: Some(vec![Step { ts: 1, kind: "tool".into(), label: "t".into(), detail: String::new(), ok: true }]),
+                output_text: Some("半截".into()),
+                state: Some("verifying".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(e.contains("boom"), "{e}");
+        let v = get_run(&conn, &r.id).unwrap().unwrap();
+        assert_eq!(v.state, "running", "状态未推进");
+        assert!(v.output_text.is_empty(), "主回写已回滚：{}", v.output_text);
+        assert!(v.steps.is_empty(), "步骤已回滚");
+        // 注入解除后常规回写不受影响（触发器只盯 verifying 转移）
+        let v = patch_run(&conn, "/v", &r.id, RunPatch { output_text: Some("全量".into()), ..Default::default() }).unwrap();
+        assert_eq!(v.output_text, "全量");
+        assert_eq!(v.state, "running");
     }
 
     /// 取消即杀会话：claude running 态 cancel_run 调 cancel_session（无会话时静默、状态照转）
