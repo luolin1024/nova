@@ -170,7 +170,7 @@ nova/
 
 **Nova 正在寻找各路协作者，欢迎加入。**
 
-项目处在快速成长期，[Roadmap](#-roadmap正在路上) 里的每一项都是可认领的方向：多 Agent 编排、macOS/Linux 支持、插件市场、剪藏扩展……无论你是 Electron / React / Rust 老手，还是想写文档、做设计、做翻译、提试用反馈——每一份贡献都算数。
+项目处在快速成长期，[Roadmap](#-roadmap正在路上) 里的每一项都是可认领的方向：多 Agent 编排、macOS/Linux 支持、插件市场、剪藏扩展……无论你是 Electron / React / Rust 老手，还是想写文档、做设计、做翻译、提试用反馈——每一份贡献对我们来讲都至关重要。
 
 - 开发前必读:[`TASKS.md`](TASKS.md)(任务台账)、[`CONTEXT.md`](CONTEXT.md)(领域术语唯一来源)、[`CLAUDE.md`](CLAUDE.md)(产品硬规则与协作纪律)。
 - 设计偏离先修订决策记录(ADR 编号随 [`技术架构.md`](技术架构.md) 文内标注)。

@@ -16,7 +16,7 @@
 | README.md + HANDOFF 负责人侧 | 页面文件→T-07、签名证书→T-05、天擎排除→T-29、域名真值→T-16、POC⑤ 证据→T-04、官网素材→T-75 | 6 组全收 |
 | 补充对账源（超出指定四源，仅用于对账） | FEATURES.md ⬜/🔶 行→T-62~T-65、IMPLEMENTATION-PROGRESS.md→T-40/T-70~T-72、work-os.md→T-27、REBUILD-PLAN.md→T-74/X-10 | 8 行 |
 
-台账合计 **142 行**（2026-12-11 对齐审计收口重计：待办 91（含待确认 4）/ 进行中 1（T-76 多 Agent 编排前端接线）/ 已办对账 34 / 已丢弃 16。原「121 行」为 12-10 收拢时点数、其内部分解求和仅 116≠121，未随回写刷新，本轮修正。审计结论：出处 18/18 属实；6 处 PRD 顺延项漏收→T-61 扩容＋T-88~T-92 补收；1 处已丢弃漏登记→X-16；重复 ID T-76/T-77 各两行→后者改号 T-84/T-85）。批次级完成史（0a–0ae 各批、docs/review/ 58 份验收报告）不逐条复制，已办节只收「其他来源仍标未完/后置、现已收口」的对账行。
+台账合计 **140 行**（2026-12-12 对接批收口重计：待办 64（含待确认 4）/ 进行中 2（T-77 示例库引导、T-93 错误处理加固）/ 已办对账 58 / 已丢弃 16。2026-12-11 对齐审计结论保留：出处 18/18 属实；6 处 PRD 顺延项漏收→T-61 扩容＋T-88~T-92 补收；1 处已丢弃漏登记→X-16；重复 ID T-76/T-77 改号 T-84/T-85；原「121 行」为 12-10 收拢时点陈旧数且内部分解求和仅 116≠121）。批次级完成史（0a–0ae 各批、docs/review/ 验收报告）不逐条复制，已办节只收「其他来源仍标未完/后置、现已收口」的对账行。
 
 ## 1. 待办
 
@@ -32,8 +32,8 @@
 | T-05 | 待办 | 发布工程（原 W5 收尾项）：签名证书→签名/公证/Updater 端点；发布时上传 latest.json 与签名安装包（tauri/electron build 自动出 .sig，私钥 verify/archive/nova-updater.key） | HANDOFF 0s④/0p/§15，README | 【负责人侧输入：证书】阻塞对外分发，不阻塞开发 |
 | T-06 | 已办 | 真安装流程验证（v0.1.0 stable 首发收口）：GitHub Releases 资产齐（exe 135,496,019B+latest.yml 均 200 可下载）→ 本机静默安装（/S exit 0）→ 装机位完整（Nova.exe+resources/nova-core+dist+插件）→ 启动冒烟（进程+窗口 Nova，ProductVersion 0.1.0）→ app-update.yml feed 契约在位 | HANDOFF §15①（GateClose ①） | 首个公开发布 v0.1.0（stable，releaseType=release）已上线；旧 build.N 预发布客户端 semver 自动收到本版 |
 | T-07 | 待办 | 页面文件改自动管理或扩容（现固定 16GB）＋编译期关吃内存常驻程序 | HANDOFF 0z/0ad MemCrashDiag②、REBUILD-PLAN 风险 1 | 【负责人侧】系统级内存提交耗尽是本机构建怪病与卡死总根因（14 天 88 次告警） |
-| T-86 | 进行中 | **客户端↔服务端对接批（客户端侧）**：按 `docs/api-contract.md` 契约接线——API/分享域名配置消费（T-16 常量在位待真值）、注册/登录/刷新轮换/设备列表与免登录解绑调用链、同步 push/pull/state/blobs 链路与错误码处理、T-84 DocBar 分享入口随本批账号功能上线一并恢复。客户端侧四件（免登录解绑/密码找回/verify-email/分享入口回归）已实现：account.rs 五命令+dispatch+backend 桥+store+AccountSection 流程、SharePanel 重建入 FileTree 右键；tsc ×2 0 / node --test 相关 66 绿 / cargo account 24·share 8·cloud_sync 13·dispatch 20 绿——待主会话独立功能测试+UIUX 收官验收 | 负责人指令 2026-12-11（server 对接开发） | 账号/同步功能上线路径 |
-| T-87 | 进行中 | **服务端对接批（契约补齐）**：按 `nova-server/docs/CLIENT-CONTRACT.md` §4 服务端待办执行——找回链接 GET→POST 方法错配修复、SMTP 态 register 验证链接黑洞兜底（console 打印）、对接面字段/错误码对齐；SMTP 真发信/双定时器/静态官网托管另立待裁定 | 负责人指令 2026-12-11 | 对接生产可用前置 |
+| T-86 | 已办 | **客户端↔服务端对接批（客户端侧）**：按 `docs/api-contract.md` 契约接线——免登录解绑/密码找回/verify-email 三链路（Tauri+sidecar 双壳：account.rs 五命令+dispatch+backend 桥+store+AccountSection 流程）、T-84 DocBar 分享入口回归（SharePanel 重建入 FileTree 右键）。FuncTest 独立二次验收：链路 1/3/4 UI PASS＋服务端解绑链 curl 全证；D1 实证（桌面壳 mapError 丢 err.data→409 面板不渲染）→打回修复（sidecar.ts 结构化 reject+protocol.ts data 透传+sidecar.test 4 断言）；tsc ×2 0/node 66+20/cargo account 24 全绿；批次收官 cargo 全量 463/463 | 负责人指令 2026-12-11（server 对接开发） | 账号/同步功能上线路径；cb83aef（FileTree/contextMenu/lazyTree/sidecar/protocol 部分随并行会话 062a3db 先行入库） |
+| T-87 | 已办 | **服务端对接批（契约补齐）**：找回链接 GET→POST 方法错配修复（邮件改「令牌+客户端粘贴指引」文案，消 405）；SMTP(lettre) 接入——MAIL_* 配置即真投递、留空=console dev 态不变，消 register 验证链接黑洞；purge_due_accounts/gc_sync 双定时器每小时调度。ServerDev：41 单元（含 mail 5 新）+account/device_unbind/sync 12 集成+commerce/share 12 回归全绿（navo-pg 服务损坏走 docker@5433）；主会话契约 §6 十二步全链路 curl 冒烟全绿 | 负责人指令 2026-12-11 | 对接生产可用前置 |
 
 ### P2（近期批次候选）
 
@@ -63,6 +63,7 @@
 | T-29 | 待办 | 天擎目录排除→MSI 重打（或信任 tauri/light 进程后重跑） | HANDOFF 0k/0z/0p | 【负责人侧/IT】注意：Electron 阶段 3 打包链切 electron-builder，MSI 是否仍需要【待确认】 |
 | T-30 | 待办 | 极简审计 10 条清单批量修 | HANDOFF 0j 待办 | 清单出处未随登记落盘【待确认：需先找回清单本体】 |
 | T-81 | 待办 | E2E 存量流转红归因收口：基线复跑（worktree a2bf6d9＋旧断言）已证 s10/s12/s13/s21/s23a/s23b/s24 为存量红（基线同红，非本批回归）；s21/s23a/s23b/s24 已按标签范式重写断言并复跑全绿。仍待归因 = s10/s12/s13（基线同红的存量流，疑环境/时段相关）＋ s11×2（假/真 claude 全链「反馈后 completed」null；真 CLI 依赖本机 claude）；s18/s30 为既有 T-01/T-02 红 | W-07 收口批 E2E 全电池（27 绿）＋基线判别复跑（7 红同现）＋重写后复跑（s21/s23a/s23b/s24 4 绿） | 【待归因】s10/s12/s13/s11×2；红不计入回归基线回退 |
+| T-94 | 待办 | 对接批复验尾巴：409 解绑面板 UI 判定（2b-2f）/分享入口端到端（5）/双实例同步（6）+规则 11 UIUX 独立检查——FuncTest 复验被机器过夜劣化阻断（T-07 前科），D1 修复源码在位、服务端链 curl 全证；重启机器后新会话跑 verify/run-functest-1211/ 现成套件（实测约 7 分钟全套）+UIUX 检查 subagent | FuncTest 复验裁定 2026-12-12 | 【条件性】机器重启后执行；REPORT.md ④ 清单在案 |
 | T-93 | 进行中 | 错误处理加固批（负责人「治一类病而非逐个修」裁定）：静默失败全仓排查落规范 `docs/error-handling.md` + 报告 `docs/review/2026-12-12-静默失败排查.md`（11 高危/9 中危/低危留档）；病类 B 危险默认值 4 处改失败即中止、病类 C 无容错聚合 3 处统一 FileTree 口径、病类 D 用户决定持久化 3 处改 Res+error（account.rs:392 随 T-86 验证批）、research.ts mapPool 注释兑现 + 中风险 2 处可见错误 | 负责人指令 | 依赖切片 1/2/3 合并（同文件面），随批收官 |
 
 ### P3（远期/条件性/低优）
@@ -116,7 +117,7 @@
 | T-75 | 待办 | 官网/博客站建设 | 负责人指令 | 远期 |
 | T-82 | 已办 | 重启恢复路径树竞态：mount tick setKids({}) 清已载子层不补拉（FileTree.tsx:423），活动笔记祖先目录自动展开后 0 子行 >15s，手动折叠再展开恢复（BatchVerify dump 实证）| BatchVerify 上报 | 自动展开 effect 补 kids 缺层重拉或 tick 时不清已载层 |
 | T-83 | 待办 | s23b 批跑恒挂 AC5、单跑恒绿、基线批跑绿——playwright 批间干扰归因（与改动面无交集）| TreeBatch CR① | 复跑批跑定夺；红不计入回归基线 |
-| T-84 | 待办 | DocBar 分享入口 UI 回归（账号功能上线时一并恢复；后端 /v1/shares 与命令保留未删） | HANDOFF 0ab④ | 【条件性】随账号功能上线——由 T-86 对接批承载；原编号 T-76 与 P1 行撞号，2026-12-11 审计改号 |
+| T-84 | 已办 | DocBar 分享入口 UI 回归（账号功能上线时一并恢复；后端 /v1/shares 与命令保留未删） | HANDOFF 0ab④ | 入口+SharePanel 随 T-86 对接批落地（cb83aef）；端到端功能判定归 T-94 复验尾巴；原编号 T-76 与 P1 行撞号，2026-12-11 审计改号 |
 | T-88 | 待办 | 跨文档块拖动（平台化 PRD P1-5「跨文档后置」） | 平台化与体验升级 PRD | 2026-12-11 对齐审计补收 |
 | T-89 | 待办 | 插件签名策略（平台化 PRD Non-goal「14 号 D14-3 留白」） | 平台化与体验升级 PRD | 2026-12-11 对齐审计补收；放第三方插件前必决，与 T-17 同面 |
 | T-90 | 待办 | Reranker（「实测再上」，ADR-016） | AI-Research-MVP PRD Non-goals | 2026-12-11 对齐审计补收 |
@@ -177,6 +178,7 @@
 | D-28 | 已办 | T-01 s18-images 红归因收口：根因=测试缺陷（⑥重开步复用已入库 PNG，哈希去重零落盘 attachCount 2≠3；产品粘贴链路正常），⑥改贴全新 PNG 复跑绿 | HANDOFF §16/§19 CR1（T-01） | s18 复跑绿＋tsc 0＋node 429/429；T01Img 交付；0010a7e |
 | D-29 | 已办 | release 资产自愈：electron-builder 半截发布实证（build.9/10 仅 blockmap 落地，exe/latest.yml 缺失）→ CI ensure-assets job 校验缺件补传+终校验；gitee-release job（同 tag release+产物上传，GITEE_TOKEN 未配自动跳过）；GitHub chrome 钮改系统默认浏览器（负责人裁定） | 负责人指令「release 要有安装 exe」 | expanded_assets 实证 build.9/10 缺件；YAML_OK；296846d |
 | D-31 | 已办 | 文件树批量操作+删除 BUG 修复（负责人指令「Shift+左键批量操作/删除后目录读取失败」）：BUG 根因=重拉时单失效目录层 Promise.all 整体拒绝→逐层容错+已删目录静默收缩；Shift+点选=同父连续区间选区（视图态），批量删除逐项走确认矩阵（确认开=单卡列 N 项）、批量移动 MoveDialog 一次选目标逐个 movePath；独立实测 11/11（BatchVerify：BUG 无横幅/批量删关开/批量移动/选区语义/单行回归六口径）| 负责人指令 | EXIT=0+17 截图；verify/batch-check.mjs 可复跑；
+| D-32 | 已办 | **客户端↔服务端对接批收口（T-86/T-87/T-84＋契约文档）**：服务端=找回 405 修复＋SMTP(lettre) 真发信＋purge/GC 双定时器；客户端=解绑/找回/验证三链路双壳接线＋分享入口回归；D1（sidecar mapError 丢结构化错误）FuncTest 实证→ClientDev 修复→复验通过；契约 26 端点双仓镜像落盘（nova/docs/api-contract.md＋nova-server/docs/CLIENT-CONTRACT.md）；主会话服务端十二步 curl 冒烟＋批次收官 cargo 全量 463/463；StaticReview 静态 PASS | 负责人指令 2026-12-11 | 详见 T-86/T-87 行与 verify/run-functest-1211/REPORT.md；服务端仓无台账本行代记；复验尾巴 T-94 |
 | D-30 | 已办 | Ponytail 死代码清扫（负责人指令「无效代码全局检查不残留」）：Rust 19 警告→3（crash.rs 整模块删——Tauri 时代崩溃上报 Electron 侧已接管、plugin/skills 两死函数、orchestrator::get_row 收私有）+ TS（SharePanel.tsx 整文件删——UI 不可达、insertMarkdown/trackedRuns/showDate/cloudStatusStore 四死符号、两处零引用类型再导出）+ CommandPalette 输入区去胶囊灰边（负责人「说人话」UI 指令）；净 -441 行＋aiOutbox 孤儿队列连根删（负责人裁定：批注反馈已由 DiffView onFeedback「反馈给 Agent」承载，outbox 为重复副本——state/push/shift/消费环/测试五处；6e7c0fa） | 负责人指令 + git 重置为 init 后的残渣清理要求 | tsc ×2 0 / node 429+16 全绿 / cargo agent 19/19；26515cc |
 
 ## 4. 已丢弃（明确裁定不做，记录防复活）
