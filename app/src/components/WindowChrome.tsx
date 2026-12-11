@@ -3,6 +3,7 @@ import { getCurrentWindow as tauriWindow } from '@tauri-apps/api/window'
 import { backend, isTauri } from '../lib/backend'
 import { closeSplit, cls, flush, installReadyUpdate, useStore } from '../lib/store'
 import { requestWindowClose } from '../lib/windowControls'
+import { FeedbackDialog } from './FeedbackDialog'
 
 /** GitHub 仓库主页（chrome logo 钮的落点；负责人裁定走系统默认浏览器） */
 const GITHUB_URL = 'https://github.com/luolin1024/nova'
@@ -45,6 +46,7 @@ function WinButton({ label, danger, pressed, viewBox = '0 0 16 16', filled, disa
 export function WindowChrome({ className, panel }: Props) {
   const win = useMemo(() => (isTauri ? tauriWindow() : null), [])
   const [maximized, setMaximized] = useState(false)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const { updateReady, updateInstalling } = useStore()
   useEffect(() => {
     if (!win) return
@@ -83,10 +85,15 @@ export function WindowChrome({ className, panel }: Props) {
             <path d="M8 2.5v7M4.5 6.5L8 10l3.5-3.5M3 13h10" />
           </WinButton>
         )}
+        <WinButton label="反馈" viewBox="0 0 16 16" onClick={() => setFeedbackOpen(true)}>
+          <path d="M2.5 4.5A1.5 1.5 0 0 1 4 3h8a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 12 11H5.5l-3 2.4V11z" />
+          <path d="M5.2 5.7h5.6M5.2 7.7h3.8" />
+        </WinButton>
         <WinButton label="GitHub 仓库（系统浏览器）" viewBox="0 0 16 16" filled onClick={() => void backend.openExternal(GITHUB_URL)}>
           {/* GitHub Mark（octicons mark-github-16）原样内联；fill 走 currentColor */}
           <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
         </WinButton>
+        {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} />}
         <WinButton label="最小化" onClick={() => void win.minimize()}>
           <path d="M3.5 8h9" />
         </WinButton>
