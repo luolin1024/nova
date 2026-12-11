@@ -1182,6 +1182,17 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
               还没连接模型服务。在设置里配置 OpenAI 兼容接口（本机 Ollama 无需 Key），问答与划线改写即可使用。
             </p>
             {error && <p className="text-small text-danger">{error}</p>}
+            {/* T-76 派活不依赖对话模型（本机 claude CLI）：未配置也可派活（负责人裁定移出 configured 门） */}
+            {surface === 'mode' && root && (
+              <button
+                type="button"
+                title="派活给 Agent：任务后台运行，产物经 Diff 确认后写入知识库（本机 Claude CLI，无需配置模型）"
+                onClick={() => setAgentForm({ text: '', timeout: '' })}
+                className={cls(ghostButton, 'rounded-sm')}
+              >
+                派活给 Agent
+              </button>
+            )}
           </div>
         ) : (
           <>
