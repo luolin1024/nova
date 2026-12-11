@@ -484,10 +484,6 @@ export async function complete(opts: CompleteOptions): Promise<string> {
 /// 各会话独立运行、互不阻塞（跨会话并行成立），取消登记表按 key 精确摘除，禁止跨会话串扰。
 const activeRuns = new Map<number, AbortController>()
 
-/** 在跑的回合数（测试观察点：跨会话并行登记 / 取消摘除） */
-export function trackedRuns(): number {
-  return activeRuns.size
-}
 
 /** 停止一个会话的回合（runKey 缺省 = 全部）：abort Agent，中继流经 signal 级联取消 */
 export function cancelChat(runKey?: number): void {

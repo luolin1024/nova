@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { cls } from '../../lib/store'
-import type { AppSettings } from '../../lib/backend'
 
 /** 设置行：左侧标题 + 说明，右侧固定宽度的控件 */
 export function Row({ label, labelledBy, hint, children }: { label: string; labelledBy: string; hint: string; children: ReactNode }) {
@@ -86,5 +85,3 @@ export function fmtSyncTime(at: number | null): string {
 
 export const inputClass =
   'h-8 w-full rounded-sm border border-line bg-panel px-2 text-body text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint'
-
-export type { AppSettings }

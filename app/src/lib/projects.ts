@@ -152,7 +152,3 @@ export function today(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-/** 秒级时间戳 → 展示日期（空值给空串）；日期串原样 */
-export function showDate(d: string, secs = 0): string {
-  return d || (secs ? new Date(secs * 1000).toISOString().slice(0, 10) : '')
-}

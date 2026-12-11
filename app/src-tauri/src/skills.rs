@@ -155,11 +155,6 @@ pub fn skills_dir_at(home: &std::path::Path) -> Res<PathBuf> {
     Ok(dir)
 }
 
-/// 启停状态：`skills-state.json`（id → enabled；缺失或损坏 = 全部停用，宁缺勿滥）
-fn state_path(handle: &tauri::AppHandle) -> Res<PathBuf> {
-    Ok(crate::settings::config_dir(handle)?.join("skills-state.json"))
-}
-
 pub fn load_state(handle: &tauri::AppHandle) -> HashMap<String, bool> {
     crate::settings::config_dir(handle).map(|home| load_state_dir(&home)).unwrap_or_default()
 }

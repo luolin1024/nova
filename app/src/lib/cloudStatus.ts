@@ -33,11 +33,6 @@ export function getCloudStatus(): CloudStatus {
   return status
 }
 
-/** useSyncExternalStore 直用的钩子（React 侧） */
-export function cloudStatusStore(): { subscribe: (cb: () => void) => () => void; get: () => CloudStatus } {
-  return { subscribe: subscribeCloudStatus, get: getCloudStatus }
-}
-
 /** 同步开始（手动或保存后自动） */
 export function cloudSyncStarted(): void {
   if (status.phase === 'syncing') return

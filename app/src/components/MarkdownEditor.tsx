@@ -87,9 +87,6 @@ export interface MarkdownEditorHandle {
   syncBaseline: (markdown: string) => void
 }
 
-/** 补全候选的一篇笔记（与 AI 面板 @ 引用共用，见 lib/noteMatch.ts） */
-export type { NoteRef } from '../lib/noteMatch'
-
 interface Props {
   path: string
   /** 变化时强制重建编辑器（外部写入：恢复版本） */

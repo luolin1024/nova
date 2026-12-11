@@ -12,7 +12,6 @@
 
 mod agent_gateway;
 pub mod agent_task;
-mod crash;
 pub mod account;
 pub mod ai;
 pub mod attachments;

@@ -426,11 +426,6 @@ export function setEditor(handle: { flush(): Promise<string>; syncBaseline?(mark
   editor = handle
 }
 
-/** 向当前编辑器光标处插入一段 Markdown（预览视图的「插入相对路径链接」用）；没有编辑器时无效 */
-export function insertMarkdown(text: string): void {
-  editor?.insertMarkdown?.(text)
-}
-
 /**
  * 最近打开的 md 笔记（预览视图「插入链接」的目标）；没有 = 按钮禁用（PRD：无激活笔记时禁用）。
  * 复修③：主流程「开 md → 单击 png」是 navigate（同标签换路径），md 笔记不在任何 t.path 里，

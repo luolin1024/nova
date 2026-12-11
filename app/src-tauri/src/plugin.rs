@@ -99,12 +99,6 @@ pub fn plugins_dir(handle: &tauri::AppHandle) -> Res<PathBuf> {
     Ok(dir)
 }
 
-fn data_dir(handle: &tauri::AppHandle) -> Res<PathBuf> {
-    let dir = settings::config_dir(handle)?.join("plugin-data");
-    fs::create_dir_all(&dir).map_err(|e| format!("无法创建插件数据目录：{e}"))?;
-    Ok(dir)
-}
-
 pub fn load_data(dir: &Path, id: &str) -> PluginData {
     fs::read(dir.join(format!("{id}.json")))
         .ok()

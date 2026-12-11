@@ -349,7 +349,7 @@ fn append_steps(conn: &Connection, row: &RunRow, extra: Vec<Step>) -> Res<()> {
 
 // ---------- 读 ----------
 
-pub fn get_row(conn: &Connection, id: &str) -> Res<Option<RunRow>> {
+fn get_row(conn: &Connection, id: &str) -> Res<Option<RunRow>> {
     let mut stmt = conn.prepare(&format!("{RUN_SQL} WHERE id = ?1")).map_err(str_err)?;
     stmt.query_row([id], run_row).optional().map_err(str_err)
 }
