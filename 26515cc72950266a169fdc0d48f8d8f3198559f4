@@ -1,3 +1,5 @@
+app/src-tauri/src/orchestrator.rs
+  b303c02c5e38442d 352
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -15,6 +17,19 @@
       "total_additions": 0,
       "total_deletions": 438,
       "accepted_lines": 3395,
+      "overriden_lines": 0
+    },
+    "b303c02c5e38442d": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 0,
+      "accepted_lines": 1,
       "overriden_lines": 0
     }
   }
