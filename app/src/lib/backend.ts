@@ -962,6 +962,45 @@ export interface DeletionInfo {
   purge_at: string
 }
 
+// ---------- Agent 任务（T-76：与 agent_task.rs 的 serde 结构一一对应） ----------
+
+/** 网关的一步（工具调用：label = 工具名，detail = 参数摘要） */
+export interface AgentStep {
+  ts: number
+  kind: string
+  label: string
+  detail: string
+  ok: boolean
+}
+
+/** 任务快照（运行卡与 Diff 确认的全部数据源；state: running | done | failed | killed） */
+export interface AgentTaskView {
+  id: string
+  task: string
+  state: string
+  /** 产出 Markdown（done 态）；运行中为空 */
+  output: string
+  steps: AgentStep[]
+  /** 变更文件路径（只读白名单下恒空，仅诊断展示） */
+  files: string[]
+  error: string
+  tokens_in: number
+  tokens_out: number
+  created_at: number
+  ended_at: number | null
+}
+
+/** `agent-task` 通知行载荷：type='step' 带 step/step_id；终态带 state（done 另带 output，failed 另带 error） */
+export interface AgentTaskEvent {
+  task_id: string
+  type: 'step' | 'done' | 'failed' | 'killed'
+  step_id?: number
+  step?: AgentStep
+  state?: string
+  output?: string
+  error?: string
+}
+
 // ---------- 命令封装 ----------
 
 /** 客户端翻页页宽 = sidecar 分页上限（dispatch.rs MAX_PAGE）：一页拉满，短页即尽 */
@@ -2092,6 +2131,28 @@ export const backend = {
     if (!isTauri) return Promise.resolve(0)
     return invoke<number>('trash_clear', { root })
   },
+  // ---------- Agent 任务（T-76：派活给 Claude CLI，只读白名单；产物经 Diff 确认后唯一落盘） ----------
+
+  /** 发起任务：登记 running 立即返回快照；步骤/终态走 `agent-task` 通知行（onAgentTask）。超时缺省 Rust 侧 600 看门狗 */
+  agentSpawn(root: string, task: string, timeoutSecs?: number): Promise<AgentTaskView> {
+    if (!isTauri) return Promise.reject(new Error('派活功能需要桌面版'))
+    return invoke<AgentTaskView>('agent_spawn', { root, task, timeoutSecs: timeoutSecs ?? null })
+  },
+  /** 任务快照（未知 id 回 null）：重挂载恢复 / 事件迟到的兜底查询 */
+  agentStatus(root: string, id: string): Promise<AgentTaskView | null> {
+    if (!isTauri) return Promise.resolve(null)
+    return invoke<AgentTaskView | null>('agent_status', { root, id })
+  },
+  /** 停止任务：杀子进程；终态由 Rust 执行线程统一收口为 killed。返回是否确有运行中的子进程被停 */
+  agentKill(root: string, id: string): Promise<boolean> {
+    if (!isTauri) return Promise.resolve(false)
+    return invoke<boolean>('agent_kill', { root, id })
+  },
+  /** 产物落盘（DiffView 全确认后的唯一写盘通道）：返回库内相对路径 */
+  agentSaveResult(root: string, title: string, content: string): Promise<string> {
+    if (!isTauri) return Promise.reject(new Error('派活功能需要桌面版'))
+    return invoke<string>('agent_save_result', { root, title, content })
+  },
 }
 
 /** 可见类型文件预览数据（与 vault.rs 的 VisibleFile 对应；data = base64） */
@@ -2146,6 +2207,12 @@ export function onSkillsChanged(handler: () => void): Promise<UnlistenFn> {
 export function onAutomationEvent(handler: (payload: { root: string; type?: string }) => void): Promise<UnlistenFn> {
   if (!isTauri) return Promise.resolve(() => {})
   return listen<{ root: string; type?: string }>('automation-event', event => handler(event.payload))
+}
+
+/** Agent 任务事件（`agent-task`：步骤流 + 终态收口），派活运行卡据此实时推进 */
+export function onAgentTask(handler: (payload: AgentTaskEvent) => void): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {})
+  return listen<AgentTaskEvent>('agent-task', event => handler(event.payload))
 }
 
 /** 浏览器演示回退：内存搜索（子串匹配 + 截断 snippet） */

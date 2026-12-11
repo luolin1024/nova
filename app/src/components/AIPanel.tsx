@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
-import { backend, onMcpConfirm, onSkillsChanged, onVaultEvent, type AiStatus, type ChatMessage, type McpConfirmEvent, type NoteMeta, type ResearchTask, type SkillView, type SubQuestion, type ThinkingKey } from '../lib/backend'
+import { backend, onAgentTask, onMcpConfirm, onSkillsChanged, onVaultEvent, type AgentTaskView, type AiStatus, type ChatMessage, type McpConfirmEvent, type NoteMeta, type ResearchTask, type SkillView, type SubQuestion, type ThinkingKey } from '../lib/backend'
 import { aiProviderOf, telemetry } from '../lib/telemetry'
 import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
 import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setAiOverride, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession, type LearningChatContext } from '../lib/store'
 import { buildChapterCiteContext, learningNoteTitle, socraticSystemPrompt } from '../lib/learning'
+import { agentTitleOf, reduceAgentEvent } from '../lib/agentTasks'
 import { buildCitationContext, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
 import { parseMentionToken, rankNotes, removeMention, type MentionToken } from '../lib/noteMatch'
 import { splitFrontmatter } from '../lib/frontmatter'
@@ -15,6 +16,7 @@ import { btwPrompt, chatContextMessages, compactPrompt, historyContentOf, histor
 import { BrandMark } from './BrandMark'
 import { AiMarkdown } from './AiMarkdown'
 import { DiffView } from './DiffView'
+import { FloatCard } from './FloatCard'
 import { ResearchCard } from './ResearchCard'
 import { sanitizeMd } from '../lib/aiMarkdown'
 
@@ -137,6 +139,13 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const [previewTaskId, setPreviewTaskId] = useState<string | null>(null)
   /** 进行中的研究编排流（同库同时至多 1 条）：取消贯通到模型流与抓取 */
   const researchAbort = useRef<AbortController | null>(null)
+  // ---------- T-76 Agent 派活（入口在会话模式顶部工具条；运行卡按 id 列表化） ----------
+  /** 本次表面的派活任务（spawn 快照 + `agent-task` 事件推进；组件态不持久——Rust registry 无列表命令） */
+  const [agentTasks, setAgentTasks] = useState<AgentTaskView[]>([])
+  /** 派活输入卡（FloatCard）：任务描述 + 可选超时秒数；null = 关闭 */
+  const [agentForm, setAgentForm] = useState<{ text: string; timeout: string } | null>(null)
+  /** 产物确认的 DiffView（承载任务 id；null = 关闭） */
+  const [agentPreviewId, setAgentPreviewId] = useState<string | null>(null)
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -174,6 +183,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     let cancelled = false
     setError(null)
     setListOpen(false)
+    setAgentTasks([])
     void (async () => {
       const st = await backend.aiStatus().catch(() => null)
       if (cancelled) return
@@ -604,6 +614,59 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       .catch(e => setError(e instanceof Error ? e.message : String(e)))
   }
 
+  // ---------- T-76 Agent 派活 ----------
+
+  /** `agent-task` 事件推进运行卡（reduceAgentEvent 只认已知 id：坞/多窗格挂载互不串卡） */
+  useEffect(() => {
+    let stop: (() => void) | null = null
+    let disposed = false
+    void onAgentTask(p => setAgentTasks(prev => reduceAgentEvent(prev, p))).then(un => {
+      if (disposed) un()
+      else stop = un
+    })
+    return () => {
+      disposed = true
+      stop?.()
+    }
+  }, [])
+
+  /** 派活：登记 running 立即返回快照进卡列表；失败文案走会话错误行 */
+  const spawnAgent = () => {
+    const form = agentForm
+    if (!root || !form || !form.text.trim()) return
+    const secs = Number(form.timeout)
+    backend
+      .agentSpawn(root, form.text, Number.isFinite(secs) && secs > 0 ? secs : undefined)
+      .then(v => {
+        setAgentTasks(prev => [...prev, v])
+        setAgentForm(null)
+      })
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+  }
+
+  /** 停止：杀子进程；本地乐观置 killed 防事件迟到时卡在运行中（Rust 收口事件可覆盖，见 reduceAgentEvent） */
+  const stopAgent = (id: string) => {
+    if (!root) return
+    void backend.agentKill(root, id).then(ok => {
+      if (ok)
+        setAgentTasks(prev =>
+          prev.map(t => (t.id === id && t.state === 'running' ? { ...t, state: 'killed', ended_at: Math.floor(Date.now() / 1000) } : t)),
+        )
+    })
+  }
+
+  /** 产物 Diff 全确认 → 专用落盘命令（agent_save_result 唯一写盘），成功后刷新清单与目录 */
+  const saveAgentResult = (t: AgentTaskView, content: string) => {
+    setAgentPreviewId(null)
+    void backend
+      .agentSaveResult(root!, agentTitleOf(t.task), content)
+      .then(path => {
+        toast(`Agent 产物已保存：${path}`)
+        void sync()
+      })
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+  }
+
   // N3a：写类 MCP 调用的确认弹窗（Rust 侧等待应答，120s 超时视为拒绝）
   useEffect(() => {
     let stop: (() => void) | null = null
@@ -952,6 +1015,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   // engines 兜底：状态未带回 / 旧后端缺字段时按默认 DDG 链处理，绝不让入口崩掉
   const researchReady = !!(status?.research.engines ?? ['duckduckgo']).some(e => e === 'duckduckgo' || e === 'searxng' || (e === 'tavily' && status?.research.tavily_key_set) || (e === 'brave' && status?.research.brave_key_set))
   const previewTask = researchTasks.find(t => t.id === previewTaskId) ?? null
+  const agentPreview = agentTasks.find(t => t.id === agentPreviewId) ?? null
 
   // 根元素按表面分化：坞保持 aside[aria-label="AI 坞"]（E2E 与右栏互斥逻辑的锚点）；
   // 会话窗格（对话目的地中央 / 右列）是 section，不是坞——对话目的地内坞不可见（PRD s20.1）
@@ -1061,6 +1125,55 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
           }}
         />
       )}
+      {/* T-76：Agent 产物确认闸门——Diff 逐块接受/拒绝，「应用」才走 agent_save_result 唯一落盘；取消不落盘 */}
+      {agentPreview && (
+        <DiffView
+          title={`Agent 产物 · ${agentTitleOf(agentPreview.task)}`}
+          before=""
+          after={agentPreview.output}
+          mode="review"
+          onDone={text => {
+            setAgentPreviewId(null)
+            if (text !== null) saveAgentResult(agentPreview, text)
+          }}
+        />
+      )}
+      {/* T-76 派活输入卡：任务描述 + 可选超时秒数（缺省 Rust 侧 600 看门狗） */}
+      {agentForm && root && (
+        <FloatCard labelledBy="agent-spawn-title" onClose={() => setAgentForm(null)}>
+          <div className="flex flex-col gap-2 p-3">
+            <h3 id="agent-spawn-title" className="text-small font-semibold text-ink">派活给 Agent</h3>
+            <textarea
+              autoFocus
+              rows={5}
+              aria-label="任务描述"
+              placeholder="描述要交给 Agent 的任务…"
+              value={agentForm.text}
+              onChange={e => setAgentForm({ ...agentForm, text: e.target.value })}
+              className="w-full resize-none rounded-sm border border-line bg-paper p-2 text-small leading-relaxed text-ink outline-none focus:border-accent"
+            />
+            <label className="flex items-center gap-2 text-caption text-muted">
+              超时（秒，缺省 600）
+              <input
+                aria-label="超时秒数"
+                inputMode="numeric"
+                value={agentForm.timeout}
+                onChange={e => setAgentForm({ ...agentForm, timeout: e.target.value.replace(/\D/g, '') })}
+                className="w-20 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setAgentForm(null)} className={ghostButton}>
+                取消
+              </button>
+              <button type="button" disabled={!agentForm.text.trim()} onClick={spawnAgent} className={primaryButton}>
+                派活
+              </button>
+            </div>
+            <p className="text-caption text-faint">Agent 以只读模式在库内运行；产物经 Diff 确认后才写入知识库。</p>
+          </div>
+        </FloatCard>
+      )}
       <RootTag aria-label={surface === 'dock' ? 'AI 坞' : '会话'} className="nova-fade-in relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-paper">
         {!configured ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
@@ -1081,6 +1194,17 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
               >
                 ＋ 新对话
               </button>
+              {/* T-76 派活入口（会话模式）：任务交 Claude CLI 后台跑，步骤实时回显，产物 Diff 确认后落盘 */}
+              {surface === 'mode' && root && (
+                <button
+                  type="button"
+                  title="派活给 Agent：任务后台运行，产物经 Diff 确认后写入知识库"
+                  onClick={() => setAgentForm({ text: '', timeout: '' })}
+                  className={cls(ghostButton, 'rounded-sm')}
+                >
+                  派活给 Agent
+                </button>
+              )}
               {/* 条 15：对话内快速切换器（模型档案 + 思考深度）——会话级覆盖，不写回设置；缺省跟随活跃档案 */}
               {(status?.profiles.length ?? 0) > 0 && (
                 <span className="ml-1 flex items-center gap-1">
@@ -1400,6 +1524,53 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                     onAgain={() => againResearch(task)}
                   />
                 ))}
+              {/* Agent 运行卡（T-76）：按 id 列表化（多任务并行）；步骤行随 `agent-task` 实时追加，终态出徽标 */}
+              {agentTasks.map(t => {
+                const running = t.state === 'running'
+                return (
+                  <div key={t.id} className="mb-3 rounded-lg border border-line bg-panel px-3 py-2.5" aria-label={`Agent 任务：${t.task}`}>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cls(
+                          'rounded-full border px-2 py-0.5 text-caption',
+                          running && 'border-accent text-accent-ink',
+                          t.state === 'failed' && 'border-danger text-danger',
+                          (t.state === 'done' || t.state === 'killed') && 'border-line text-faint',
+                        )}
+                      >
+                        Agent · {running ? '运行中' : t.state === 'done' ? '已完成' : t.state === 'failed' ? '失败' : '已停止'}
+                      </span>
+                      <span className="ml-auto flex-none text-caption text-faint tabular-nums">
+                        {t.tokens_in > 0 || t.tokens_out > 0 ? `${t.tokens_in} / ${t.tokens_out} tokens` : ''}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 whitespace-pre-wrap text-small leading-relaxed text-ink">{t.task}</p>
+                    {t.error && <p role="alert" className="mt-2 text-small text-danger">{t.error}</p>}
+                    {running && (
+                      <p role="status" className="mt-2 text-small text-accent-ink">运行中…（已 {t.steps.length} 步）</p>
+                    )}
+                    {t.steps.length > 0 && (
+                      <ol aria-label="Agent 步骤" className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+                        {t.steps.map((s, i) => (
+                          <li key={i} className="rounded-md border border-line bg-paper-deep px-2 py-1.5 text-caption">
+                            <span className={cls('font-medium', s.ok ? 'text-accent-ink' : 'text-warning')}>{s.label}</span>
+                            <div className="mt-0.5 whitespace-pre-wrap break-all leading-relaxed text-faint">{s.detail}</div>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                    <div className="mt-2 flex items-center gap-2">
+                      {running && (
+                        <button type="button" onClick={() => stopAgent(t.id)} className={ghostButton}>停止</button>
+                      )}
+                      {t.state === 'done' && t.output && (
+                        <button type="button" onClick={() => setAgentPreviewId(t.id)} className={primaryButton}>查看结果并保存</button>
+                      )}
+                      {t.state === 'killed' && <span className="text-caption text-faint">任务已停止，产物未保存。</span>}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
 
             {/* /btw 旁注卡片（PRD §3）：composer 上方浮出，可关闭；回答可「收进会话」确认后落库 */}
