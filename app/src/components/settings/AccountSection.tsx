@@ -203,7 +203,6 @@ export function AccountSection({ base }: { base: string }) {
               </ul>
             </div>
           )}
-          <Later>登录只解锁云服务（同步与分享）。编辑、搜索、图谱与自带 Key 的 AI 永远无需登录，未登录不影响任何本地功能。</Later>
         </>
       ) : (
         <>

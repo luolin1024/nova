@@ -420,7 +420,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
               </div>
               {aiTab === 'models' && (
                 <>
-                  <GroupTitle>模型对接</GroupTitle>
                   <AiSection
                     base={base}
                     profiles={profiles}
@@ -483,7 +482,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
 
           {group === 'plugins' && (
             <>
-              <GroupTitle>插件</GroupTitle>
               <PluginSettings />
             </>
           )}

@@ -25,8 +25,8 @@ function WinButton({ label, danger, pressed, viewBox = '0 0 16 16', filled, disa
       disabled={disabled}
       onClick={onClick}
       className={cls(
-        'flex h-9 w-11 flex-none items-center justify-center text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink disabled:opacity-45',
-        danger && 'hover:bg-danger hover:text-inverse',
+        'flex h-9 w-11 flex-none items-center justify-center text-muted transition-colors duration-(--nova-duration-fast) ease-standard disabled:opacity-45',
+        danger ? 'hover:bg-danger hover:text-inverse' : 'hover:bg-hover hover:text-ink',
       )}
     >
       <svg className="nova-icon" viewBox={viewBox} style={filled ? { fill: 'currentColor', stroke: 'none' } : undefined} aria-hidden="true">
