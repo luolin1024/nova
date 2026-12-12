@@ -99,7 +99,7 @@
 | T-55 | 待办 | Plugins 贡献点全量对齐（orca 式；manifest 视图贡献 v0 已落） | HANDOFF 0aa 路线 4、工作模式重构 修订一 3 | 路线 4 |
 | T-56 | 进行中 | Codex 适配器（AgentGateway trait 留位未实现） | AgentGateway PRD Non-goals | 外部适配器第二例 |
 | T-57 | 进行中 | Projects/Tasks backlog：工作流联动（P7 已落地未接）/ Agent 执行联动（agent_status 预留）/ 甘特图 / 日历周·年视图 / 任务提醒通知 / 项目模板 / 团队协作 UI（members 字段预留）/ 子任务多层 / 看板列内排序 | Projects-Tasks PRD Non-goals | 合并登记；前两项前置已落地可提前 |
-| T-58 | 进行中 | Automation backlog：循环/并行节点 / 画布编辑器（后置官方插件）/ 跨库工作流 / 通知推送 / 模板市场与导入导出 / 事件重放与补偿事务 / Webhook 外部事件源 | Automation PRD Non-goals | 合并登记 |
+| T-58 | 进行中 | Automation backlog：循环/并行节点 / 画布编辑器（后置官方插件）/ 跨库工作流 / 通知推送 / 模板市场与导入导出 / 事件重放与补偿事务 / Webhook 外部事件源 | Automation PRD Non-goals | 前半四件（循环并行节点 / Webhook 外部事件源 / 通知推送 / 事件重放）T-58 前半批已交付待合并；余项（画布编辑器 / 跨库工作流 / 模板市场 / 补偿事务）后置 |
 | T-59 | 待办 | Learning Center backlog：EPUB/视频/音频资料 / 间隔重复算法 / 选择题测验 / 学习统计报表 / 多资料混合计划 | LearningCenter PRD Non-goals | 合并登记 |
 | T-60 | 待办 | 编辑器 backlog：块引用 / Callout / Mermaid / pptx 预览与 `![[嵌入]]` 语法 / FilePreview 切 nova-asset 通道 / 图片压缩与缩略图 / 表格重做 / 双链格式批量互转 | 编辑增强 PRD Non-goals、HANDOFF 0t② | 合并登记 |
 | T-61 | 进行中 | skills backlog：技能参数配置 UI / `/` 拼音过滤 / 跨库技能同步 / workflow 引擎执行 / 技能市场 / 技能签名 / 远程安装（ADR-052 后置） | skills 重做 PRD Non-goals | 合并登记；后三件 2026-12-11 对齐审计补收 |

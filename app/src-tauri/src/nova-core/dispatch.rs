@@ -35,8 +35,8 @@ use serde_json::{json, Value};
 
 use app_lib::state::App;
 use app_lib::{
-    account, agent_task, ai, attachments, automation, cloud_sync, graph, learning, mcp, notes, orchestrator,
-    plugin, projects, search, settings, share, skills, telemetry, todo, vault, versions, watch,
+    account, agent_gateway, agent_task, ai, attachments, automation, cloud_sync, graph, learning, mcp, notes,
+    orchestrator, plugin, projects, search, settings, share, skills, telemetry, todo, vault, versions, watch,
     webdav,
 };
 
@@ -59,6 +59,8 @@ const MAX_PAGE: usize = 1000;
 /// 全图 top-N 档位与上限（与 lib graph 模块同源：top-200 与容量合同 §3 同口径）
 const DEFAULT_GRAPH_NODES: usize = graph::GRAPH_NODES_DEFAULT;
 const MAX_GRAPH_NODES: usize = graph::GRAPH_NODES_MAX;
+/// Webhook 请求体上限（字节；与桌面壳 automationWebhook.ts 的 HTTP 层同值，双层各守一道）
+const WEBHOOK_BODY_MAX: usize = 1_000_000;
 
 #[derive(Debug)]
 pub struct RpcError {
@@ -523,8 +525,9 @@ fn ai_chat_prepare(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError>
     let question = param_str(p, "question")?;
     let cite_context = param_opt_str(p, "cite_context");
     let skill_id = param_opt_str(p, "skill_id");
+    let skill_params: Option<std::collections::HashMap<String, String>> = param_opt(p, "skill_params").unwrap_or(None);
     let cite_titles: Vec<String> = from_param(p, "cite_titles").unwrap_or_default();
-    to_value(ai::chat_prepare_dir(app, home, &root, &question, cite_context.as_deref(), skill_id.as_deref(), &cite_titles, Some(HUB.as_ref())))
+    to_value(ai::chat_prepare_dir(app, home, &root, &question, cite_context.as_deref(), skill_id.as_deref(), skill_params.as_ref(), &cite_titles, Some(HUB.as_ref())))
 }
 
 /// ai_relay → ai_relay（relay_dir）：Pi 通道的 HTTP 中继，流事件 → stdout 通知行 `ai-relay`，
@@ -1067,6 +1070,14 @@ fn task_move_status(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErro
     to_value(app.db().with(&root, |c| projects::move_task_status(c, &root, &id, &to)))
 }
 
+/// task_reorder → projects::reorder_task
+fn task_reorder(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let (id, before_id) = (param_str(p, "id")?, param_str(p, "before_id")?);
+    to_value(app.db().with(&root, |c| projects::reorder_task(c, &root, &id, &before_id)))
+}
+
 /// task_add_dep → projects::add_dep
 fn task_add_dep(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
@@ -1253,16 +1264,17 @@ fn home_overview(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
     to_value(app.db().with_read(&root, |c| orchestrator::home_snapshot(c, &root)))
 }
 
-// ---- Agent 任务（T-76 原生多 Agent 编排 MVP：内存登记 + claude -p 无状态会话，事件走通知行） ----
+// ---- Agent 任务（T-76：内存登记 + claude/codex CLI 无状态会话，事件走通知行；T-54 坞消费 spawn 事件） ----
 
 /// agent_spawn → agent_task::spawn（登记 running 立即返回；执行线程的步骤/终态走
-/// `agent-task` 通知行。timeout_secs 缺省 PRD 的 600 秒看门狗）
+/// `agent-task` 通知行。runtime 缺省 claude；timeout_secs 缺省 600 秒看门狗）
 fn agent_spawn(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let task = param_str(p, "task")?;
+    let runtime = param_opt_str(p, "runtime").unwrap_or_else(|| "claude".into());
     let timeout = param_opt_u64(p, "timeout_secs").unwrap_or(agent_task::RUN_TIMEOUT_SECS);
-    to_value(agent_task::spawn(app, &root, &task, timeout))
+    to_value(agent_task::spawn(app, &root, &task, &runtime, timeout))
 }
 
 /// agent_status → agent_task::status（未知 id 回 null，前端按缺省态渲染）
@@ -1285,6 +1297,17 @@ fn agent_save_result(app: &App, home: &Path, p: &Value) -> Result<Value, RpcErro
     authorize(app, &root)?;
     let folder = settings::load_dir(home).pages_folder;
     to_value(agent_task::save_result(app, &root, &folder, &param_str(p, "title")?, &param_str(p, "content")?))
+}
+
+/// agent_detect → 网关 CLI 可用性探测（T-56：派活卡据此把未安装的适配器置灰并提示；
+/// 不触仓库，免 root/authorize）
+fn agent_detect(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let runtime = param_opt_str(p, "runtime").unwrap_or_else(|| "claude".into());
+    let (ok, message) = match agent_gateway::gateway_of(&runtime) {
+        Err(e) => (false, e),
+        Ok(g) => g.detect().map_or_else(|e| (false, e), |()| (true, String::new())),
+    };
+    to_value(Ok(json!({ "runtime": runtime, "ok": ok, "message": message })))
 }
 
 
@@ -1386,6 +1409,26 @@ fn automation_events(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErr
     to_value(app.db().with_read(&root, |c| automation::list_events(c, &root, 100)))
 }
 
+/// automation_webhook → automation::webhook_trigger（T-58 Webhook 外部事件源；桌面壳 loopback
+/// HTTP 面 automationWebhook.ts 收 POST 后走这里。token 比对在 Rust；载荷限长双层各守一道）
+fn automation_webhook(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let token = param_str(p, "token")?;
+    let body = p.get("body").cloned().unwrap_or(Value::Null);
+    if body.to_string().len() > WEBHOOK_BODY_MAX {
+        return Err(RpcError::business(format!("请求体超过上限（{WEBHOOK_BODY_MAX} 字节）")));
+    }
+    to_value(automation::webhook_trigger(app, &root, &token, body))
+}
+
+/// automation_event_replay → automation::replay_event（T-58：触发历史一条事件以相同载荷再触发一次）
+fn automation_event_replay(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(automation::replay_event(app, &root, &param_str(p, "event_id")?))
+}
+
 // ---- Skills 本地技能（N3b：文件夹导入、启停、删除；清单变化经 skills-changed 通知行） ----
 
 /// skills_list → skills::load_all_sources（全源清单；root 只用于库级目录发现，不属 B4 授权面——
@@ -1415,6 +1458,18 @@ fn skills_uninstall(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcErro
     skills::uninstall_dir(home, &param_str(p, "id")?)?;
     crate::notify("skills-changed", json!({}));
     to_plain(())
+}
+
+/// skills_sync_vault → skills::sync_vault_dir（T-61 跨库技能同步：全局已启用用户技能 → 库
+/// .nova/skills/ 副本，切库按库加载；新同步非空时广播 skills-changed）
+fn skills_sync_vault(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let synced = skills::sync_vault_dir(home, &root)?;
+    if !synced.is_empty() {
+        crate::notify("skills-changed", json!({}));
+    }
+    to_plain(synced)
 }
 
 // ---- 插件系统 v0（ADR-052：清单校验/安装卸载 + 按插件 id 隔离的设置存储） ----
@@ -1937,6 +1992,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("task_patch", task_patch);
     put("task_delete", task_delete);
     put("task_move_status", task_move_status);
+    put("task_reorder", task_reorder);
     put("task_add_dep", task_add_dep);
     put("task_remove_dep", task_remove_dep);
     put("project_link_doc", project_link_doc);
@@ -1961,6 +2017,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     // Agent 任务（T-76）
     put("agent_spawn", agent_spawn);
     put("agent_status", agent_status);
+    put("agent_detect", agent_detect);
     put("agent_kill", agent_kill);
     put("agent_save_result", agent_save_result);
     // Automation
@@ -1976,6 +2033,8 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("workflow_node_logs", workflow_node_logs);
     put("workflow_sweep", workflow_sweep);
     put("automation_events", automation_events);
+    put("automation_webhook", automation_webhook);
+    put("automation_event_replay", automation_event_replay);
     // 历史版本 / 附件 / recreate_note
     put("create_version", create_version);
     put("list_versions", list_versions);
@@ -2003,6 +2062,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("skills_install", skills_install);
     put("skills_set_enabled", skills_set_enabled);
     put("skills_uninstall", skills_uninstall);
+    put("skills_sync_vault", skills_sync_vault);
     put("plugin_list", plugin_list);
     put("plugin_install", plugin_install);
     put("plugin_uninstall", plugin_uninstall);

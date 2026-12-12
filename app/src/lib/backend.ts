@@ -58,6 +58,10 @@ export interface GraphNode {
   group: string
   /** true = 悬空链接的假节点：目标不存在，`id` 为负数，`path` 是目标文本，点击应重建 */
   dangling?: boolean
+  /** 文件 mtime（毫秒）；悬空假节点为 0（T-63 时间轴生长） */
+  mtime: number
+  /** 库内标签；悬空假节点为空（T-63 标签筛选） */
+  tags: string[]
 }
 
 export interface GraphEdge {
@@ -113,7 +117,7 @@ export interface ReadResult {
   content: string
   /** 读到时文件内容的 blake3；保存时原样传回做冲突检测 */
   hash: string
-  /** 读到时的文件 mtime（秒）与字节数：同步扫描核对「清单→读取」间隙是否被改过（B2） */
+  /** 读到时的文件 mtime（毫秒）与字节数：同步扫描核对「清单→读取」间隙是否被改过（B2） */
   mtime: number
   size: number
 }
@@ -489,6 +493,8 @@ export interface TaskView {
   start_date: string
   due_date: string
   parent_id: string
+  /** 看板列内顺序（T-57）：(project_id, status) 一列内 0..n，拖拽持久化 */
+  sort_order: number
   created_at: number
   updated_at: number
 }
@@ -656,7 +662,7 @@ export interface TaskFilter {
 
 // ---------- Automation MVP（PRD docs/prd/2026-12-07-Automation-MVP-PRD.md；与 automation.rs 的 serde 结构一一对应） ----------
 
-export type WorkflowTriggerKind = 'manual' | 'event' | 'schedule' | 'file'
+export type WorkflowTriggerKind = 'manual' | 'event' | 'schedule' | 'file' | 'webhook'
 
 export interface WorkflowTriggerDef {
   type: WorkflowTriggerKind
@@ -666,6 +672,8 @@ export interface WorkflowTriggerDef {
   schedule?: string
   /** 文件触发的路径模式（`notes/*.md`：`*` 不跨段，`**` 跨段） */
   pattern?: string
+  /** Webhook 触发的调用令牌（保存时服务端生成回填；调用方经 `x-nova-token` 头携带） */
+  token?: string
 }
 
 export interface WorkflowNodeDef {
@@ -992,10 +1000,15 @@ export interface AgentTaskView {
   ended_at: number | null
 }
 
-/** `agent-task` 通知行载荷：type='step' 带 step/step_id；终态带 state（done 另带 output，failed 另带 error） */
+/** `agent-task` 通知行载荷：spawn（T-54 运行坞建卡：带任务文本/库根/起始时刻）→ step（带
+ *  step/step_id）→ 终态（带 state；done 另带 output，failed 另带 error） */
 export interface AgentTaskEvent {
   task_id: string
-  type: 'step' | 'done' | 'failed' | 'killed'
+  type: 'spawn' | 'step' | 'done' | 'failed' | 'killed'
+  /** spawn 专属：任务文本与授权库根（坞停止钮据此带对 root 调 agent_kill） */
+  task?: string
+  root?: string
+  created_at?: number
   step_id?: number
   step?: AgentStep
   state?: string
@@ -1456,6 +1469,8 @@ export const backend = {
     citeContext?: string,
     /** 本轮选中的技能 id（N3b）：提示词模板注入 system + 工具白名单收窄本轮工具环 */
     skillId?: string | null,
+    /** 技能参数（T-61）：表单提交的键值对，进技能提示词模板变量（仅 manifest inputs 声明的生效） */
+    skillParams?: Record<string, string> | null,
     /** 本轮引用文档的标题（技能模板的 {{citations}} 变量用） */
     citeTitles?: string[],
     /** 本轮追加的 system 提示（Learning Center 讲解会话的苏格拉底锁定提示；普通对话不传） */
@@ -1497,6 +1512,7 @@ export const backend = {
             skillId: skillId ?? null,
             citeTitles: citeTitles ?? [],
             systemExtra: systemExtra ?? null,
+            skillParams: skillParams ?? null,
             conversationTitle: conversationTitle ?? null,
             onEvent,
             runKey: runKey ?? 0,
@@ -1638,6 +1654,10 @@ export const backend = {
   taskMoveStatus(root: string, id: string, to: TaskStatus): Promise<TaskView> {
     return invoke<TaskView>('task_move_status', { root, id, to })
   },
+  /** 看板列内排序（T-57）：id 移到 beforeId 之前；beforeId 空 = 列尾。跨列走 taskMoveStatus */
+  taskReorder(root: string, id: string, beforeId = ''): Promise<TaskView> {
+    return invoke<TaskView>('task_reorder', { root, id, beforeId })
+  },
   taskAddDep(root: string, id: string, dependsOn: string): Promise<DepView[]> {
     return invoke<DepView[]>('task_add_dep', { root, id, dependsOn })
   },
@@ -1766,6 +1786,14 @@ export const backend = {
   /** 触发历史（events 表倒序，最近 100 条） */
   automationEvents(root: string): Promise<AutomationEventView[]> {
     return invoke<AutomationEventView[]>('automation_events', { root })
+  },
+  /** T-58 Webhook 调用面（桌面壳 loopback；未就绪 / 非 Electron 壳 reject，UI 据此隐藏入口） */
+  automationWebhookInfo(): Promise<{ port: number; url: string }> {
+    return invoke<{ port: number; url: string }>('automation_webhook_info')
+  },
+  /** T-58 触发历史一条事件以相同载荷再触发一次（返回新登记的运行 id） */
+  automationEventReplay(root: string, eventId: string): Promise<string[]> {
+    return invoke<string[]>('automation_event_replay', { root, eventId })
   },
 
   // ---------- Learning Center MVP（PRD docs/prd/2026-12-07-LearningCenter-PRD.md） ----------
@@ -2125,6 +2153,11 @@ export const backend = {
     if (!isTauri) return Promise.resolve({ skills: [], errors: [] })
     return invoke<SkillsList>('skills_list', { root: root ?? null })
   },
+  /** 跨库技能同步（T-61）：全局已启用的用户技能复制进 <root>/.nova/skills/（已有副本不覆盖），返回新同步 id */
+  skillsSyncVault(root: string): Promise<string[]> {
+    if (!isTauri) return Promise.resolve([])
+    return invoke<string[]>('skills_sync_vault', { root })
+  },
   /** 安装 = 本地文件夹导入；安装后即启用（面板可直接选到） */
   skillsInstall(path: string): Promise<void> {
     if (!isTauri) return Promise.reject(new Error('技能安装需要桌面版'))
@@ -2161,12 +2194,18 @@ export const backend = {
     if (!isTauri) return Promise.resolve(0)
     return invoke<number>('trash_clear', { root })
   },
-  // ---------- Agent 任务（T-76：派活给 Claude CLI，只读白名单；产物经 Diff 确认后唯一落盘） ----------
+  // ---------- Agent 任务（T-76：派活给 claude/codex CLI，只读白名单；产物经 Diff 确认后唯一落盘） ----------
 
-  /** 发起任务：登记 running 立即返回快照；步骤/终态走 `agent-task` 通知行（onAgentTask）。超时缺省 Rust 侧 600 看门狗 */
-  agentSpawn(root: string, task: string, timeoutSecs?: number): Promise<AgentTaskView> {
+  /** 发起任务：登记 running 立即返回快照；步骤/终态走 `agent-task` 通知行（onAgentTask）。
+   *  runtime 缺省 claude（T-56：codex 未安装由 agent_detect 先行置灰）。超时缺省 Rust 侧 600 看门狗 */
+  agentSpawn(root: string, task: string, timeoutSecs?: number, runtime = 'claude'): Promise<AgentTaskView> {
     if (!isTauri) return Promise.reject(new Error('派活功能需要桌面版'))
-    return invoke<AgentTaskView>('agent_spawn', { root, task, timeoutSecs: timeoutSecs ?? null })
+    return invoke<AgentTaskView>('agent_spawn', { root, task, timeoutSecs: timeoutSecs ?? null, runtime })
+  },
+  /** 适配器可用性探测（CLI --version 退出码）：派活卡据此把未安装的适配器置灰并提示 */
+  async agentDetect(runtime: string): Promise<{ runtime: string; ok: boolean; message: string }> {
+    if (!isTauri) return { runtime, ok: false, message: '适配器探测需要桌面版' }
+    return invoke('agent_detect', { runtime })
   },
   /** 任务快照（未知 id 回 null）：重挂载恢复 / 事件迟到的兜底查询 */
   agentStatus(root: string, id: string): Promise<AgentTaskView | null> {
@@ -2268,6 +2307,9 @@ function demoGraph(): GraphData {
       path: n.path,
       title: n.title,
       group: n.path.split('/')[0] ?? '',
+      // 秒（与 Rust notes.mtime 同单位）；标签取正文行内 #标签，与 index::TAG_RE 同语义
+      mtime: Math.round(n.mtime / 1000),
+      tags: [...new Set([...demo.read(n.path).matchAll(/(?:^|\s)#([\p{L}\p{N}_/-]+)/gu)].map(m => m[1]).filter(t => !/^\d+$/.test(t)))],
     }
   })
   const edges: GraphEdge[] = []
@@ -2287,7 +2329,7 @@ function demoGraph(): GraphData {
             if (id === undefined) {
               id = -danglingIds.size - 1
               danglingIds.set(target, id)
-              nodes.push({ id, path: target, title: target, group: '', dangling: true })
+              nodes.push({ id, path: target, title: target, group: '', dangling: true, mtime: 0, tags: [] })
             }
             return id
           })()

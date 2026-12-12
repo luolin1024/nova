@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, net, protocol } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, net, Notification, protocol } from 'electron'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -8,6 +8,7 @@ import { WebTabs } from './browser'
 import { Sidecar } from './sidecar'
 import { initCrashReporter, recordExit } from './crash'
 import { startLoopback } from './loopback'
+import { startAutomationWebhook } from './automationWebhook'
 import { applyUpdateSource } from './updater'
 import { readSourceFrom } from './updateSource'
 
@@ -47,7 +48,11 @@ const sidecar = new Sidecar({
   args: process.env.NOVA_CORE_ARGS?.split(' ').filter(Boolean) ?? [],
   env: { ...process.env, NOVA_HOME: novaHome },
   timeoutMs: Number(process.env.NOVA_CORE_TIMEOUT_MS ?? 120_000),
-  onEvent: (event, payload) => hub.broadcast(event, payload),
+  // T-58：workflow 运行收尾 → 系统通知（completed / failed 才打扰；用户取消与清扫不打扰）
+  onEvent: (event, payload) => {
+    hub.broadcast(event, payload)
+    notifyAutomationRun(event, payload)
+  },
   onStatus: (status, detail) => {
     console.log(`[nova-core] ${status}${detail ? ` ${detail}` : ''}`)
     hub.broadcast('nova-core-status', { status, detail: detail ?? null })
@@ -57,6 +62,9 @@ const sidecar = new Sidecar({
 
 // nova-asset / nova-plugin → 127.0.0.1:<port> MAP（loopback.ts：字节经 sidecar Rust 安全面回源）
 const loopback = startLoopback(sidecar, novaHome)
+
+// T-58 Webhook 外部事件源：127.0.0.1 随机端口 loopback（automationWebhook.ts，token 比对在 Rust）
+const automationWebhook = startAutomationWebhook(sidecar, novaHome)
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -113,7 +121,7 @@ ipcMain.handle('nova:invoke', async (_event, cmd: string, paramsJson: string) =>
     }
     if (isNativeCommand(cmd)) {
       if (!win || win.isDestroyed()) throw new Error('窗口未就绪')
-      return { ok: true, value: await handleNative(cmd, args, win, hub, { sidecar, resourcesRoot: resourcesRoot(), novaHome }) }
+      return { ok: true, value: await handleNative(cmd, args, win, hub, { sidecar, resourcesRoot: resourcesRoot(), novaHome, webhookPort: () => automationWebhook.port }) }
     }
     // B4 信任边界：`__` 前缀是壳内部命令（__grant_open 凭据/__asset_serve/__bootstrap…），
     // renderer 永不直达——否则可自授权任意 root 后 open_vault（终验 CR-1）
@@ -149,6 +157,7 @@ app.on('will-quit', () => {
   webTabs.destroyAll()
   sidecar.shutdown()
   loopback.close()
+  automationWebhook.close()
   // 退出形态落 crash 日志（Tauri RunEvent::ExitRequested 的 user_exit 对等）
   recordExit()
 })
@@ -156,4 +165,22 @@ app.on('will-quit', () => {
 /** invoke 参数由本壳 preload JSON 序列化而来（自有边界）：形如对象的归一为键值面 */
 function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+}
+
+/** T-58 通知推送（Electron Notification 通道）：运行 completed / failed 才打扰；点击聚焦主窗 */
+function notifyAutomationRun(event: string, payload: unknown): void {
+  if (event !== 'automation-run-finished' || !Notification.isSupported()) return
+  const p = payload as { workflow?: string; state?: string; error?: string }
+  if (p.state !== 'completed' && p.state !== 'failed') return
+  const note = new Notification({
+    title: p.workflow ? `Nova 工作流：${p.workflow}` : 'Nova 工作流',
+    body: p.state === 'completed' ? '运行完成' : `运行失败：${(p.error ?? '未知错误').slice(0, 120)}`,
+  })
+  note.on('click', () => {
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore()
+      win.focus()
+    }
+  })
+  note.show()
 }

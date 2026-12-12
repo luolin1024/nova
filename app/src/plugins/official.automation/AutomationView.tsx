@@ -19,6 +19,7 @@ import {
   nodeFields,
   nodeLabel,
   triggerText,
+  webhookCurl,
   type NodeDraft,
   type WorkflowDraft,
 } from '../../lib/automation'
@@ -50,6 +51,7 @@ const TRIGGER_NODE_TYPES: Record<string, true> = {
   event_trigger: true,
   schedule_trigger: true,
   file_trigger: true,
+  webhook_trigger: true,
 }
 
 function StateChip({ state }: { state: string }) {
@@ -131,6 +133,7 @@ function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
           <option value="event">事件触发</option>
           <option value="schedule">定时触发</option>
           <option value="file">文件触发</option>
+          <option value="webhook">Webhook 触发</option>
         </select>
         {draft.trigger === 'event' && (
           <input
@@ -250,6 +253,20 @@ export function AutomationView({ root }: Props) {
   const [openRun, setOpenRun] = useState<string | null>(null)
   const [logs, setLogs] = useState<NodeLogView[]>([])
   const [tick, setTick] = useState(0)
+  // T-58 Webhook 调用面：桌面壳 loopback 端口（Tauri 壳 / 未就绪时 reject → 隐藏复制入口）
+  const [hookUrl, setHookUrl] = useState('')
+  useEffect(() => {
+    let alive = true
+    void backend
+      .automationWebhookInfo()
+      .then(i => {
+        if (alive) setHookUrl(i.url)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const refresh = useCallback(() => setTick(t => t + 1), [])
   useEffect(() => {
@@ -362,6 +379,21 @@ export function AutomationView({ root }: Props) {
               <li key={w.id} className="flex flex-wrap items-center gap-2 rounded-sm border border-line bg-panel px-3 py-2">
                 <span className="min-w-0 flex-1 truncate text-small font-medium text-ink">{w.name}</span>
                 <span className="text-caption text-faint">{triggerText(w.definition?.trigger)}</span>
+                {w.definition?.trigger?.type === 'webhook' && hookUrl && (
+                  <button
+                    type="button"
+                    title={hookUrl}
+                    onClick={() => {
+                      void navigator.clipboard
+                        .writeText(webhookCurl(hookUrl, w.definition?.trigger?.token ?? ''))
+                        .then(() => toast('已复制 Webhook 调用命令'))
+                        .catch(() => toast('复制失败'))
+                    }}
+                    className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+                  >
+                    复制 Webhook 调用
+                  </button>
+                )}
                 <span className="min-w-0 flex-1 truncate text-caption text-faint" title={nodeChain(w.definition)}>
                   {nodeChain(w.definition)}
                 </span>
@@ -461,6 +493,20 @@ export function AutomationView({ root }: Props) {
                 <span className="min-w-0 flex-1 truncate text-faint" title={e.correlation_id}>
                   {e.correlation_id}
                 </span>
+                <button
+                  type="button"
+                  title="以相同载荷再触发一次（事件触发的工作流）"
+                  onClick={() =>
+                    act(
+                      backend.automationEventReplay(root, e.id).then(r =>
+                        toast(r.length > 0 ? `已重放，登记 ${r.length} 条运行` : '没有匹配的事件工作流'),
+                      ),
+                    )
+                  }
+                  className="rounded-sm border border-line px-2 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink"
+                >
+                  重放
+                </button>
                 <span className="text-faint">{timeText(e.timestamp)}</span>
               </li>
             ))}

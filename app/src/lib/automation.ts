@@ -3,7 +3,7 @@
 // 运行：node --test src/lib/automation.test.ts
 import type { WorkflowDefinition, WorkflowNodeDef, WorkflowTriggerDef, WorkflowTriggerKind } from './backend'
 
-/** 11 种节点（与 automation.rs NODE_TYPES 一一对应） */
+/** 14 种节点（与 automation.rs NODE_TYPES 一一对应） */
 export interface NodeTypeSpec {
   value: string
   label: string
@@ -16,6 +16,7 @@ export const NODE_TYPES: NodeTypeSpec[] = [
   { value: 'event_trigger', label: '事件触发', fields: [] },
   { value: 'schedule_trigger', label: '定时触发', fields: [] },
   { value: 'file_trigger', label: '文件触发', fields: [] },
+  { value: 'webhook_trigger', label: 'Webhook 触发', fields: [] },
   { value: 'ai_analysis', label: 'AI 分析', fields: [['提示词', 'prompt']] },
   { value: 'knowledge_search', label: '知识检索', fields: [['查询词', 'query']] },
   { value: 'agent_execute', label: 'Agent 执行', fields: [['目标', 'goal'], ['项目 id（可选）', 'project_id'], ['任务 id（可选）', 'task_id']] },
@@ -23,6 +24,8 @@ export const NODE_TYPES: NodeTypeSpec[] = [
   { value: 'save_knowledge', label: '保存知识', fields: [['标题', 'title'], ['内容', 'content'], ['目录（可选）', 'folder']] },
   { value: 'create_task', label: '新建任务', fields: [['任务名', 'title'], ['项目 id（可选）', 'project_id']] },
   { value: 'update_task', label: '更新任务', fields: [['任务 id', 'task_id'], ['目标状态', 'status']] },
+  { value: 'loop_each', label: '循环执行', fields: [['列表 items（JSON 数组）', 'items'], ['子步骤 steps（JSON，input_map 写 $item 引当前项）', 'steps']] },
+  { value: 'parallel', label: '并行分支', fields: [['分支 branches（JSON 数组的数组）', 'branches']] },
 ]
 
 export const nodeLabel = (type: string): string => NODE_TYPES.find(t => t.value === type)?.label ?? type
@@ -83,9 +86,8 @@ export function buildDefinition(draft: WorkflowDraft): WorkflowDefinition {
   return { trigger, nodes }
 }
 
-/** 触发方式中文标签（手动 / 事件 / 定时 / 文件） */
-export const TRIGGER_LABELS: Record<string, string> = { manual: '手动', event: '事件', schedule: '定时', file: '文件' }
-
+/** 触发方式中文标签（手动 / 事件 / 定时 / 文件 / Webhook） */
+export const TRIGGER_LABELS: Record<string, string> = { manual: '手动', event: '事件', schedule: '定时', file: '文件', webhook: 'Webhook' }
 /** 触发历史里已知事件类型的中文标签，未知原样显示 */
 export const EVENT_TYPE_LABELS: Record<string, string> = {
   'schedule.due': '定时到期',
@@ -95,6 +97,7 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   'run.state_changed': '运行状态变更',
   'task.created': '任务新建',
   'task.updated': '任务更新',
+  'webhook.triggered': 'Webhook 事件',
 }
 
 /** 工作流列表一行的触发摘要 */
@@ -102,6 +105,8 @@ export function triggerText(trigger?: WorkflowTriggerDef | null): string {
   switch (trigger?.type) {
     case 'event':
       return `事件：${trigger.event_type ?? ''}`
+    case 'webhook':
+      return 'Webhook'
     case 'schedule':
       return `定时：${trigger.schedule ?? ''}`
     case 'file':
@@ -116,3 +121,10 @@ export function nodeChain(definition: { nodes?: { id: string; type: string }[] }
   const nodes = definition?.nodes ?? []
   return nodes.map(n => nodeLabel(n.type)).join(' → ') || '（无节点）'
 }
+
+/** T-58 Webhook 调用 URL（桌面壳 loopback：仅绑 127.0.0.1 随机端口） */
+export const webhookUrl = (port: number): string => `http://127.0.0.1:${port}/automation/webhook`
+
+/** 可复制的最小调用命令（token 走请求头，不进 URL） */
+export const webhookCurl = (url: string, token: string): string =>
+  `curl -X POST ${url} -H 'x-nova-token: ${token}' -H 'Content-Type: application/json' -d '{"hello":"nova"}'`

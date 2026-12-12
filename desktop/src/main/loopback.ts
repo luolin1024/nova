@@ -1,7 +1,6 @@
+import { readLastVault } from './automationWebhook.ts'
 import { app } from 'electron'
-import fs from 'node:fs'
 import http from 'node:http'
-import path from 'node:path'
 import type { Sidecar } from './sidecar'
 
 /**
@@ -98,15 +97,6 @@ function pluginServeOf(v: unknown): PluginServe | null {
 function assetServeOf(v: unknown): AssetServe | null {
   if (v && typeof v === 'object' && 'mime' in v && 'content' in v) return v as AssetServe
   return null
-}
-
-function readLastVault(novaHome: string): string {
-  try {
-    const settings = JSON.parse(fs.readFileSync(path.join(novaHome, 'settings.json'), 'utf8')) as { last_vault?: string }
-    return settings.last_vault ?? ''
-  } catch {
-    return ''
-  }
 }
 
 function decodePath(raw: string): string {

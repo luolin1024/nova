@@ -17,7 +17,7 @@ import { hubFetchTarget } from './hubGuard'
  */
 
 /** Tauri 命令面里的壳原生命令（其余 invoke 一律走 sidecar） */
-const SHELL_COMMANDS: string[] = ['pick_folder', 'check_update', 'log_crash', 'load_sample_library', 'skills_pick_folder', 'plugin_pick_folder', 'plugin_pick_zip', 'hub_fetch']
+const SHELL_COMMANDS: string[] = ['pick_folder', 'check_update', 'log_crash', 'load_sample_library', 'skills_pick_folder', 'plugin_pick_folder', 'plugin_pick_zip', 'hub_fetch', 'automation_webhook_info']
 
 
 export function isNativeCommand(cmd: string): boolean {
@@ -30,6 +30,8 @@ export interface NativeDeps {
   resourcesRoot: string
   /** $NOVA_HOME（crash 日志 / 示例库落位基准） */
   novaHome: string
+  /** T-58 Webhook loopback 端口（automationWebhook.ts；未就绪为 0） */
+  webhookPort: () => number
 }
 
 const CHANNEL_PREFIX = '__CHANNEL__:'
@@ -72,6 +74,11 @@ export async function handleNative(cmd: string, args: Record<string, unknown>, w
       const buf = Buffer.from(await res.arrayBuffer())
       if (buf.length > 10 * 1024 * 1024) throw new Error('hub_fetch：响应超过 10MB 上限')
       return { status: res.status, body: buf.toString('utf8') }
+    }
+    case 'automation_webhook_info': {
+      // T-58 Webhook 调用面：端口由壳进程的 loopback 服务器持有（token 在工作流定义里，随定义下发）
+      const port = deps.webhookPort()
+      return { port, url: port > 0 ? `http://127.0.0.1:${port}/automation/webhook` : '' }
     }
     default: {
       const [, plugin, action] = cmd.split(/[:|]/) // 'plugin:event|listen' → event / listen

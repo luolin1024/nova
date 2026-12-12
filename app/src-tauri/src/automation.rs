@@ -13,6 +13,10 @@
 //! execute_claude 既有链；create_task / update_task 写 projects.rs 既有表；save_knowledge 沿
 //! research save_report 落盘语义。human_approval 挂起等待，复用确认闸门语义（批准走 next，
 //! 驳回走 next_false，无驳回分支则取消运行）。
+//! T-58 前半：loop_each 循环节点（items 逐项跑 steps 子步骤，`$item` 引用当前项）与 parallel
+//! 并行分支（branches 全部跑完才继续的 fork-join；分支顺序执行保证确定性）；Webhook 外部事件源
+//! （token 常量时间比对，HTTP 面在桌面壳 automationWebhook.ts，触发落点 webhook_trigger）；
+//! 事件重放 replay_event（同载荷登记新事件再触发）；运行收尾事件 automation-run-finished（壳发系统通知）。
 //!
 //! 拆分同 projects.rs / orchestrator.rs：核心函数只吃 `&Connection`（单测直用内存库），
 //! 需要 App / AppHandle 的执行与 AI 节点显式收参；Tauri 命令统一 authorize_root + state::blocking。
@@ -37,6 +41,7 @@ pub const EVT_TASK_CREATED: &str = "task.created";
 pub const EVT_TASK_UPDATED: &str = "task.updated";
 pub const EVT_SCHEDULE_DUE: &str = "schedule.due";
 pub const EVT_FILE_CHANGED: &str = "file.changed";
+pub const EVT_WEBHOOK_TRIGGERED: &str = "webhook.triggered";
 
 /// 事件入库（调用方在业务写事务内调用，保证与业务同事务）。返回事件 id 供触发登记。
 /// 发射失败不阻塞原命令由调用方兜底（这里的错误原样上抛，调用方吞掉记日志）
@@ -83,6 +88,21 @@ fn launch_runs(app: &App, root: &str, event_type: &str, runs: &[String]) {
         }
     }
     notify(app, root, event_type);
+}
+
+/// 运行收尾事件（T-58 通知推送的发射点）：completed / failed 两个值得打扰用户的终态。
+/// 用户自己点的取消与启动清扫不打扰；通知是尽力而为，失败只静默（emit 内部已吞）
+fn notify_run_finished(app: &App, root: &str, workflow_id: &str, state: &str, error: &str) {
+    let name = app
+        .db()
+        .with_read(root, |c| {
+            Ok::<_, String>(get_workflow_row(c, workflow_id)?.map(|w| w.name).unwrap_or_default())
+        })
+        .unwrap_or_default();
+    app.emit_value(
+        "automation-run-finished",
+        serde_json::json!({ "root": root, "workflow": name, "state": state, "error": error }),
+    );
 }
 
 /// 发射点收尾（业务事务提交后调用）：按 type + correlation 找到刚写入的事件，登记事件触发的
@@ -252,14 +272,94 @@ pub fn on_fs_batch(app: &App, root: &str, rel_paths: &[String]) {
     }
 }
 
+// ---------- T-58：Webhook 外部事件源与事件重放 ----------
+
+/// 常量时间 token 比较（loopback+token 口径）：按字节异或累积，只泄露长度不泄露内容
+fn token_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Webhook 触发（桌面壳 loopback HTTP 面的落点）：token 常量时间比对命中 enabled 工作流，
+/// 一次 POST = 一条 webhook.triggered 事件（载荷 = 请求体 JSON），各命中工作流登记一条运行
+/// （idx_runs_dedup 按 (workflow, event) 去重）转后台执行。None = token 不命中 / 命中的工作流
+/// 均已停用（enabled 过滤在扫描层）——一律 401，不向外部调用方泄露启停状态；Some = 命中并已登记。
+pub fn webhook_trigger(app: &App, root: &str, provided: &str, body: serde_json::Value) -> Res<Option<Vec<String>>> {
+    let matched: Vec<String> = app.db().with_read(root, |c| {
+        let mut stmt = c
+            .prepare("SELECT id, definition_json FROM workflows WHERE vault_root = ?1 AND enabled = 1 ORDER BY rowid")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([root], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        let mut hit = Vec::new();
+        for row in rows {
+            let (id, def_json): (String, String) = row.map_err(|e| e.to_string())?;
+            let Ok(def) = serde_json::from_str::<WorkflowDef>(&def_json) else { continue };
+            if def.trigger.kind == "webhook" && token_eq(def.trigger.token.trim(), provided.trim()) {
+                hit.push(id);
+            }
+        }
+        Ok::<_, String>(hit)
+    })?;
+    if matched.is_empty() {
+        return Ok(None);
+    }
+    let runs = app.db().with(root, |c| {
+        let event_id = record_event(c, root, EVT_WEBHOOK_TRIGGERED, "webhook", body, "")?;
+        let mut started = Vec::new();
+        for wf in &matched {
+            let id = new_id("wrun");
+            let now = now_secs();
+            let inserted = c.execute(
+                "INSERT INTO workflow_runs (id, vault_root, workflow_id, trigger_kind, event_id, state, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 'webhook', ?4, 'created', ?5, ?5)",
+                params![id, root, wf, event_id, now],
+            );
+            match inserted {
+                Ok(_) => started.push(id),
+                Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok::<Vec<String>, String>(started)
+    })?;
+    launch_runs(app, root, EVT_WEBHOOK_TRIGGERED, &runs);
+    Ok(Some(runs))
+}
+
+/// 事件重放：触发历史一条事件以相同载荷再触发一次——读原事件（type / payload / correlation），
+/// 登记一条新事件（source = replay；独立 event_id 天然绕开同事件去重索引），按原类型走事件分派。
+/// 每次调用确定性地各登记一条运行（幂等机制：同一事件行不重复、重复调用不报错不脏写）。
+pub fn replay_event(app: &App, root: &str, event_id: &str) -> Res<Vec<String>> {
+    let (type_, payload_raw, correlation) = app.db().with_read(root, |c| {
+        c.query_row(
+            "SELECT type, payload_json, correlation_id FROM events WHERE id = ?1 AND vault_root = ?2",
+            params![event_id, root],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("事件不存在：{event_id}"))
+    })?;
+    let payload: serde_json::Value = serde_json::from_str(&payload_raw).unwrap_or(serde_json::json!({}));
+    let runs = app.db().with(root, |c| {
+        let new_id = record_event(c, root, &type_, "replay", payload, &correlation)?;
+        dispatch_starts(c, root, &type_, &new_id)
+    })?;
+    launch_runs(app, root, &type_, &runs);
+    Ok(runs)
+}
+
 // ---------- 定义（definition_json 的形状与保存校验，PRD §1） ----------
 
-/// 11 种节点（PRD §1 + T-28 第二批的 schedule / file 触发节点）
-pub const NODE_TYPES: [&str; 11] = [
+/// 14 种节点（PRD §1 + T-28 的 schedule / file + T-58 的 webhook 触发与 loop_each / parallel 编排节点）
+pub const NODE_TYPES: [&str; 14] = [
     "manual_trigger",
     "event_trigger",
     "schedule_trigger",
     "file_trigger",
+    "webhook_trigger",
     "ai_analysis",
     "knowledge_search",
     "agent_execute",
@@ -267,6 +367,8 @@ pub const NODE_TYPES: [&str; 11] = [
     "save_knowledge",
     "create_task",
     "update_task",
+    "loop_each",
+    "parallel",
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -284,6 +386,9 @@ pub struct TriggerDef {
     /// 文件触发的路径模式（`notes/*.md`），kind = file 时必填
     #[serde(default)]
     pub pattern: String,
+    /// Webhook 触发的调用令牌（保存时服务端生成回填；调用方经 `x-nova-token` 头携带）
+    #[serde(default)]
+    pub token: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -323,7 +428,7 @@ pub struct WorkflowDef {
 /// 保存校验（PRD §1/§4）：首节点必须是触发类型；next / next_false 只许指向更后下标的节点
 /// （前向分支天然无环）；未知目标同样拒绝——它也不是「后面的节点」
 pub fn validate_def(def: &WorkflowDef) -> Res<()> {
-    if !matches!(def.trigger.kind.as_str(), "manual" | "event" | "schedule" | "file") {
+    if !matches!(def.trigger.kind.as_str(), "manual" | "event" | "schedule" | "file" | "webhook") {
         return Err(format!("未知的触发方式：{}", def.trigger.kind));
     }
     if def.trigger.kind == "event" && def.trigger.event_type.trim().is_empty() {
@@ -343,10 +448,11 @@ pub fn validate_def(def: &WorkflowDef) -> Res<()> {
         "manual" => "manual_trigger",
         "event" => "event_trigger",
         "schedule" => "schedule_trigger",
+        "webhook" => "webhook_trigger",
         _ => "file_trigger",
     };
     if first.kind != want {
-        return Err("工作流必须以触发节点（手动 / 事件 / 定时 / 文件）开头。".into());
+        return Err("工作流必须以触发节点（手动 / 事件 / 定时 / 文件 / Webhook）开头。".into());
     }
     let mut index_of: HashMap<&str, usize> = HashMap::new();
     for (i, n) in def.nodes.iter().enumerate() {
@@ -365,6 +471,12 @@ pub fn validate_def(def: &WorkflowDef) -> Res<()> {
         if n.retry.max_attempts < 0 {
             return Err("重试次数不能为负".into());
         }
+        if n.kind == "loop_each" {
+            loop_params(&n).map_err(|e| format!("循环节点 {} 参数无效：{e}", n.id))?;
+        }
+        if n.kind == "parallel" {
+            parallel_params(&n).map_err(|e| format!("并行节点 {} 参数无效：{e}", n.id))?;
+        }
         index_of.insert(n.id.as_str(), i);
     }
     for (i, n) in def.nodes.iter().enumerate() {
@@ -377,6 +489,75 @@ pub fn validate_def(def: &WorkflowDef) -> Res<()> {
                 _ => return Err("工作流分支不允许回环，只能指向后面的节点。".into()),
             }
         }
+    }
+    Ok(())
+}
+
+/// 子步骤白名单（loop_each / parallel 的 steps 只许复用六个既有动作节点；嵌套编排 / 触发 / 审批拒绝）
+const ACTION_NODES: [&str; 6] = ["ai_analysis", "knowledge_search", "agent_execute", "save_knowledge", "create_task", "update_task"];
+
+/// 子步骤数组结构与动作白名单校验（上限：单组 20 步，防病态配置）
+fn check_steps(steps: &serde_json::Value) -> Res<()> {
+    let arr = steps.as_array().ok_or("steps 必须是子步骤数组")?;
+    if arr.is_empty() {
+        return Err("至少要有一个子步骤".into());
+    }
+    if arr.len() > 20 {
+        return Err("子步骤至多 20 个".into());
+    }
+    for s in arr {
+        let kind = s.get("type").and_then(|v| v.as_str()).unwrap_or_default();
+        if !ACTION_NODES.contains(&kind) {
+            return Err(format!("子步骤只允许动作节点（{}），不支持：{kind}", ACTION_NODES.join(" / ")));
+        }
+    }
+    Ok(())
+}
+
+/// 循环节点参数：items（数组字面量 / JSON 数组字符串，≤200 项；或 input_map.items 的 $nodes 引用）
+/// + steps 子步骤
+fn loop_params(n: &NodeDef) -> Res<()> {
+    check_steps(n.params.get("steps").ok_or("缺少 steps 子步骤")?)?;
+    match n.params.get("items") {
+        Some(serde_json::Value::Array(a)) => {
+            if a.len() > 200 {
+                return Err("items 至多 200 项".into());
+            }
+        }
+        Some(serde_json::Value::String(s)) => {
+            let parsed: serde_json::Value =
+                serde_json::from_str(s).map_err(|_| "items 字符串必须是 JSON 数组".to_string())?;
+            if parsed.as_array().map(|a| a.len()).unwrap_or(0) > 200 {
+                return Err("items 至多 200 项".into());
+            }
+        }
+        Some(_) => return Err("items 必须是数组或 JSON 数组字符串".into()),
+        None => {
+            let r = n.input_map.get("items").and_then(|v| v.as_str()).unwrap_or_default();
+            if !r.trim().starts_with("$nodes.") {
+                return Err("必须提供 items（数组字面量、JSON 数组字符串或 input_map 的 $nodes 引用）".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 并行分支参数：branches（1..=8 支，每支为子步骤数组）；fork-join 语义：全部跑完节点才成功
+fn parallel_params(n: &NodeDef) -> Res<()> {
+    let branches = n
+        .params
+        .get("branches")
+        .ok_or("缺少 branches 分支")?
+        .as_array()
+        .ok_or("branches 必须是数组的数组")?;
+    if branches.is_empty() {
+        return Err("至少要有一个分支".into());
+    }
+    if branches.len() > 8 {
+        return Err("分支至多 8 个".into());
+    }
+    for b in branches {
+        check_steps(b).map_err(|e| format!("分支子步骤无效：{e}"))?;
     }
     Ok(())
 }
@@ -846,7 +1027,10 @@ pub fn create_workflow(conn: &Connection, root: &str, name: &str, definition: se
     if name.is_empty() {
         return Err("工作流名称不能为空".into());
     }
-    let def: WorkflowDef = serde_json::from_value(definition).map_err(|e| format!("工作流定义无法解析：{e}"))?;
+    let mut def: WorkflowDef = serde_json::from_value(definition).map_err(|e| format!("工作流定义无法解析：{e}"))?;
+    if def.trigger.kind == "webhook" && def.trigger.token.trim().is_empty() {
+        def.trigger.token = new_id("wht"); // Webhook 调用令牌：服务端生成，保存时回填进定义
+    }
     validate_def(&def)?;
     let now = now_secs();
     let id = new_id("wf");
@@ -876,7 +1060,10 @@ pub fn patch_workflow(conn: &Connection, id: &str, patch: WorkflowPatch) -> Res<
     }
     let def_json = match &patch.definition {
         Some(value) => {
-            let def: WorkflowDef = serde_json::from_value(value.clone()).map_err(|e| format!("工作流定义无法解析：{e}"))?;
+            let mut def: WorkflowDef = serde_json::from_value(value.clone()).map_err(|e| format!("工作流定义无法解析：{e}"))?;
+            if def.trigger.kind == "webhook" && def.trigger.token.trim().is_empty() {
+                def.trigger.token = new_id("wht");
+            }
             validate_def(&def)?;
             serde_json::to_string(&def).map_err(|e| e.to_string())?
         }
@@ -1022,6 +1209,7 @@ pub fn approve_run(app: &App, rt: Option<&crate::ai::AiRt>, root: &str, run_id: 
                 .map_err(|e| e.to_string())?;
             gate_updated(c, run_id, n, "不在审批挂起")
         })?;
+        notify_run_finished(app, root, &row.workflow_id, "completed", "");
         return get_run_with(app, root, run_id);
     }
     execute_run(app, rt, root, run_id)
@@ -1153,6 +1341,7 @@ pub fn execute_run(app: &App, rt: Option<&crate::ai::AiRt>, root: &str, run_id: 
             Ok(_) => {
                 advance(app, root, run_id, node.next.trim())?;
                 if node.next.trim().is_empty() {
+                    notify_run_finished(app, root, &row.workflow_id, "completed", "");
                     return get_run_with(app, root, run_id);
                 }
             }
@@ -1180,6 +1369,7 @@ pub fn execute_run(app: &App, rt: Option<&crate::ai::AiRt>, root: &str, run_id: 
                         )
                         .map_err(|e| e.to_string())
                     })?;
+                    notify_run_finished(app, root, &row.workflow_id, "failed", error);
                     return get_run_with(app, root, run_id);
                 }
             }
@@ -1253,6 +1443,58 @@ fn event_payload_with(app: &App, root: &str, event_id: &str) -> Res<serde_json::
     })
 }
 
+/// 节点参数取结构化值：数组 / 对象直取（API 定义），字符串按 JSON 解析（表单输入都是字符串）
+fn json_param(input: &serde_json::Value, key: &str, what: &str) -> Res<serde_json::Value> {
+    match input.get(key) {
+        Some(v @ (serde_json::Value::Array(_) | serde_json::Value::Object(_))) => Ok(v.clone()),
+        Some(serde_json::Value::String(s)) => serde_json::from_str(s).map_err(|_| format!("{what} 不是合法的 JSON")),
+        _ => Err(format!("{what} 不能为空")),
+    }
+}
+
+/// 子步骤 input_map 里的 `$item` / `$item.<key>` 替换为当前列表项（其余键原样保留）
+fn sub_item(map: &serde_json::Value, item: &serde_json::Value) -> serde_json::Value {
+    let Some(obj) = map.as_object() else { return map.clone() };
+    let mut out = serde_json::Map::new();
+    for (k, v) in obj {
+        let replaced = match v.as_str() {
+            Some("$item") => Some(item.clone()),
+            Some(s) => s.strip_prefix("$item.").and_then(|key| item.get(key)).cloned(),
+            None => None,
+        };
+        out.insert(k.clone(), replaced.unwrap_or_else(|| v.clone()));
+    }
+    serde_json::Value::Object(out)
+}
+
+/// 逐个执行子步骤（loop 每项一轮 / parallel 每分支一轮），返回最后一步的输出。
+/// 子步骤失败直接上抛（节点级 on_error / 重试语义由引擎统一处理）；触发的运行不在这层。
+fn run_steps(
+    app: &App,
+    rt: Option<&crate::ai::AiRt>,
+    root: &str,
+    steps: &[serde_json::Value],
+    item: &serde_json::Value,
+) -> Res<serde_json::Value> {
+    let mut last = serde_json::json!({});
+    for (j, s) in steps.iter().enumerate() {
+        let node = NodeDef {
+            id: format!("$step{j}"),
+            kind: s.get("type").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+            params: s.get("params").cloned().unwrap_or_default(),
+            input_map: sub_item(&s.get("input_map").cloned().unwrap_or_default(), item),
+            output_key: String::new(),
+            on_error: String::new(),
+            retry: RetryDef::default(),
+            next: String::new(),
+            next_false: String::new(),
+        };
+        let input = resolve_input(&node, &serde_json::Map::new())?;
+        last = exec_node_once(app, rt, root, &node, &input, &serde_json::json!({}))?;
+    }
+    Ok(last)
+}
+
 const AI_NODE_SYSTEM: &str = "你是 Nova 工作流的 AI 分析节点。直接输出分析结果正文，不写开场白。";
 
 /// rt = AI 运行时形态（壳句柄或 sidecar 的 NOVA_HOME）；None = 单元测试形态，AI/检索节点拒绝。
@@ -1267,7 +1509,7 @@ fn exec_node_once(
     let text_of = |key: &str| input.get(key).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     match node.kind.as_str() {
         "manual_trigger" => Ok(serde_json::json!({ "trigger": "manual" })),
-        "event_trigger" | "schedule_trigger" | "file_trigger" => Ok(event_payload.clone()),
+        "event_trigger" | "schedule_trigger" | "file_trigger" | "webhook_trigger" => Ok(event_payload.clone()),
         "ai_analysis" => {
             let prompt = text_of("prompt");
             if prompt.is_empty() {
@@ -1371,6 +1613,30 @@ fn exec_node_once(
             }
             let task = app.db().with(root, |c| projects::move_task_status(c, root, &task_id, &status))?;
             Ok(serde_json::json!({ "task_id": task.id, "status": task.status }))
+        }
+        "loop_each" => {
+            let steps = json_param(input, "steps", "子步骤 steps")?;
+            let steps = steps.as_array().ok_or("子步骤 steps 必须是数组")?;
+            let items = json_param(input, "items", "列表 items")?;
+            let items = items.as_array().ok_or("列表 items 必须是数组")?;
+            let mut results = Vec::with_capacity(items.len());
+            for item in items {
+                results.push(run_steps(app, rt, root, steps, item)?);
+            }
+            Ok(serde_json::json!({ "count": results.len(), "results": results }))
+        }
+        "parallel" => {
+            let branches = json_param(input, "branches", "分支 branches")?;
+            let branches = branches.as_array().ok_or("分支 branches 必须是数组的数组")?;
+            // ponytail: 分支顺序执行——fork-join 语义（全完成才继续）不变，换来零调度风险；
+            // 分支真并行等出现长耗时分支叠加的场景再说（引擎已是线程化触发，无新增面）
+            let no_item = serde_json::Value::Object(serde_json::Map::new());
+            let mut outs = Vec::with_capacity(branches.len());
+            for branch in branches {
+                let steps = branch.as_array().ok_or("每个分支必须是子步骤数组")?;
+                outs.push(run_steps(app, rt, root, steps, &no_item)?);
+            }
+            Ok(serde_json::json!({ "branches": outs }))
         }
         other => Err(format!("未知节点类型：{other}")),
     }
@@ -1823,7 +2089,7 @@ mod tests {
         });
         assert_eq!(
             create_workflow(&conn, "/v", "坏首节点", bad_first).unwrap_err(),
-            "工作流必须以触发节点（手动 / 事件 / 定时 / 文件）开头。"
+            "工作流必须以触发节点（手动 / 事件 / 定时 / 文件 / Webhook）开头。"
         );
         // next 指回更前的节点
         let backward = serde_json::json!({
@@ -2074,7 +2340,7 @@ mod tests {
         });
         assert_eq!(
             create_workflow(&conn, "/v", "首节点不配", wrong_first).unwrap_err(),
-            "工作流必须以触发节点（手动 / 事件 / 定时 / 文件）开头。"
+            "工作流必须以触发节点（手动 / 事件 / 定时 / 文件 / Webhook）开头。"
         );
         // 合法定时 / 文件定义
         let ok_schedule = serde_json::json!({
@@ -2087,5 +2353,267 @@ mod tests {
             "nodes": [ { "id": "n1", "type": "file_trigger" } ]
         });
         assert!(create_workflow(&conn, "/v", "合法文件", ok_file).is_ok());
+    }
+
+    // ---------- T-58：循环节点（items 逐项执行子步骤） ----------
+
+    #[test]
+    fn loop_node_runs_steps_per_item_and_step_failure_fails_the_run() {
+        let dir = crate::util::test_dir("auto-loop");
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        app.grant(&root);
+        let def = serde_json::json!({
+            "trigger": { "type": "manual" },
+            "nodes": [
+                { "id": "n1", "type": "manual_trigger", "next": "n2" },
+                { "id": "n2", "type": "loop_each", "params": {
+                    "items": ["甲", "乙"],
+                    "steps": [ { "type": "create_task", "input_map": { "title": "$item" } } ]
+                }, "next": "n3" },
+                { "id": "n3", "type": "create_task", "params": { "title": "循环后" } }
+            ]
+        });
+        let wf = app.db().with(&root, |c| create_workflow(c, &root, "循环工作流", def)).unwrap().id;
+        let run = app.db().with(&root, |c| start_manual_run(c, &root, &wf)).unwrap();
+        app.db().with(&root, |c| set_run_state(c, &root, &run.id, "running")).unwrap();
+        let done = execute_run(&app, None, &root, &run.id).unwrap();
+        assert_eq!(done.state, "completed", "循环逐项跑完再走后继节点");
+        let tasks = app.db().with_read(&root, |c| crate::projects::list_tasks(c, &root, None, None, None, None)).unwrap();
+        let titles: Vec<_> = tasks.iter().map(|t| t.title.as_str()).collect();
+        assert!(titles.contains(&"甲") && titles.contains(&"乙") && titles.contains(&"循环后"), "{titles:?}");
+        let logs = app.db().with_read(&root, |c| Ok::<_, String>(run_logs(c, &run.id))).unwrap();
+        let loop_log = logs.iter().find(|l| l.node_id == "n2").unwrap();
+        assert_eq!(loop_log.output["count"], 2, "每项产出一条结果");
+        assert_eq!(
+            loop_log.output["results"][0]["task_id"].as_str().map(|s| !s.is_empty()).unwrap_or(false),
+            true,
+            "$item 引用进子步骤 input_map"
+        );
+
+        // 项内子步骤失败 → 运行失败（节点级 on_error=fail 默认，错误透传）
+        let bad = serde_json::json!({
+            "trigger": { "type": "manual" },
+            "nodes": [
+                { "id": "n1", "type": "manual_trigger", "next": "n2" },
+                { "id": "n2", "type": "loop_each", "params": {
+                    "items": ["tk-不存在"],
+                    "steps": [ { "type": "update_task", "input_map": { "task_id": "$item", "status": "doing" } } ]
+                } }
+            ]
+        });
+        let wf2 = app.db().with(&root, |c| create_workflow(c, &root, "循环失败", bad)).unwrap().id;
+        let run2 = app.db().with(&root, |c| start_manual_run(c, &root, &wf2)).unwrap();
+        app.db().with(&root, |c| set_run_state(c, &root, &run2.id, "running")).unwrap();
+        let failed = execute_run(&app, None, &root, &run2.id).unwrap();
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.error, "任务不存在或已删除");
+    }
+
+    // ---------- T-58：并行分支（fork-join：全部分支跑完节点才继续） ----------
+
+    #[test]
+    fn parallel_node_joins_all_branches_and_branch_failure_fails_the_run() {
+        let dir = crate::util::test_dir("auto-parallel");
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        app.grant(&root);
+        let def = serde_json::json!({
+            "trigger": { "type": "manual" },
+            "nodes": [
+                { "id": "n1", "type": "manual_trigger", "next": "n2" },
+                { "id": "n2", "type": "parallel", "params": {
+                    "branches": [
+                        [ { "type": "create_task", "params": { "title": "并甲" } } ],
+                        [ { "type": "create_task", "params": { "title": "并乙" } } ]
+                    ]
+                }, "next": "n3" },
+                { "id": "n3", "type": "create_task", "params": { "title": "join 之后" } }
+            ]
+        });
+        let wf = app.db().with(&root, |c| create_workflow(c, &root, "并行工作流", def)).unwrap().id;
+        let run = app.db().with(&root, |c| start_manual_run(c, &root, &wf)).unwrap();
+        app.db().with(&root, |c| set_run_state(c, &root, &run.id, "running")).unwrap();
+        let done = execute_run(&app, None, &root, &run.id).unwrap();
+        assert_eq!(done.state, "completed", "全部分支跑完才继续（join）");
+        let tasks = app.db().with_read(&root, |c| crate::projects::list_tasks(c, &root, None, None, None, None)).unwrap();
+        let titles: Vec<_> = tasks.iter().map(|t| t.title.as_str()).collect();
+        assert!(titles.contains(&"并甲") && titles.contains(&"并乙") && titles.contains(&"join 之后"), "{titles:?}");
+        let logs = app.db().with_read(&root, |c| Ok::<_, String>(run_logs(c, &run.id))).unwrap();
+        let par_log = logs.iter().find(|l| l.node_id == "n2").unwrap();
+        assert_eq!(par_log.output["branches"].as_array().map(Vec::len), Some(2), "每分支一条输出");
+
+        // 分支失败 → 节点失败 → 运行失败（fork-join 全成才算成）
+        let bad = serde_json::json!({
+            "trigger": { "type": "manual" },
+            "nodes": [
+                { "id": "n1", "type": "manual_trigger", "next": "n2" },
+                { "id": "n2", "type": "parallel", "params": {
+                    "branches": [
+                        [ { "type": "create_task", "params": { "title": "好的分支" } } ],
+                        [ { "type": "update_task", "params": { "task_id": "tk-不存在", "status": "doing" } } ]
+                    ]
+                } }
+            ]
+        });
+        let wf2 = app.db().with(&root, |c| create_workflow(c, &root, "并行失败", bad)).unwrap().id;
+        let run2 = app.db().with(&root, |c| start_manual_run(c, &root, &wf2)).unwrap();
+        app.db().with(&root, |c| set_run_state(c, &root, &run2.id, "running")).unwrap();
+        let failed = execute_run(&app, None, &root, &run2.id).unwrap();
+        assert_eq!(failed.state, "failed");
+    }
+
+    // ---------- T-58：Webhook 触发（token 常量比对；错 token 拒绝；停用不触发） ----------
+
+    #[test]
+    fn webhook_trigger_rejects_wrong_token_and_matches_the_right_one() {
+        let dir = crate::util::test_dir("auto-webhook");
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        app.grant(&root);
+        let def = serde_json::json!({
+            "trigger": { "type": "webhook" },
+            "nodes": [
+                { "id": "n1", "type": "webhook_trigger", "next": "n2" },
+                { "id": "n2", "type": "create_task", "params": { "title": "hook 建的任务" } }
+            ]
+        });
+        let wf = app.db().with(&root, |c| create_workflow(c, &root, "Webhook 工作流", def)).unwrap().id;
+        let token = app.db().with_read(&root, |c| {
+            let raw: String = c.query_row("SELECT definition_json FROM workflows WHERE id = ?1", [&wf], |r| r.get(0)).map_err(|e| e.to_string())?;
+            let def: WorkflowDef = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+            Ok::<_, String>(def.trigger.token)
+        }).unwrap();
+        assert!(!token.is_empty(), "保存时自动生成 token");
+
+        // 错误 / 空 token：拒绝（None），零运行零事件
+        assert!(webhook_trigger(&app, &root, "wrong-token", serde_json::json!({ "a": 1 })).unwrap().is_none());
+        assert!(webhook_trigger(&app, &root, "", serde_json::json!({})).unwrap().is_none());
+        assert_eq!(app.db().with_read(&root, |c| list_runs(c, &root)).unwrap().len(), 0, "错 token 零运行");
+        assert_eq!(app.db().with_read(&root, |c| list_events(c, &root, 10)).unwrap().len(), 0, "错 token 零事件");
+
+        // 正确 token：登记一条 webhook 运行 + 一条事件（载荷 = 请求体）
+        let runs = webhook_trigger(&app, &root, &token, serde_json::json!({ "title": "hook" })).unwrap().unwrap();
+        assert_eq!(runs.len(), 1);
+        let all = app.db().with_read(&root, |c| list_runs(c, &root)).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].trigger_kind, "webhook");
+        let evs = app.db().with_read(&root, |c| list_events(c, &root, 10)).unwrap();
+        assert_eq!(evs.len(), 1);
+        assert_eq!(evs[0].kind, EVT_WEBHOOK_TRIGGERED);
+        assert_eq!(evs[0].source, "webhook");
+
+        // 端到端：登记的运行转 running 执行——触发节点吐出 POST 载荷，动作节点照常跑完
+        app.db().with(&root, |c| set_run_state(c, &root, &runs[0], "running")).unwrap();
+        let done = execute_run(&app, None, &root, &runs[0]).unwrap();
+        assert_eq!(done.state, "completed", "webhook 运行执行到完成");
+        let logs = app.db().with_read(&root, |c| Ok::<_, String>(run_logs(c, &runs[0]))).unwrap();
+        assert_eq!(logs[0].node_type, "webhook_trigger");
+        assert_eq!(logs[0].output["title"], "hook", "触发节点输出 = POST 载荷");
+        let tasks = app.db().with_read(&root, |c| crate::projects::list_tasks(c, &root, None, None, None, None)).unwrap();
+        assert!(tasks.iter().any(|t| t.title == "hook 建的任务"), "动作节点建出任务");
+        assert_eq!(app.db().with_read(&root, |c| list_runs(c, &root)).unwrap().len(), 1);
+
+        app.db().with(&root, |c| patch_workflow(c, &wf, WorkflowPatch { enabled: Some(false), ..Default::default() })).unwrap();
+        // 停用后：token 不再命中（enabled 过滤在扫描层，None = 一律 401，不泄露启停状态）
+        assert!(webhook_trigger(&app, &root, &token, serde_json::json!({})).unwrap().is_none());
+        assert_eq!(app.db().with_read(&root, |c| list_runs(c, &root)).unwrap().len(), 1);
+    }
+
+    // ---------- T-58：事件重放（同载荷再触发一次；可重复调用不脏写） ----------
+
+    #[test]
+    fn event_replay_retriggers_once_per_call_with_same_payload() {
+        let dir = crate::util::test_dir("auto-replay");
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        app.grant(&root);
+        let def = serde_json::json!({
+            "trigger": { "type": "event", "event_type": EVT_DOC_SAVED },
+            "nodes": [ { "id": "n1", "type": "event_trigger" } ]
+        });
+        let _wf = app.db().with(&root, |c| create_workflow(c, &root, "事件工作流", def)).unwrap().id;
+        let ev = app.db().with(&root, |c| record_event(c, &root, EVT_DOC_SAVED, "notes", serde_json::json!({ "path": "a.md" }), "a.md")).unwrap();
+        let first = app.db().with(&root, |c| dispatch_starts(c, &root, EVT_DOC_SAVED, &ev)).unwrap();
+        assert_eq!(first.len(), 1, "首次触发一条运行");
+
+        // 重放：独立新事件行（绕开同事件去重索引）+ 一条新运行，载荷与原事件一致
+        let replayed = replay_event(&app, &root, &ev).unwrap();
+        assert_eq!(replayed.len(), 1, "一次重放登记一条运行");
+        let all = app.db().with_read(&root, |c| list_runs(c, &root)).unwrap();
+        assert_eq!(all.len(), 2, "原运行 + 重放运行");
+        let replay_row = all.iter().find(|r| r.id == replayed[0]).unwrap();
+        assert_ne!(replay_row.event_id, first[0], "重放挂在独立事件上");
+        let payloads: Vec<String> = app
+            .db()
+            .with_read(&root, |c| {
+                let mut stmt = c.prepare("SELECT payload_json FROM events WHERE type = ?1 ORDER BY rowid").map_err(|e| e.to_string())?;
+                let rows = stmt.query_map([EVT_DOC_SAVED], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+                rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert_eq!(payloads.len(), 2);
+        assert_eq!(payloads[0], payloads[1], "同载荷重放");
+        let evs = app.db().with_read(&root, |c| list_events(c, &root, 10)).unwrap();
+        assert!(evs.iter().any(|e| e.source == "replay"), "重放行 source 可辨");
+
+        // 再次重放：再登记一条，不报错（幂等机制：重复调用只加运行不脏写）
+        assert_eq!(replay_event(&app, &root, &ev).unwrap().len(), 1);
+        assert_eq!(app.db().with_read(&root, |c| list_runs(c, &root)).unwrap().len(), 3);
+
+        // 无匹配工作流的事件类型零触发；不存在的事件报错；跨库事件不可见
+        let other = app.db().with(&root, |c| record_event(c, &root, EVT_TASK_CREATED, "projects", serde_json::json!({}), "t1")).unwrap();
+        assert!(replay_event(&app, &root, &other).unwrap().is_empty());
+        assert!(replay_event(&app, &root, "ev-不存在").is_err());
+    }
+
+    // ---------- T-58：定义校验（webhook token 生成 / loop parallel 参数边界） ----------
+
+    #[test]
+    fn loop_parallel_webhook_definitions_validate_params() {
+        let conn = mem();
+        // webhook：token 空缺 → 保存自动生成回填
+        let hook = serde_json::json!({ "trigger": { "type": "webhook" }, "nodes": [ { "id": "n1", "type": "webhook_trigger" } ] });
+        let wf = create_workflow(&conn, "/v", "hook", hook).unwrap();
+        assert!(
+            !wf.definition.get("trigger").and_then(|t| t.get("token")).and_then(|v| v.as_str()).unwrap_or_default().is_empty(),
+            "自动生成 token"
+        );
+        // loop：缺 steps / 白名单外子步骤 / 缺 items
+        let no_steps = serde_json::json!({ "trigger": { "type": "manual" }, "nodes": [
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "loop_each", "params": { "items": [] } } ] });
+        assert!(create_workflow(&conn, "/v", "缺 steps", no_steps).is_err());
+        let bad_step = serde_json::json!({ "trigger": { "type": "manual" }, "nodes": [
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "loop_each", "params": { "items": [1], "steps": [ { "type": "human_approval" } ] } } ] });
+        assert!(create_workflow(&conn, "/v", "审批子步骤", bad_step).is_err(), "嵌套编排 / 触发 / 审批拒绝");
+        let no_items = serde_json::json!({ "trigger": { "type": "manual" }, "nodes": [
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "loop_each", "params": { "steps": [ { "type": "create_task" } ] } } ] });
+        assert!(create_workflow(&conn, "/v", "缺 items", no_items).is_err());
+        // items：JSON 数组字符串（表单形态）与 $nodes 引用均合法
+        let string_items = serde_json::json!({ "trigger": { "type": "manual" }, "nodes": [
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "loop_each", "params": { "items": "[\"a\",\"b\"]", "steps": [ { "type": "create_task" } ] } } ] });
+        assert!(create_workflow(&conn, "/v", "字符串 items", string_items).is_ok());
+        let ref_items = serde_json::json!({ "trigger": { "type": "manual" }, "nodes": [
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "loop_each", "params": { "steps": [ { "type": "create_task" } ] }, "input_map": { "items": "$nodes.n0.hits" } } ] });
+        assert!(create_workflow(&conn, "/v", "引用 items", ref_items).is_ok());
+        // parallel：缺 branches / 超分支上限 / 嵌套 loop 拒绝
+        let no_branches = serde_json::json!({ "trigger": { "type": "manual" }, "nodes": [
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "parallel", "params": {} } ] });
+        assert!(create_workflow(&conn, "/v", "缺分支", no_branches).is_err());
+        let nine: Vec<_> = (0..9).map(|_| serde_json::json!([{ "type": "create_task" }])).collect();
+        let too_many = serde_json::json!({ "trigger": { "type": "manual" }, "nodes": [
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "parallel", "params": { "branches": nine } } ] });
+        assert!(create_workflow(&conn, "/v", "分支超限", too_many).is_err());
+        let nested = serde_json::json!({ "trigger": { "type": "manual" }, "nodes": [
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "parallel", "params": { "branches": [ [ { "type": "loop_each", "params": { "items": [], "steps": [ { "type": "create_task" } ] } } ] ] } } ] });
+        assert!(create_workflow(&conn, "/v", "嵌套循环", nested).is_err(), "子步骤白名单外（含嵌套编排）拒绝");
     }
 }
