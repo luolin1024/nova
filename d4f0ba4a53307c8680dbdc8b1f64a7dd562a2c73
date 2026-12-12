@@ -1,0 +1,23 @@
+"b/docs/adr/ADR-061-/346/217/222/344/273/266/347/255/276/345/220/215/344/270/216/344/277/241/344/273/273/346/250/241/345/236/213.md"
+  b439e45ecaa3fc76 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "d4f0ba4a53307c8680dbdc8b1f64a7dd562a2c73",
+  "prompts": {
+    "b439e45ecaa3fc76": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 33,
+      "total_deletions": 0,
+      "accepted_lines": 33,
+      "overriden_lines": 0
+    }
+  }
+}
