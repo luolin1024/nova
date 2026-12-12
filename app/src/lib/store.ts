@@ -13,6 +13,8 @@ import {
 } from './backend'
 import type { AiStep } from './aiPanel'
 import { telemetry } from './telemetry'
+import { convertLinks, countLinks } from './linkConvert'
+import type { LinkFormat } from './links'
 import { remoteIndexAllowed } from './embedConsent'
 import { applyFrontmatter, type Props as FrontmatterProps } from './frontmatter'
 import { armRoot, markTask } from './onboarding'
@@ -620,6 +622,89 @@ export async function formatDoc(): Promise<void> {
   editor?.syncBaseline?.(formatted)
   set({ content: formatted, saveState: cur.saveState === 'saved' ? 'dirty' : cur.saveState })
   await save()
+}
+
+/**
+ * 双链格式批量互转（T-60）：当前笔记按目标格式转换全部双链。
+ * 走既有保存协议（flush → saveNote 带 hash 冲突检测），成功后从盘重载——转换不像保存时格式化
+ * 会被再次应用，不重载的话下一次编辑会把旧正文连新改的字符一起写回，转换结果就被冲掉了。
+ */
+export async function convertLinksDoc(fmt: LinkFormat): Promise<void> {
+  if (state.root === null || activeTab(state) === null) return
+  if (!(await flush())) return
+  const cur = state
+  const n = countLinks(cur.content, fmt)
+  if (n === 0) {
+    toast('没有可转换的双链')
+    return
+  }
+  const next = convertLinks(cur.content, fmt)
+  if (next === cur.content || state.content !== cur.content) return
+  const tab = activeTab(state)!
+  try {
+    const r = await backend.saveNote(state.root!, tab.path, next, cur.hash)
+    if (r.conflict) {
+      toast('文件已被外部修改，链接没有转换；请先处理冲突')
+      return
+    }
+    set({ content: next, savedContent: next, hash: r.hash, infoTick: state.infoTick + 1 })
+    await reload()
+    toast(`已转换 ${n} 处双链`)
+  } catch {
+    toast('链接转换写入失败')
+  }
+}
+
+/**
+ * 全库批量互转（T-60）：沿 rename 的批量口径——逐文件读 → 纯函数转换 → saveNote 原子写，
+ * 外部改过 / 读不到的文件按冲突跳过，不做半改写。当前笔记被转换时从盘重载（理由同上）。
+ */
+export async function convertLinksVault(fmt: LinkFormat): Promise<void> {
+  if (state.root === null) return
+  if (!(await flush())) {
+    toast('有更改没能保存，全库互转没有执行')
+    return
+  }
+  const root = state.root
+  const activePath = activeTab(state)?.path ?? null
+  let metas: NoteMeta[]
+  try {
+    metas = await backend.listNotesAll(root)
+  } catch {
+    toast('全库互转失败：清单读取失败')
+    return
+  }
+  let changed = 0
+  let links = 0
+  let skipped = 0
+  let activeDone = false
+  for (const meta of metas) {
+    let r: ReadResult
+    try {
+      r = await backend.readNote(root, meta.path)
+    } catch {
+      skipped++
+      continue
+    }
+    const n = countLinks(r.content, fmt)
+    if (n === 0) continue
+    const next = convertLinks(r.content, fmt)
+    if (next === r.content) continue
+    try {
+      const w = await backend.saveNote(root, meta.path, next, r.hash)
+      if (w.conflict) {
+        skipped++
+        continue
+      }
+      changed++
+      links += n
+      if (meta.path === activePath) activeDone = true
+    } catch {
+      skipped++
+    }
+  }
+  if (activeDone) await reload() // 当前笔记从盘重载：编辑器正文以文件为准
+  toast(`全库互转完成：${changed} 篇 · ${links} 处链接${skipped ? ` · ${skipped} 篇跳过（冲突或不可读）` : ''}`)
 }
 
 /**

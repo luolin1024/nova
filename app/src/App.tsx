@@ -42,6 +42,8 @@ import {
   ensureEmbedReady,
   expandCol1,
   favoritesOf,
+  convertLinksDoc,
+  convertLinksVault,
   flush,
   formatDoc,
   focusDocTab,
@@ -829,6 +831,11 @@ function Shell() {
         ? [{ id: 'project-new', label: '新建项目', run: () => openToolTab('projects') }]
         : []),
       { id: 'format', label: '格式化当前文档', run: () => void formatDoc() },
+      // 双链格式批量互转（T-60）：方向明示在文案里，面板搜索按文字匹配
+      { id: 'links-doc-w2m', label: '双链互转：本篇 wiki → md 链接', run: () => void convertLinksDoc('md') },
+      { id: 'links-doc-m2w', label: '双链互转：本篇 md → wiki 链接', run: () => void convertLinksDoc('wiki') },
+      { id: 'links-vault-w2m', label: '双链互转：全库 wiki → md 链接', run: () => void convertLinksVault('md') },
+      { id: 'links-vault-m2w', label: '双链互转：全库 md → wiki 链接', run: () => void convertLinksVault('wiki') },
       { id: 'focus', label: s.focus ? '退出专注模式' : '进入专注模式', hint: 'Ctrl+Shift+Enter', run: () => toggle('focus') },
       { id: 'settings', label: '打开设置', hint: 'Ctrl+,', run: () => openSettingsRef.current() },
       // 插件经桥登记的命令（ADR-052）：执行 = 向对应插件会话推 command 事件

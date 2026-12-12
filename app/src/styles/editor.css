@@ -135,7 +135,77 @@
 .crepe-wrap .milkdown .ProseMirror blockquote blockquote {
   margin: 8px 0 0;
   padding-left: 12px;
-  border-left-color: var(--nova-color-border-default);
+  /* 多层嵌套配色区分（T-60）：一级沿用 quote-border 品牌色，二级起取图谱聚类调色板逐级换色，
+     深层回到中性灰；不加新 token，色板沿用既有产品色 */
+  border-left-color: var(--nova-color-graph-cluster-3);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote blockquote blockquote {
+  border-left-color: var(--nova-color-graph-cluster-4);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote blockquote blockquote blockquote {
+  border-left-color: var(--nova-color-graph-cluster-1);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote blockquote blockquote blockquote blockquote {
+  border-left-color: var(--nova-color-text-tertiary);
+}
+
+/* ---------- Callout（T-60）：> [!type] 的 Obsidian 式渲染（editorCallout.ts 的 Decoration 类），
+   源码仍是原始文本；强调色按类型经 data-callout 注入，底色 color-mix 派生 ---------- */
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout {
+  --callout-accent: var(--nova-color-brand-default);
+  padding: 8px 14px;
+  border-left-width: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--callout-accent) 7%, transparent);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='abstract'] {
+  --callout-accent: var(--nova-color-graph-cluster-6);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='info'] {
+  --callout-accent: var(--nova-color-graph-cluster-1);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='todo'] {
+  --callout-accent: var(--nova-color-graph-cluster-7);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='tip'] {
+  --callout-accent: var(--nova-color-graph-cluster-2);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='success'] {
+  --callout-accent: var(--nova-color-graph-cluster-2);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='question'] {
+  --callout-accent: var(--nova-color-graph-cluster-3);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='warning'] {
+  --callout-accent: var(--nova-color-warning-default);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='failure'] {
+  --callout-accent: var(--nova-color-graph-cluster-5);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='danger'] {
+  --callout-accent: var(--nova-color-danger-default);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='bug'] {
+  --callout-accent: var(--nova-color-graph-cluster-8);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='example'] {
+  --callout-accent: var(--nova-color-graph-cluster-4);
+}
+.crepe-wrap .milkdown .ProseMirror blockquote.nova-callout[data-callout='quote'] {
+  --callout-accent: var(--nova-color-text-tertiary);
+}
+.nova-callout-mark {
+  display: none;
+}
+.nova-callout-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 7px;
+  color: var(--callout-accent);
+  transform: translateY(2px);
+}
+.nova-callout-title {
+  color: var(--nova-color-text-secondary);
 }
 
 /* 行内代码：浅底 + 4px 圆角（颜色与字体经变量映射） */
@@ -200,6 +270,29 @@
 .crepe-wrap .milkdown .milkdown-code-block .cm-tooltip-autocomplete > ul > li[aria-selected] {
   background: var(--nova-color-accent-subtle);
   color: var(--nova-color-editor-text);
+}
+
+/* ---------- Mermaid（T-60）：```mermaid 代码块的图预览（editorMermaid.ts 的 Decoration 类），
+   预览在代码块下方；编辑源码时不出预览，失败降级为错误提示条 ---------- */
+.nova-mermaid {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0 12px;
+  padding: 12px;
+  border: 1px solid var(--nova-color-border-subtle);
+  border-radius: 8px;
+  background: var(--nova-color-surface-default);
+  overflow-x: auto;
+}
+.nova-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+.nova-mermaid-err {
+  justify-content: flex-start;
+  color: var(--nova-color-danger-default);
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 /* 表格：表头浅底、行高 36、仅横向分隔线；超宽时在表格容器内横向滚动 */

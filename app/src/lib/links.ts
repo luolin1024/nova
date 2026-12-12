@@ -23,7 +23,7 @@ export function formatLinkInsert(target: string, alias: string, fmt: LinkFormat)
 }
 
 /** md 链接目标的库内判定（与 Rust md_link_target 同语义）：百分号解码，排除 http(s)/绝对路径/非 .md */
-function mdDemoTarget(raw: string): string | null {
+export function mdDemoTarget(raw: string): string | null {
   const decoded = safeDecode(raw)
   const lower = decoded.toLowerCase()
   if (lower.startsWith('http://') || lower.startsWith('https://') || /^[a-z][a-z0-9+.-]*:/.test(lower)) return null

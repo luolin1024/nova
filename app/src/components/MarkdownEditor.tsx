@@ -10,6 +10,8 @@ import { htmlSchema } from '@milkdown/kit/preset/commonmark'
 import { uploadConfig } from '@milkdown/kit/plugin/upload'
 import { $prose } from '@milkdown/kit/utils'
 import { forgetWikiView, setWikiOpenHandler, setWikiTitles, wikiDecorations } from './editorWiki'
+import { calloutDecorations } from './editorCallout'
+import { mermaidDecorations } from './editorMermaid'
 import { clearFind, findDecorations, forgetFindView } from './editorFind'
 import { novaFormat, novaFormatCss, novaFormatConfig, COLOR_PRESETS, HIGHLIGHT_PRESETS } from '../lib/formatExt'
 import { splitFrontmatter } from '../lib/frontmatter'
@@ -923,7 +925,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     // ADR-058：Milkdown 自带 upload 插件会把粘贴的图片文件用 blob URL 直插文档（落盘不可复现），
     // 置空它的 uploader——粘贴图片统一走 Nova 的管线（落盘 attachments/ 后按相对路径插入）
     crepe.editor.config(ctx => ctx.update(uploadConfig.key, prev => ({ ...prev, uploader: async () => [] })))
-    crepe.editor.config(novaFormatConfig).use(novaHtmlImg).use(wikiDecorations).use(findDecorations).use(changeTracker).use(normalizeImages).use(novaFormat).use(dropCursorPlugin)
+    crepe.editor.config(novaFormatConfig).use(novaHtmlImg).use(wikiDecorations).use(calloutDecorations).use(mermaidDecorations).use(findDecorations).use(changeTracker).use(normalizeImages).use(novaFormat).use(dropCursorPlugin)
     root.appendChild(Object.assign(document.createElement('style'), { textContent: novaFormatCss }))
 
     const gotoHeading = (text: string) => {
