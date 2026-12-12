@@ -1,0 +1,51 @@
+app/src-tauri/src/learning.rs
+  870e03dce878785b 69-70,108-109,116-117,367,459-460
+app/src-tauri/src/mcp/mod.rs
+  870e03dce878785b 593-596
+app/src-tauri/src/nova-core/dispatch.rs
+  870e03dce878785b 388-389,1495-1498
+app/src-tauri/src/orchestrator.rs
+  870e03dce878785b 991-1000,1426,1431-1433
+app/src-tauri/src/skills.rs
+  870e03dce878785b 3,40-52,65-67,76-77,90-114,139,163-179,195-198,201,369-370,377,442,448,465,474,479-480,485,489,502-511,651-652,709-740,756-759,835-843,1032-1033,1116,1127,1248,1262,1285,1287-1288,1291,1304-1426
+app/src-tauri/src/state.rs
+  870e03dce878785b 498-499,501
+app/src/App.tsx
+  870e03dce878785b 571,573-574,587-590
+app/src/components/AIPanel.tsx
+  870e03dce878785b 814-815
+app/src/components/MarkdownEditor.tsx
+  870e03dce878785b 720-727
+app/src/lib/backend.ts
+  870e03dce878785b 774-775
+app/src/lib/research.test.ts
+  870e03dce878785b 104-112
+app/src/lib/research.ts
+  870e03dce878785b 176-177,183-185
+app/src/plugins/official.automation/AutomationView.tsx
+  870e03dce878785b 256-257,276,278-289,342-352
+app/src/plugins/official.learning/LearningView.tsx
+  870e03dce878785b 318-320
+app/src/plugins/official.projects/ProjectsView.tsx
+  870e03dce878785b 38,42-43,45-55,62,162,254-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "17a3a4113c4c993a4380fea16effe7532ffc6009",
+  "prompts": {
+    "870e03dce878785b": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 393,
+      "total_deletions": 0,
+      "accepted_lines": 393,
+      "overriden_lines": 0
+    }
+  }
+}
