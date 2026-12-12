@@ -87,6 +87,8 @@ pub struct ProjectView {
     pub start_date: String,
     pub due_date: String,
     pub tags: Vec<String>,
+    /// 团队成员（T-57 只读预留）：JSON 数组，命令面无写路径——真协作后置（PRD Non-goal）
+    pub members: Vec<String>,
     /// 关联代码仓库（Agent Gateway / PRD 2026-12-06 §1）：仅接受本机存在的目录，置空即解绑
     pub repo_path: String,
     pub created_at: i64,
@@ -104,13 +106,14 @@ struct ProjectRow {
     start_date: String,
     due_date: String,
     tags: String,
+    members: String,
     repo_path: String,
     created_at: i64,
     updated_at: i64,
 }
 
 const PROJECT_SQL: &str =
-    "SELECT id, name, goal, description, status, priority, start_date, due_date, tags, repo_path, created_at, updated_at FROM projects";
+    "SELECT id, name, goal, description, status, priority, start_date, due_date, tags, members, repo_path, created_at, updated_at FROM projects";
 
 fn project_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRow> {
     Ok(ProjectRow {
@@ -123,9 +126,10 @@ fn project_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRow> {
         start_date: r.get(6)?,
         due_date: r.get(7)?,
         tags: r.get(8)?,
-        repo_path: r.get(9)?,
-        created_at: r.get(10)?,
-        updated_at: r.get(11)?,
+        members: r.get(9)?,
+        repo_path: r.get(10)?,
+        created_at: r.get(11)?,
+        updated_at: r.get(12)?,
     })
 }
 
@@ -145,6 +149,7 @@ impl ProjectRow {
             start_date: self.start_date.clone(),
             due_date: self.due_date.clone(),
             tags: parse_json(&self.tags, Vec::new()),
+            members: parse_json(&self.members, Vec::new()),
             repo_path: self.repo_path.clone(),
             created_at: self.created_at,
             updated_at: self.updated_at,
@@ -163,6 +168,8 @@ pub struct TaskView {
     pub start_date: String,
     pub due_date: String,
     pub parent_id: String,
+    /// Agent 执行联动回填（T-57）：'' | '<state>:<agent_task_id>'，只写现有 agent 命令的结果
+    pub agent_status: String,
     pub created_at: i64,
     pub updated_at: i64,
     pub sort_order: i64,
@@ -178,11 +185,12 @@ struct TaskRow {
     start_date: String,
     due_date: String,
     parent_id: String,
+    agent_status: String,
     created_at: i64,
     updated_at: i64,
     sort_order: i64,
 }
-const TASK_SQL: &str = "SELECT id, project_id, title, notes, status, priority, start_date, due_date, parent_id, sort_order, created_at, updated_at FROM tasks";
+const TASK_SQL: &str = "SELECT id, project_id, title, notes, status, priority, start_date, due_date, parent_id, sort_order, agent_status, created_at, updated_at FROM tasks";
 
 fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
     Ok(TaskRow {
@@ -196,8 +204,9 @@ fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
         due_date: r.get(7)?,
         parent_id: r.get(8)?,
         sort_order: r.get(9)?,
-        created_at: r.get(10)?,
-        updated_at: r.get(11)?,
+        agent_status: r.get(10)?,
+        created_at: r.get(11)?,
+        updated_at: r.get(12)?,
     })
 }
 
@@ -214,6 +223,7 @@ impl TaskRow {
             due_date: self.due_date.clone(),
             parent_id: self.parent_id.clone(),
             sort_order: self.sort_order,
+            agent_status: self.agent_status.clone(),
             created_at: self.created_at,
             updated_at: self.updated_at,
         }
@@ -521,6 +531,8 @@ pub struct TaskPatch {
     pub start_date: Option<String>,
     pub due_date: Option<String>,
     pub project_id: Option<String>,
+    /// Agent 执行联动回填（T-57）：状态标记 `running:<id>` / `done:<id>` …；长度封顶防垃圾入库
+    pub agent_status: Option<String>,
 }
 
 pub fn patch_task(conn: &Connection, root: &str, id: &str, patch: TaskPatch) -> Res<TaskView> {
@@ -533,6 +545,11 @@ pub fn patch_task(conn: &Connection, root: &str, id: &str, patch: TaskPatch) -> 
     if let Some(p) = &patch.priority {
         if !priority_ok(p) {
             return Err(format!("未知的优先级：{p}"));
+        }
+    }
+    if let Some(s) = &patch.agent_status {
+        if s.len() > 128 {
+            return Err("agent 状态标记过长".into());
         }
     }
     for d in [&patch.start_date, &patch.due_date].into_iter().flatten() {
@@ -558,7 +575,7 @@ pub fn patch_task(conn: &Connection, root: &str, id: &str, patch: TaskPatch) -> 
     tx.execute(
         "UPDATE tasks SET title = COALESCE(?2, title), notes = COALESCE(?3, notes), priority = COALESCE(?4, priority),
          start_date = COALESCE(?5, start_date), due_date = COALESCE(?6, due_date), project_id = COALESCE(?7, project_id),
-         updated_at = ?8 WHERE id = ?1",
+         agent_status = COALESCE(?8, agent_status), updated_at = ?9 WHERE id = ?1",
         params![
             id,
             patch.title.as_deref().map(str::trim),
@@ -567,6 +584,7 @@ pub fn patch_task(conn: &Connection, root: &str, id: &str, patch: TaskPatch) -> 
             patch.start_date,
             patch.due_date,
             patch.project_id,
+            patch.agent_status.as_deref().map(str::trim),
             now
         ],
     )
@@ -606,6 +624,15 @@ pub fn move_task_status(conn: &Connection, root: &str, id: &str, to: &str) -> Re
     tx.execute("UPDATE tasks SET status = ?2, sort_order = ?3, updated_at = ?4 WHERE id = ?1", params![id, to, order, now_secs()])
         .map_err(str_err)?;
     record(&tx, root, &row.project_id, "status_changed", serde_json::json!({ "from": row.status, "to": to, "title": row.title }))?;
+    // 发射点（T-57 工作流联动）：状态变更 = task.updated 事件（payload 带 from/to），工作流触发面与 patch_task 同型
+    let _ = crate::automation::record_event(
+        &tx,
+        root,
+        crate::automation::EVT_TASK_UPDATED,
+        "projects",
+        serde_json::json!({ "task_id": id, "project_id": row.project_id, "status": to, "from": row.status, "to": to }),
+        id,
+    );
     tx.commit().map_err(str_err)?;
     Ok(get_task(conn, id)?.ok_or_else(|| "任务不存在或已删除".to_string())?)
 }
@@ -1436,5 +1463,65 @@ mod tests {
         // 跨列重排拒绝（跨列走 move_task_status）
         let e = reorder_task(&conn, "/v", &b.id, &a.id).unwrap_err();
         assert_eq!(e, format!("排序目标与任务不在同一列：{}", a.id));
+    }
+
+    // ---------- T-57 后半：工作流联动 / Agent 回填 / members 只读 ----------
+
+    /// 状态变更发射 task.updated 事件（工作流联动入口）：payload 带 from/to，correlation_id = 任务 id
+    #[test]
+    fn move_task_status_emits_task_updated_event() {
+        let conn = mem();
+        let p = proj(&conn, "/v", "甲");
+        let t = task(&conn, "/v", &p.id, "A");
+        move_task_status(&conn, "/v", &t.id, "doing").unwrap();
+        let count = |conn: &Connection| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM events WHERE vault_root = '/v' AND type = 'task.updated' AND correlation_id = ?1",
+                [&t.id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(count(&conn), 1, "状态变更必须落一条 task.updated 事件");
+        let payload: String = conn
+            .query_row(
+                "SELECT payload_json FROM events WHERE correlation_id = ?1 AND type = 'task.updated'",
+                [&t.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(payload.contains(r#""from":"todo""#) && payload.contains(r#""to":"doing""#), "{payload}");
+        // 同状态幂等（提前 return）不重复发事件
+        move_task_status(&conn, "/v", &t.id, "doing").unwrap();
+        assert_eq!(count(&conn), 1);
+    }
+
+    /// agent_status 预留字段的读写回路（T-57 Agent 执行联动：读现有命令结果回填任务卡）
+    #[test]
+    fn task_patch_persists_agent_status() {
+        let conn = mem();
+        let p = proj(&conn, "/v", "甲");
+        let t = task(&conn, "/v", &p.id, "A");
+        assert_eq!(get_task(&conn, &t.id).unwrap().unwrap().agent_status, "", "默认空");
+        let v = patch_task(&conn, "/v", &t.id, TaskPatch { agent_status: Some("  running:agt-1  ".into()), ..Default::default() }).unwrap();
+        assert_eq!(v.agent_status, "running:agt-1", "写入去首尾空白");
+        assert_eq!(get_task(&conn, &t.id).unwrap().unwrap().agent_status, "running:agt-1");
+        // 未带 agent_status 的补丁不清掉已有标记（COALESCE 语义）
+        patch_task(&conn, "/v", &t.id, TaskPatch { title: Some("改名".into()), ..Default::default() }).unwrap();
+        assert_eq!(get_task(&conn, &t.id).unwrap().unwrap().agent_status, "running:agt-1");
+        // 过长标记拒绝
+        let long = "x".repeat(129);
+        assert_eq!(patch_task(&conn, "/v", &t.id, TaskPatch { agent_status: Some(long), ..Default::default() }).unwrap_err(), "agent 状态标记过长");
+    }
+
+    /// members 只读展示（T-57 团队协作 UI 数据源）：列存在即读，命令面无写路径（真协作后置）
+    #[test]
+    fn project_view_reads_members_column() {
+        let conn = mem();
+        let p = proj(&conn, "/v", "甲");
+        assert!(get_project(&conn, &p.id).unwrap().unwrap().members.is_empty(), "默认空数组");
+        conn.execute("UPDATE projects SET members = '[\"alice\",\"bob\"]' WHERE id = ?1", [&p.id]).unwrap();
+        assert_eq!(get_project(&conn, &p.id).unwrap().unwrap().members, vec!["alice".to_string(), "bob".to_string()]);
+        assert_eq!(list_projects(&conn, "/v").unwrap()[0].members.len(), 2);
     }
 }
