@@ -1,0 +1,26 @@
+{
+  "seed": 20261212,
+  "page_chars": 700,
+  "tiers": {
+    "corpus-50": {
+      "docs": 12,
+      "chars": 38041,
+      "pages_approx": 54
+    },
+    "corpus-200": {
+      "docs": 35,
+      "chars": 139769,
+      "pages_approx": 200
+    },
+    "corpus-1000": {
+      "docs": 238,
+      "chars": 695405,
+      "pages_approx": 993
+    },
+    "eval-corpus": {
+      "docs": 100,
+      "chars": 137270,
+      "pages_approx": 196
+    }
+  }
+}

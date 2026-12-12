@@ -1,0 +1,358 @@
+{
+  "startedAt": "2026-12-12T15:47:19.921Z",
+  "tiers": [
+    {
+      "tier": "corpus-50",
+      "tag": "苍鹭-50",
+      "index": {
+        "openMs": 15030,
+        "indexMs": 3,
+        "chunksTotal": 86,
+        "embedded": 86,
+        "queuedAfter": 0,
+        "maxProgressSeen": 0
+      },
+      "retrieve": {
+        "query": "「萤火七号」试点复盘里，补货周期和缺货率有什么变化？",
+        "ms": 337,
+        "hitCount": 8,
+        "needleRank": 0,
+        "needleScore": 0.09836065024137497,
+        "topDoc": "专项/萤火七号试点复盘.md"
+      },
+      "preparePlain": {
+        "userChars": 3078,
+        "systemChars": 557,
+        "hits": 8,
+        "tools": 2,
+        "notices": [],
+        "truncMarkers": 0
+      },
+      "plainQa": {
+        "ok": true,
+        "wallMs": 10012,
+        "apiMs": 5333,
+        "inputTokens": 25645,
+        "outputTokens": 423,
+        "costUsd": 0.1388,
+        "model": "glm-5.3-flash[1m]",
+        "contextWindow": 1000000,
+        "passed": false,
+        "answer": "补货周期从 7 天压缩到 3 天，缺货率下降 4.2 个百分点 [1]。",
+        "passedNormalized": true
+      },
+      "assembly": {
+        "citeChars": 4000,
+        "userChars": 7468,
+        "systemChars": 557,
+        "prepMs": 18,
+        "materialWrapped": true,
+        "citeHeadIntact": true,
+        "truncMarkers": 0,
+        "needleInCite": {
+          "A": true,
+          "B": false,
+          "C": false
+        },
+        "needleInContent": {
+          "A": true,
+          "B": true,
+          "C": true
+        }
+      },
+      "citedQa": {
+        "ok": true,
+        "citeChars": 4000,
+        "wallMs": 9750,
+        "apiMs": 4559,
+        "inputTokens": 28523,
+        "outputTokens": 363,
+        "costUsd": 0.151722,
+        "model": "glm-5.3-flash[1m]",
+        "verdict": {
+          "A": "wrong",
+          "B": "correct",
+          "C": "correct"
+        },
+        "answer": "1) 每批观察窗口 **24 小时**（灰度分 3 批执行）[2]。\n\n2) 全量放行前置条件：**连续 3 天客服工单低于 20 单**，且 **P99 延迟低于 300ms** [1]。\n\n3) 最终复盘会定在 **2027-01-15**，由**平台组**牵头 [3]。\n\n```json\n{\"A\":\"24 小时\",\"B\":\"连续 3 天客服工单低于 20 单，且 P99 延迟低于 300ms\",\"C\":\"2027-01-15，平台组牵头\"}\n```",
+        "verdictNormalized": {
+          "A": "correct",
+          "B": "correct",
+          "C": "correct"
+        }
+      }
+    },
+    {
+      "tier": "corpus-200",
+      "tag": "苍鹭-200",
+      "index": {
+        "openMs": 15039,
+        "indexMs": 3,
+        "chunksTotal": 277,
+        "embedded": 277,
+        "queuedAfter": 0,
+        "maxProgressSeen": 0
+      },
+      "retrieve": {
+        "query": "「灯塔十三」专线的对账时点改成了什么时候？",
+        "ms": 330,
+        "hitCount": 8,
+        "needleRank": 0,
+        "needleScore": 0.06557376682758331,
+        "topDoc": "专项/灯塔十三试点复盘.md"
+      },
+      "preparePlain": {
+        "userChars": 3146,
+        "systemChars": 557,
+        "hits": 8,
+        "tools": 2,
+        "notices": [],
+        "truncMarkers": 0
+      },
+      "plainQa": {
+        "ok": true,
+        "wallMs": 11875,
+        "apiMs": 6782,
+        "inputTokens": 25660,
+        "outputTokens": 111,
+        "costUsd": 0.131075,
+        "model": "glm-5.3-flash[1m]",
+        "contextWindow": 1000000,
+        "passed": false,
+        "answer": "改成了 **T+0 当日 20 点**——从原来的 T+1 提前，差异处理时效相应缩短了 18 小时 [1]。",
+        "passedNormalized": true
+      },
+      "assembly": {
+        "citeChars": 70000,
+        "userChars": 73972,
+        "systemChars": 557,
+        "prepMs": 24,
+        "materialWrapped": true,
+        "citeHeadIntact": true,
+        "truncMarkers": 0,
+        "needleInCite": {
+          "A": true,
+          "B": true,
+          "C": true
+        },
+        "needleInContent": {
+          "A": true,
+          "B": true,
+          "C": true
+        }
+      },
+      "citedQa": {
+        "ok": true,
+        "citeChars": 70000,
+        "wallMs": 17725,
+        "apiMs": 12153,
+        "inputTokens": 74068,
+        "outputTokens": 454,
+        "costUsd": 0.38172199999999995,
+        "model": "glm-5.3-flash[1m]",
+        "verdict": {
+          "A": "wrong",
+          "B": "wrong",
+          "C": "correct"
+        },
+        "answer": "1) 每批观察窗口 24 小时 [3]\n2) 连续 3 天客服工单低于 20 单，且 P99 延迟低于 300ms [2]\n3) 定在 2027-01-15，由平台组牵头 [1]\n\n```json\n{\"A\":\"24小时\",\"B\":\"连续3天客服工单低于20单，且P99延迟低于300ms\",\"C\":\"2027-01-15，由平台组牵头\"}\n```",
+        "verdictNormalized": {
+          "A": "partial",
+          "B": "correct",
+          "C": "correct"
+        }
+      }
+    },
+    {
+      "tier": "corpus-1000",
+      "tag": "苍鹭-1000",
+      "index": {
+        "openMs": 15026,
+        "indexMs": 7,
+        "chunksTotal": 1473,
+        "embedded": 1473,
+        "queuedAfter": 0,
+        "maxProgressSeen": 0
+      },
+      "retrieve": {
+        "query": "「北辰廿一」仓库的波次拣货效果怎么样？",
+        "ms": 351,
+        "hitCount": 8,
+        "needleRank": 0,
+        "needleScore": 0.06557376682758331,
+        "topDoc": "专项/北辰廿一试点复盘.md"
+      },
+      "preparePlain": {
+        "userChars": 2747,
+        "systemChars": 557,
+        "hits": 8,
+        "tools": 2,
+        "notices": [],
+        "truncMarkers": 0
+      },
+      "plainQa": {
+        "ok": true,
+        "wallMs": 11418,
+        "apiMs": 5378,
+        "inputTokens": 25317,
+        "outputTokens": 243,
+        "costUsd": 0.132692,
+        "model": "glm-5.3-flash[1m]",
+        "contextWindow": 1000000,
+        "passed": false,
+        "answer": "波次拣货上线后效果不错：人均拣货效率提升 27%，错拣率降到万分之三 [1]。这是该试点的本期唯一事实口径，文档由陈立于 2026-10-27 归档 [4]。\n\n如果想看上线过程中的问题（压测延迟、队列积压等），资料里有但和拣货效果本身无关。",
+        "passedNormalized": true
+      },
+      "assembly": {
+        "citeChars": 210000,
+        "userChars": 212494,
+        "systemChars": 557,
+        "prepMs": 113,
+        "materialWrapped": true,
+        "citeHeadIntact": true,
+        "truncMarkers": 0,
+        "needleInCite": {
+          "A": true,
+          "B": true,
+          "C": true
+        },
+        "needleInContent": {
+          "A": true,
+          "B": true,
+          "C": true
+        }
+      },
+      "citedQa": {
+        "ok": true,
+        "citeChars": 210000,
+        "wallMs": 18542,
+        "apiMs": 14084,
+        "inputTokens": 168574,
+        "outputTokens": 598,
+        "costUsd": 0.8578520000000001,
+        "model": "glm-5.3-flash[1m]",
+        "verdict": {
+          "A": "wrong",
+          "B": "wrong",
+          "C": "correct"
+        },
+        "answer": "1) 每批观察窗口 24 小时 [3]\n2) 连续 3 天客服工单低于 20 单，且 P99 延迟低于 300ms [1]\n3) 2027-01-15，平台组牵头 [2]\n\n{\"A\":\"24小时\",\"B\":\"连续3天客服工单低于20单，且P99延迟低于300ms\",\"C\":\"2027-01-15，平台组牵头\"}",
+        "verdictNormalized": {
+          "A": "partial",
+          "B": "correct",
+          "C": "correct"
+        }
+      }
+    }
+  ],
+  "relay": {
+    "endpoint": "http://127.0.0.1:18971/v1",
+    "cases": [
+      {
+        "bodyChars": 10137,
+        "sentSha256": "9ddca41a02356d889b040f25b0cf75e0ce82676d513c66d17cb2a4f1b2a0beaf",
+        "rpcErr": null,
+        "statusEvent": {
+          "content_type": "application/json",
+          "error": null,
+          "status": 200,
+          "stream_key": 10000,
+          "type": "status"
+        },
+        "chunkEvents": 1,
+        "responseChars": 124,
+        "receivedByServer": {
+          "path": "/v1/chat/completions",
+          "bytes": 28789,
+          "sha": "9ddca41a02356d889b040f25b0cf75e0ce82676d513c66d17cb2a4f1b2a0beaf"
+        },
+        "byteExact": true,
+        "relayMs": 24
+      },
+      {
+        "bodyChars": 506690,
+        "sentSha256": "8b0522cbaa50edd978656fa11ea7def061b2779abd62aa4d6e1f11ea9837538b",
+        "rpcErr": null,
+        "statusEvent": {
+          "content_type": "application/json",
+          "error": null,
+          "status": 200,
+          "stream_key": 500000,
+          "type": "status"
+        },
+        "chunkEvents": 1,
+        "responseChars": 126,
+        "receivedByServer": {
+          "path": "/v1/chat/completions",
+          "bytes": 1314968,
+          "sha": "8b0522cbaa50edd978656fa11ea7def061b2779abd62aa4d6e1f11ea9837538b"
+        },
+        "byteExact": true,
+        "relayMs": 21
+      }
+    ]
+  },
+  "env": {
+    "novaCore": {
+      "mtime": "2026-12-12T15:02:51.517Z",
+      "bytes": 17496576
+    },
+    "gen": {
+      "seed": 20261212,
+      "page_chars": 700,
+      "tiers": {
+        "corpus-50": {
+          "docs": 12,
+          "chars": 38041,
+          "pages_approx": 54
+        },
+        "corpus-200": {
+          "docs": 35,
+          "chars": 139769,
+          "pages_approx": 200
+        },
+        "corpus-1000": {
+          "docs": 238,
+          "chars": 695405,
+          "pages_approx": 993
+        },
+        "eval-corpus": {
+          "docs": 100,
+          "chars": 137270,
+          "pages_approx": 196
+        }
+      }
+    }
+  },
+  "finishedAt": "2026-12-12T15:49:25.992Z",
+  "probe500k": {
+    "citeChars": 500000,
+    "userChars": 502494,
+    "prepMs": 437,
+    "needleInCite": {
+      "A": true,
+      "B": true,
+      "C": true
+    },
+    "needleInContent": {
+      "A": true,
+      "B": true,
+      "C": true
+    },
+    "truncMarkers": 0,
+    "ok": true,
+    "wallMs": 30440,
+    "apiMs": 25433,
+    "inputTokens": 365753,
+    "outputTokens": 462,
+    "costUsd": 1.840795,
+    "model": "glm-5.3-flash[1m]",
+    "verdict": {
+      "A": "correct",
+      "B": "correct",
+      "C": "correct"
+    },
+    "answer": "1) 每批观察窗口 **24 小时**（灰度放量分 3 批执行）[3]\n2) 全量放行前置条件：**连续 3 天客服工单低于 20 单**，且 **P99 延迟低于 300ms** [1]\n3) 最终复盘会定在 **2027-01-15**，由**平台组**牵头 [2]\n\n{\"A\":\"每批 24 小时\",\"B\":\"连续 3 天客服工单低于 20 单，且 P99 延迟低于 300ms\",\"C\":\"2027-01-15，平台组牵头\"}"
+  },
+  "regradedAt": "2026-12-12T15:51:00.878Z"
+}
