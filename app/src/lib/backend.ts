@@ -771,6 +771,8 @@ export interface LearningMaterial {
   source: 'knowledge' | 'import'
   goal: string
   toc: TocEntry[]
+  /** 目录 JSON 是否解析成功；false = 数据损坏，界面显示「目录识别失败」 */
+  toc_ok: boolean
   project_id: string
   created_at: number
   updated_at: number

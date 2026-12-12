@@ -988,7 +988,16 @@ pub fn confirm_memory(app: &App, root: &str, id: &str, folder: &str, drafts: Vec
         let fingerprint = format!("{}\n{}", d.title.trim(), d.body.trim());
         // 查重（§H 污染防线）：与任一已确认经验的标题+正文相似 → 只推 confidence，不写重复 md
         let dup = existing.iter().find(|m| {
-            let body = std::fs::read_to_string(safe_join(std::path::Path::new(root), &m.body_path).unwrap_or_default()).unwrap_or_default();
+            // 病类 B（docs/error-handling.md）：查重读失败跳过该条比对——宁重复不静默污染 §H 防线
+            let body = match safe_join(std::path::Path::new(root), &m.body_path)
+                .and_then(|p| std::fs::read_to_string(p).map_err(|e| e.to_string()))
+            {
+                Ok(body) => body,
+                Err(e) => {
+                    tracing::warn!("经验查重：读取 {} 失败（{e}），跳过该条比对", m.body_path);
+                    return false;
+                }
+            };
             // 标题相同即视为同一经验（4-gram 相似度要求 ≥4 字，短标题用等号兜底）；正文比对兜底（md 文件带模板头尾，短正文会被稀释）
             d.title.trim() == m.title || crate::ai::research::similar(&d.title.trim(), &m.title) || crate::ai::research::similar(&fingerprint, &body)
         });
@@ -1414,15 +1423,14 @@ mod tests {
 
     // ---------- Agent Gateway（PRD 2026-12-06）：runtime 校验 / claude 仓库闸门 / 仓库交付 ----------
 
-    /// runtime 放开取值（PRD §1）：pi / claude 合法并落库，其余 PRD §3 文案拒绝
+    /// runtime 放开取值（T-56：codex 已入网关注册表）：pi / claude / codex 合法并落库，其余 PRD §3 文案拒绝
     #[test]
     fn runtime_values_are_validated_and_persisted() {
         let conn = mem();
         let p = project(&conn, "/v", "仓库项目").unwrap();
-        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "codex").unwrap_err(), "未知运行时：codex（仅支持 pi / claude）");
-        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "").unwrap_err(), "未知运行时：（仅支持 pi / claude）");
-        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "claude").unwrap().runtime, "claude");
-        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "pi").unwrap().runtime, "pi");
+        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "codex").unwrap().runtime, "codex");
+        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "gpt").unwrap_err(), "未知运行时：gpt（仅支持 pi / claude / codex）");
+        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "").unwrap_err(), "未知运行时：（仅支持 pi / claude / codex）");
     }
 
     /// 确认闸门（PRD §2）：claude 运行必须关联存在的仓库才能推进 running；pi 不受影响

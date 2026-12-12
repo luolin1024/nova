@@ -66,6 +66,8 @@ pub struct MaterialView {
     pub source: String,
     pub goal: String,
     pub toc: Vec<TocEntry>,
+    /// 目录 JSON 解析是否成功（false = 数据损坏，UI 显示「识别失败」而非「没有目录」）
+    pub toc_ok: bool,
     pub project_id: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -103,13 +105,16 @@ fn material_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<MaterialRow> {
 
 impl MaterialRow {
     fn view(&self) -> MaterialView {
+        // 病类 B（docs/error-handling.md）：目录解析失败要能显示「识别失败」而非冒充「没有目录」
+        let toc = serde_json::from_str::<Vec<TocEntry>>(&self.toc_json);
         MaterialView {
             id: self.id.clone(),
             doc_path: self.doc_path.clone(),
             title: self.title.clone(),
             source: self.source.clone(),
             goal: self.goal.clone(),
-            toc: parse_json(&self.toc_json, Vec::new()),
+            toc_ok: toc.is_ok(),
+            toc: toc.unwrap_or_default(),
             project_id: self.project_id.clone(),
             created_at: self.created_at,
             updated_at: self.updated_at,
@@ -359,7 +364,7 @@ pub fn import_material(
     let toc = if ext == "pdf" {
         toc_from_pages(&title, starts, pages.as_ref().map_or(0, |p| p.len() as i64))
     } else {
-        let content = std::fs::read_to_string(&src).unwrap_or_default();
+        let content = std::fs::read_to_string(&src).map_err(|e| format!("无法读取学习资料「{title}」：{e}"))?;
         let ranges = if ext == "md" { toc_from_md(&content) } else { toc_from_txt(&content) };
         ranges_to_entries(&title, &ranges)
     };
@@ -451,7 +456,8 @@ pub fn patch_material(conn: &Connection, root: &str, id: &str, patch: MaterialPa
 /// 超预算截断并带标注（大章节按 token 预算截断并标注，PRD §2）
 pub fn chapter_text(conn: &Connection, root: &str, id: &str, chapter_idx: usize) -> Res<ChapterText> {
     let row = get_row(conn, id)?.ok_or_else(|| ERR_NO_MATERIAL.to_string())?;
-    let toc = parse_json::<Vec<TocEntry>>(&row.toc_json, Vec::new());
+    let toc = serde_json::from_str::<Vec<TocEntry>>(&row.toc_json)
+        .map_err(|_| "章节目录数据损坏，无法定位章节；可手动编辑章节列表或重新导入资料".to_string())?;
     let entry = toc.get(chapter_idx).ok_or_else(|| ERR_NO_CHAPTER.to_string())?;
     let root_dir = Path::new(root);
     let raw = if row.doc_path.to_ascii_lowercase().ends_with(".pdf") {

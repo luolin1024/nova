@@ -315,6 +315,9 @@ function MaterialPanel({
         </div>
       )}
 
+      {!material.toc_ok && (
+        <p className="mb-2 text-caption text-warning" aria-label="目录识别失败">目录识别失败：章节数据损坏，可手动编辑章节列表或重新导入资料。</p>
+      )}
       {/* 章节列表 */}
       <ul className="flex flex-col gap-1" aria-label="章节列表">
         {material.toc.map(entry => {

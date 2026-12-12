@@ -385,13 +385,15 @@ fn save_note(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
 
 // ---- 检索与图谱 ----
 
-/// search → search::search；{limit?}（铁律：缺省 20 与 find 同口径，钳 1..=50 沿 find_with_limit）
+/// search → search::find_filtered；{limit?}（铁律：缺省 20 与 find 同口径，钳 1..=50 沿 find_with_limit）。
+/// {excl?: string[]} = `-排除词`（SRCH-KW-01，FTS NOT；缺省/形状不对按空 = 不过滤，保持旧客户端兼容）
 fn search(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let query = param_str(p, "query")?;
     let limit = param_opt_usize(p, "limit").unwrap_or(20).clamp(1, 50);
-    to_value(search::find_with_limit(app, &root, &query, limit))
+    let excl: Vec<String> = p.get("excl").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    to_value(search::find_filtered(app, &root, &query, &excl, limit))
 }
 
 /// get_note_info → search::get_note_info
@@ -1490,7 +1492,10 @@ fn plugin_install(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError>
     } else {
         return Err("请选择插件目录或 .zip 文件".into());
     };
-    let _ = plugin::set_enabled(home, &id, false);
+    // 病类 D：默认停用态落盘失败 → 重启后启用态回弹，error 留痕（docs/error-handling.md）
+    if let Err(e) = plugin::set_enabled(home, &id, false) {
+        tracing::error!("插件 {id} 默认停用态落盘失败：{e}");
+    }
     to_plain(m)
 }
 

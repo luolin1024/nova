@@ -811,7 +811,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
           const r = await backend.readNote(root, p)
           return { path: p, title: titleOf(p), content: splitFrontmatter(r.content).body }
         } catch {
-          return { path: p, title: titleOf(p), content: '' }
+          // 病类 B：引用读取失败给可见占位而非空正文——AI 与用户都能看出这篇没读到（docs/error-handling.md）
+          return { path: p, title: titleOf(p), content: '（引用读取失败）' }
         }
       }),
     )

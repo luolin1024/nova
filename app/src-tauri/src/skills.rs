@@ -1,6 +1,6 @@
 //! Skills 本地技能（N3b，14 号 §9 + ADR-052）：`$NOVA_HOME/skills/<id>/`，
 //! SKILL.md（frontmatter：name/description/triggers）+ manifest.json（entry 仅
-//! prompt / workflow / tool_allowlist 三类，禁脚本与 WASM）+ prompts/*.md。
+//! SKILL.md（frontmatter：name/description/triggers/pinyin）+ manifest.json（entry 仅
 //! 签名与市场按 ADR-052 后置——本期只有本地文件夹导入与设置页管理。
 //! 内置技能（W2，6 个 knowledge-*）：随包分发（resources/skills/，官方插件同款），
 //! 启动缺失即复制进 skills/——发现路径、启停、卸载语义与用户自装技能完全一致，只多一条
@@ -21,6 +21,8 @@ use crate::util::{safe_join, Res};
 
 /// entry.type 白名单（14 号 §9 规则表）：其余类型（script/wasm/…）一律拒绝加载
 pub const ENTRY_TYPES: [&str; 3] = ["prompt", "workflow", "tool_allowlist"];
+/// 技能参数 input.type 白名单（T-61）：其余类型拒绝加载；缺省（空）按 text 处理
+pub const INPUT_TYPES: [&str; 4] = ["text", "textarea", "number", "boolean"];
 /// 注入本轮的技能提示词上限（字符）：超限截断，防一个坏模板吃满上下文
 const PROMPT_CAP: usize = 20_000;
 
@@ -35,6 +37,19 @@ pub struct Entry {
     pub file: String,
 }
 
+/// 技能参数声明（T-61 参数配置，manifest inputs 段）：`/` 唤起弹参数表单，值替换模板里的 {{name}}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkillInput {
+    /// 模板变量名与表单字段名（只允许字母数字与 -_，校验见 validate_manifest）
+    pub name: String,
+    /// 表单显示名；空 = 用 name
+    #[serde(default)]
+    pub label: String,
+    /// text / textarea / number / boolean（INPUT_TYPES）；缺省 text
+    #[serde(rename = "type", default)]
+    pub kind: String,
+}
+
 /// manifest.json（14 号 §9.1 的本地子集）：签名段本期不做（ADR-052）
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,6 +62,9 @@ pub struct Manifest {
     /// 允许调用的 MCP 工具名；运行时与「enabled 且已授权」的工具取交集生效
     #[serde(default)]
     pub tool_allowlist: Vec<String>,
+    /// 技能参数声明（T-61）：`/` 唤起时的表单字段，值经 apply_params 进提示词变量
+    #[serde(default)]
+    pub inputs: Vec<SkillInput>,
 }
 
 /// SKILL.md frontmatter（name 必填；description/triggers 可省）
@@ -55,6 +73,8 @@ pub struct SkillMd {
     pub name: String,
     pub description: String,
     pub triggers: Vec<String>,
+    /// 拼音别名（T-61 `/` 拼音过滤）：全拼/首字母，如 [beifen, bf]；可省
+    pub pinyin: Vec<String>,
 }
 
 /// 解析 SKILL.md：开栏 frontmatter 里取 name/description/triggers；没有 frontmatter 或缺 name 视为无效
@@ -66,6 +86,31 @@ pub fn parse_skill_md(text: &str) -> Option<SkillMd> {
     let name = get("name")?.as_str()?.trim().to_string();
     if name.is_empty() {
         return None;
+    }
+    // pinyin 别名（T-61）：YAML 序列，或逗号/空格分隔的裸标量（`pinyin: beifen, bf`）
+    let mut pinyin = Vec::new();
+    match get("pinyin") {
+        Some(serde_yaml::Value::Sequence(xs)) => {
+            for x in xs {
+                if let Some(t) = x.as_str() {
+                    let t = t.trim().to_string();
+                    if !t.is_empty() {
+                        pinyin.push(t);
+                    }
+                }
+            }
+        }
+        Some(v) => {
+            if let Some(t) = v.as_str() {
+                for part in t.split([',', '，', ' ']) {
+                    let part = part.trim();
+                    if !part.is_empty() {
+                        pinyin.push(part.to_string());
+                    }
+                }
+            }
+        }
+        None => {}
     }
     let description = get("description").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
     let mut triggers = Vec::new();
@@ -91,7 +136,7 @@ pub fn parse_skill_md(text: &str) -> Option<SkillMd> {
         }
         None => {}
     }
-    Some(SkillMd { name, description, triggers })
+    Some(SkillMd { name, description, triggers, pinyin })
 }
 
 /// entry 与工具白名单的静态校验（不含文件存在性，便于纯函数测试）
@@ -115,6 +160,23 @@ pub fn validate_manifest(manifest: &Manifest) -> Res<()> {
             return Err("tool_allowlist 里有空白工具名".into());
         }
     }
+    let mut seen_inputs = std::collections::HashSet::new();
+    for input in &manifest.inputs {
+        if input.name.is_empty() || !input.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(format!("inputs 里有非法参数名「{}」：只允许字母数字与 -_", input.name));
+        }
+        if !seen_inputs.insert(input.name.clone()) {
+            return Err(format!("inputs 里有重复参数名「{}」", input.name));
+        }
+        if !input.kind.is_empty() && !INPUT_TYPES.contains(&input.kind.as_str()) {
+            return Err(format!(
+                "inputs「{}」的 type「{}」不合法：只允许 {}（缺省 text）",
+                input.name,
+                input.kind,
+                INPUT_TYPES.join(" / ")
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -130,9 +192,13 @@ pub struct SkillView {
     pub entry_type: String,
     pub entry_file: String,
     pub tool_allowlist: Vec<String>,
+    /// 技能参数声明（T-61）：`/` 唤起弹参数表单（FloatCard），值组装进提示词变量
+    pub inputs: Vec<SkillInput>,
+    /// 拼音别名（T-61 `/` 拼音过滤）：SKILL.md frontmatter pinyin 段
+    pub pinyin: Vec<String>,
     pub enabled: bool,
     /// 来源（PRD 字段表，只读派生）：同名 id 的优先级依据——
-    /// vault_pi > vault_agent > global_pi > global_agent > installed/builtin（skills/ 目录）
+    /// vault_pi > vault_agent > vault_nova > global_pi > global_agent > installed/builtin（skills/ 目录）
     pub origin: String,
     /// true = 同名 id 被更高优先级来源遮蔽：仍列出（`/` 补全面板标注「被同名覆盖」），生效的永远是未遮蔽那份
     pub shadowed: bool,
@@ -218,6 +284,8 @@ pub fn load_all(dir: &Path, enabled: &HashMap<String, bool>) -> SkillsList {
                 entry_type: manifest.entry.kind,
                 entry_file: manifest.entry.file,
                 tool_allowlist: manifest.tool_allowlist,
+                inputs: manifest.inputs,
+                pinyin: md.pinyin,
                 // skills/ 里只有设置安装与内置；origin 见上方判定
                 origin: origin.into(),
                 shadowed: false,
@@ -298,13 +366,15 @@ fn scan_discovered(dir: &Path, origin: &str, seen: &mut std::collections::HashSe
                 entry_type: manifest.entry.kind,
                 entry_file: manifest.entry.file,
                 tool_allowlist: manifest.tool_allowlist,
+                inputs: manifest.inputs,
+                pinyin: md.pinyin,
             }),
             Err(reason) => out.errors.push(format!("{id}：{reason}")),
         }
     }
 }
 
-/// 全源技能清单（PRD 裁定 4 优先级）：库级 .pi/.agent → 全局 .pi/.agent → skills/（设置安装 + 内置）。
+/// 全源技能清单（PRD 裁定 4 优先级）：库级 .pi/.agent/.nova → 全局 .pi/.agent → skills/（设置安装 + 内置）。
 /// 同名 id 低优先级被遮蔽（shadowed=true 仍列出）；坏目录跳过并汇总（「{目录名}：{原因}」口径不变）。
 /// 每次调用都是轻量重扫：vault-fs-changed 后免重启刷新
 pub fn load_all_sources(skills: &Path, vault_root: Option<&str>, home: &Path, enabled: &HashMap<String, bool>) -> SkillsList {
@@ -315,6 +385,8 @@ pub fn load_all_sources(skills: &Path, vault_root: Option<&str>, home: &Path, en
         let base = Path::new(root);
         roots.push(("vault_pi", base.join(".pi").join("skills")));
         roots.push(("vault_agent", base.join(".agent").join("skills")));
+        // T-61 跨库技能同步：库 .nova/skills/ 存用户技能副本（sync_vault_dir 落盘），切库按库加载
+        roots.push(("vault_nova", base.join(".nova").join("skills")));
     }
     roots.push(("global_pi", home.join(".pi").join("skills")));
     roots.push(("global_agent", home.join(".agent").join("skills")));
@@ -367,13 +439,13 @@ fn skill_base(skill: &SkillView, skills: &Path, vault_root: Option<&str>, home: 
 
 /// 读本轮提示词（prompt 型才有）：SKILL.md 入口去 frontmatter（目录发现的无 manifest 约定），
 /// 变量替换后超限截断（PROMPT_CAP）
-fn read_prompt(base: &Path, skill: &SkillView, query: &str, citations: &[String]) -> Res<Option<String>> {
+fn read_prompt(base: &Path, skill: &SkillView, query: &str, citations: &[String], params: &HashMap<String, String>) -> Res<Option<String>> {
     if skill.entry_type != "prompt" {
         return Ok(None);
     }
     let text = fs::read_to_string(safe_join(base, &skill.entry_file)?).map_err(|e| format!("读取技能提示词失败：{e}"))?;
     let body = if skill.entry_file == "SKILL.md" { skill_md_body(&text) } else { text.as_str() };
-    let mut text = render_prompt(body, query, citations);
+    let mut text = apply_params(render_prompt(body, query, citations), &skill.inputs, params);
     if text.chars().count() > PROMPT_CAP {
         text = text.chars().take(PROMPT_CAP).collect::<String>() + "\n…（技能提示词过长，已截断）";
     }
@@ -390,6 +462,7 @@ pub fn active_from(
     id: &str,
     query: &str,
     citations: &[String],
+    params: &HashMap<String, String>,
 ) -> Res<Option<Active>> {
     let list = load_all_sources(skills, vault_root, home, state);
     let Some(skill) = list.skills.iter().find(|s| s.id == id && !s.shadowed && s.enabled) else {
@@ -398,22 +471,22 @@ pub fn active_from(
     let Some(base) = skill_base(skill, skills, vault_root, home) else {
         return Ok(None);
     };
-    let prompt = read_prompt(&base, skill, query, citations)?;
+    let prompt = read_prompt(&base, skill, query, citations, params)?;
     Ok(Some(Active { prompt, allowlist: skill.tool_allowlist.clone() }))
 }
 
 /// 取一个已启用技能的本轮能力；技能不存在或已停用返回 None
-pub fn active(handle: &tauri::AppHandle, vault_root: Option<&str>, id: &str, query: &str, citations: &[String]) -> Res<Option<Active>> {
-    active_dir(&crate::settings::config_dir(handle)?, vault_root, id, query, citations)
+pub fn active(handle: &tauri::AppHandle, vault_root: Option<&str>, id: &str, query: &str, citations: &[String], params: &HashMap<String, String>) -> Res<Option<Active>> {
+    active_dir(&crate::settings::config_dir(handle)?, vault_root, id, query, citations, params)
 }
 
 /// dir 形态的技能能力（nova-core sidecar）：home = 配置目录（skills/ 与 skills-state.json 的基准），
 /// 与 [`active`] 同一管线
-pub fn active_dir(home: &std::path::Path, vault_root: Option<&str>, id: &str, query: &str, citations: &[String]) -> Res<Option<Active>> {
+pub fn active_dir(home: &std::path::Path, vault_root: Option<&str>, id: &str, query: &str, citations: &[String], params: &HashMap<String, String>) -> Res<Option<Active>> {
     let dir = home.join("skills");
     std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建技能目录：{e}"))?;
     let state = load_state_dir(home);
-    active_from(&dir, vault_root, home, &state.enabled, id, query, citations)
+    active_from(&dir, vault_root, home, &state.enabled, id, query, citations, params)
 }
 
 /// 落库消息里的紧凑引用标记（与前端 aiPanel.ts 的 withCiteMarkers 同口径）：模板变量不带它
@@ -424,6 +497,16 @@ const CITE_MARKER_RE: std::sync::LazyLock<regex::Regex> =
 pub fn render_prompt(template: &str, query: &str, citations: &[String]) -> String {
     let q = CITE_MARKER_RE.replace_all(query, "");
     template.replace("{{query}}", q.trim()).replace("{{citations}}", &citations.join("、"))
+}
+
+/// 技能参数替换（T-61 参数配置）：只替换 manifest inputs 声明的 {{name}}；声明了但本轮未提供的置空，
+/// 未声明的占位不动——manifest inputs 是参数替换的唯一信任边界
+pub fn apply_params(mut text: String, inputs: &[SkillInput], params: &HashMap<String, String>) -> String {
+    for input in inputs {
+        let value = params.get(&input.name).map(String::as_str).unwrap_or("");
+        text = text.replace(&format!("{{{{{}}}}}", input.name), value);
+    }
+    text
 }
 
 /// 工具白名单生效（14 号 §9.2 交集规则）：只保留白名单内的工具摘要；空白名单 = 不收窄
@@ -565,6 +648,8 @@ pub fn install_from_dir(src: &Path, skills: &Path, state: &mut SkillsState) -> R
         entry_type: manifest.entry.kind,
         entry_file: manifest.entry.file,
         tool_allowlist: manifest.tool_allowlist,
+        inputs: manifest.inputs,
+        pinyin: md.pinyin,
         origin: "installed".into(),
         shadowed: false,
     })
@@ -621,6 +706,38 @@ pub fn install_dir(src: &std::path::Path, home: &std::path::Path) -> Res<SkillVi
     Ok(view)
 }
 
+/// 跨库技能同步（T-61）：把全局 skills/ 里已启用的用户技能复制进 `<root>/.nova/skills/`，
+/// 切库时 load_all_sources 按库加载（vault_nova 源）。已存在的同名副本不覆盖——库内副本自此独立
+/// 演进（全局卸载/停用不回收库内副本，删库内目录即移除）；内置技能不复制（全局常在）。
+/// 返回新同步的 id 列表。
+pub fn sync_vault_dir(home: &std::path::Path, root: &str) -> Res<Vec<String>> {
+    let skills = home.join("skills");
+    let state = load_state_dir(home);
+    let dst_root = Path::new(root).join(".nova").join("skills");
+    let mut synced = Vec::new();
+    let Ok(entries) = fs::read_dir(&skills) else {
+        return Ok(synced);
+    };
+    let mut ids: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    ids.sort();
+    for id in ids {
+        if BUILTIN_IDS.contains(&id.as_str()) || !state.enabled.get(&id).copied().unwrap_or(false) {
+            continue;
+        }
+        let dst = dst_root.join(&id);
+        if dst.exists() {
+            continue;
+        }
+        copy_dir_all(&skills.join(&id), &dst).map_err(|e| format!("同步技能 {id} 到库失败：{e}"))?;
+        synced.push(id);
+    }
+    Ok(synced)
+}
+
 /// 启动扫描（lib.rs setup）：加载失败只留日志，不弹窗打断启动；列表页随时能看到汇总
 pub fn autostart(handle: &tauri::AppHandle) {
     let Ok(home) = crate::settings::config_dir(handle) else { return };
@@ -636,7 +753,10 @@ pub fn autostart_dir(src: Option<&std::path::Path>, home: &std::path::Path) {
         let mut state = load_state_dir(home);
         let (installed, upgraded) = ensure_builtin(src, &dir, &mut state);
         if !installed.is_empty() || !upgraded.is_empty() {
-            let _ = save_state_dir(home, &state);
+            // 病类 D：新装/升级的启停态落盘失败 → 重启回弹，error 留痕（docs/error-handling.md）
+            if let Err(e) = save_state_dir(home, &state) {
+                tracing::error!("skills 启停状态落盘失败：{e}");
+            }
         }
     }
     let list = load_all(&dir, &load_state_dir(home).enabled);
@@ -708,6 +828,15 @@ pub async fn skills_uninstall(handle: tauri::AppHandle, id: String) -> Result<()
         uninstall(&handle, &id)?;
         notify_changed(&handle);
         Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn skills_sync_vault(handle: tauri::AppHandle, root: String) -> Result<Vec<String>, String> {
+    crate::state::blocking(handle.clone(), move |_| {
+        let home = crate::settings::config_dir(&handle)?;
+        sync_vault_dir(&home, &root)
     })
     .await
 }
@@ -900,7 +1029,8 @@ mod tests {
         assert_eq!(TABLE.len(), BUILTIN_IDS.len());
         for (id, name, desc, triggers, has_citations) in TABLE {
             let (md, manifest) = load_one(&src.join(id)).unwrap_or_else(|e| panic!("{id} 应可装载：{e}"));
-            assert_eq!((md.name.as_str(), manifest.version.as_str()), (name, "1.0.0"), "{id}");
+            assert_eq!((md.name.as_str(), manifest.version.as_str()), (name, "1.1.0"), "{id}");
+            assert!(!md.pinyin.is_empty(), "{id} 拼音别名在场（T-61 `/` 拼音过滤）");
             assert!(md.description.starts_with(desc), "{id} 描述一行看懂：{}", md.description);
             assert_eq!(md.triggers, triggers, "{id} 触发词");
             assert_eq!(manifest.entry.kind, "prompt", "{id} 只许 prompt 型");
@@ -983,7 +1113,7 @@ mod tests {
         let mut expect = BUILTIN_IDS.to_vec();
         expect.sort_unstable();
         assert_eq!(installed, expect, "首次全装");
-        assert_eq!(state.versions["knowledge-review"], "1.0.0", "安装即记版本");
+        assert_eq!(state.versions["knowledge-review"], "1.1.0", "安装即记版本");
 
         // 用户改过内容并停用（SKILL.md 保持合法——读不出版本的坏副本按「不动」口径，不靠升级去救）
         let probe = skills.join("knowledge-review/prompts/main.md");
@@ -994,7 +1124,7 @@ mod tests {
         let newer = dir.join("newer");
         copy_dir_all(&src.join("knowledge-review"), &newer.join("knowledge-review")).unwrap();
         let manifest_path = newer.join("knowledge-review/manifest.json");
-        let manifest = fs::read_to_string(&manifest_path).unwrap().replace("\"1.0.0\"", "\"9.9.9\"");
+        let manifest = fs::read_to_string(&manifest_path).unwrap().replace("\"1.1.0\"", "\"9.9.9\"");
         fs::write(&manifest_path, manifest).unwrap();
         let (again, upgraded) = ensure_builtin(&newer, &skills, &mut state);
         assert!(again.is_empty());
@@ -1115,7 +1245,7 @@ mod tests {
             "低优先级全部标 shadowed 且仍列出"
         );
         let active_prompt = || {
-            active_from(&skills, Some(root), &home, &state, "demo", "周报", &[])
+            active_from(&skills, Some(root), &home, &state, "demo", "周报", &[], &Default::default())
                 .unwrap()
                 .unwrap()
                 .prompt
@@ -1129,7 +1259,7 @@ mod tests {
             [("global_pi", false), ("global_agent", true), ("installed", true)]
         );
         assert_eq!(
-            active_from(&skills, None, &home, &Default::default(), "demo", "周报", &[]).unwrap().unwrap().prompt.as_deref(),
+            active_from(&skills, None, &home, &Default::default(), "demo", "周报", &[], &Default::default()).unwrap().unwrap().prompt.as_deref(),
             Some("【GLOBAL_PI】周报")
         );
         fs::remove_dir_all(vault.join(".pi").join("skills")).unwrap();
@@ -1152,13 +1282,13 @@ mod tests {
         write_skill(&skills, "paused", "prompt", &[]);
         let mut state = HashMap::new();
         state.insert("paused".to_string(), false);
-        assert!(active_from(&skills, None, &home, &state, "paused", "q", &[]).unwrap().is_none(), "停用不生效");
+        assert!(active_from(&skills, None, &home, &state, "paused", "q", &[], &Default::default()).unwrap().is_none(), "停用不生效");
         state.insert("paused".to_string(), true);
-        assert!(active_from(&skills, None, &home, &state, "paused", "q", &[]).unwrap().is_some());
-        assert!(active_from(&skills, None, &home, &state, "ghost", "q", &[]).unwrap().is_none(), "未知 id 不生效");
+        assert!(active_from(&skills, None, &home, &state, "paused", "q", &[], &Default::default()).unwrap().is_some());
+        assert!(active_from(&skills, None, &home, &state, "ghost", "q", &[], &Default::default()).unwrap().is_none(), "未知 id 不生效");
         write_skill(&skills, "wf", "workflow", &["search_notes"]);
         state.insert("wf".to_string(), true);
-        let act = active_from(&skills, None, &home, &state, "wf", "q", &[]).unwrap().unwrap();
+        let act = active_from(&skills, None, &home, &state, "wf", "q", &[], &Default::default()).unwrap().unwrap();
         assert_eq!(act.prompt, None, "workflow 型无提示词");
         assert_eq!(act.allowlist, ["search_notes"], "白名单照常收窄");
     }
@@ -1170,5 +1300,128 @@ mod tests {
         assert_eq!(skill_md_body("---\r\nname: 甲\r\n---\r\n正文二\r\n"), "正文二\r\n");
         assert_eq!(skill_md_body("没有 frontmatter 的正文"), "没有 frontmatter 的正文");
         assert_eq!(skill_md_body("---\n未闭合的 frontmatter"), "---\n未闭合的 frontmatter");
+    }
+
+    // ---------- T-61：参数配置 / 拼音别名 / 跨库同步 ----------
+
+    /// manifest inputs 校验：合法过；非法参数名/重复名/未知 type 拒；type 缺省放行（按 text）
+    #[test]
+    fn manifest_inputs_validation() {
+        let ok = Manifest {
+            name: "甲".into(),
+            entry: Entry { kind: "prompt".into(), file: "p.md".into() },
+            inputs: vec![
+                SkillInput { name: "tone".into(), label: "语气".into(), kind: "textarea".into() },
+                SkillInput { name: "rounds".into(), label: String::new(), kind: String::new() },
+            ],
+            ..Manifest::default()
+        };
+        validate_manifest(&ok).unwrap();
+        let bad_name = Manifest {
+            inputs: vec![SkillInput { name: "空 格".into(), ..Default::default() }],
+            ..ok.clone()
+        };
+        assert!(validate_manifest(&bad_name).is_err(), "非法参数名拒绝");
+        assert!(
+            validate_manifest(&Manifest {
+                inputs: vec![
+                    SkillInput { name: "tone".into(), ..Default::default() },
+                    SkillInput { name: "tone".into(), ..Default::default() },
+                ],
+                ..ok.clone()
+            })
+            .err()
+            .unwrap()
+            .contains("重复"),
+            "重复参数名拒绝"
+        );
+        let bad_type = Manifest {
+            inputs: vec![SkillInput { name: "tone".into(), label: String::new(), kind: "script".into() }],
+            ..ok.clone()
+        };
+        assert!(validate_manifest(&bad_type).err().unwrap().contains("不合法"), "未知 type 拒绝");
+    }
+
+    /// 技能参数替换：只替换声明的 {{name}}；声明了但未提供置空；未声明的占位与多余参数不动
+    #[test]
+    fn apply_params_replaces_declared_and_blanks_missing() {
+        let inputs = [SkillInput { name: "tone".into(), label: String::new(), kind: "text".into() }];
+        let mut params = HashMap::new();
+        params.insert("tone".to_string(), "正式".to_string());
+        params.insert("ghost".to_string(), "不该出现".to_string());
+        let out = apply_params("用{{tone}}语气写{{undeclared}}".into(), &inputs, &params);
+        assert_eq!(out, "用正式语气写{{undeclared}}", "声明变量替换、未声明占位不动");
+        let out = apply_params("用{{tone}}语气".into(), &inputs, &HashMap::new());
+        assert_eq!(out, "用语气", "声明了但未提供的参数置空，模板变量不漏进提示词");
+    }
+
+    /// frontmatter pinyin 别名：YAML 序列与逗号/空格分隔的裸标量都收，可省
+    #[test]
+    fn skill_md_parses_pinyin_aliases() {
+        let md = parse_skill_md("---\nname: 备份\npinyin: [beifen, bf]\n---\n正文").unwrap();
+        assert_eq!(md.pinyin, ["beifen", "bf"]);
+        let md = parse_skill_md("---\nname: 备份\npinyin: beifen， bf\n---\n正文").unwrap();
+        assert_eq!(md.pinyin, ["beifen", "bf"], "逗号/空格分隔的裸标量");
+        let md = parse_skill_md("---\nname: 备份\n---\n正文").unwrap();
+        assert!(md.pinyin.is_empty(), "可省");
+    }
+
+    /// 跨库技能同步：已启用的用户技能复制进库 .nova/skills（内置/停用/已存在不复制）；重跑幂等
+    #[test]
+    fn sync_vault_copies_enabled_user_skills_idempotently() {
+        let dir = test_dir("skills-sync-vault");
+        let home = dir.join("home");
+        let vault = dir.join("vault");
+        let skills = home.join("skills");
+        fs::create_dir_all(&skills).unwrap();
+        write_skill(&skills, "userskill", "prompt", &[]);
+        write_skill(&skills, "paused-skill", "prompt", &[]);
+        write_skill(&skills, "knowledge-review", "prompt", &[]); // 内置 id：不复制
+        let mut state = SkillsState::default();
+        state.enabled.insert("userskill".into(), true);
+        state.enabled.insert("knowledge-review".into(), true);
+        state.versions.insert("userskill".into(), "1.0.0".into());
+        save_state_dir(&home, &state).unwrap();
+
+        let synced = sync_vault_dir(&home, vault.to_str().unwrap()).unwrap();
+        assert_eq!(synced, ["userskill".to_string()], "内置与停用（默认 false）不复制");
+        assert!(vault.join(".nova").join("skills").join("userskill").join("SKILL.md").is_file(), "整目录复制");
+        assert!(!vault.join(".nova").join("skills").join("paused-skill").exists());
+        assert!(!vault.join(".nova").join("skills").join("knowledge-review").exists(), "内置不进库");
+        // 幂等：已有副本不覆盖
+        fs::write(vault.join(".nova").join("skills").join("userskill").join("SKILL.md"), "---\nname: 库内改版\n---\n").unwrap();
+        let again = sync_vault_dir(&home, vault.to_str().unwrap()).unwrap();
+        assert!(again.is_empty(), "重跑不再复制");
+        assert_eq!(
+            load_one(&vault.join(".nova").join("skills").join("userskill")).unwrap().0.name,
+            "库内改版",
+            "库内副本独立演进，不被全局覆盖"
+        );
+    }
+
+    /// vault_nova 源参与全源优先级：库级 .pi > .agent > .nova，同名低优先级标 shadowed
+    #[test]
+    fn vault_nova_source_joins_priority() {
+        let dir = test_dir("skills-vault-nova");
+        let vault = dir.join("vault");
+        let home = dir.join("home");
+        let skills = dir.join("skills");
+        fs::create_dir_all(&skills).unwrap();
+        write_discovered(&vault.join(".pi").join("skills"), "demo", "【PI】{{query}}");
+        write_discovered(&vault.join(".nova").join("skills"), "demo", "【NOVA】{{query}}");
+        let list = load_all_sources(&skills, Some(vault.to_str().unwrap()), &home, &Default::default());
+        assert_eq!(
+            list.skills.iter().map(|s| (s.origin.as_str(), s.shadowed)).collect::<Vec<_>>(),
+            [("vault_pi", false), ("vault_nova", true)]
+        );
+        let state: HashMap<String, bool> = Default::default();
+        assert_eq!(
+            active_from(&skills, Some(vault.to_str().unwrap()), &home, &state, "demo", "周报", &[], &Default::default())
+                .unwrap()
+                .unwrap()
+                .prompt
+                .as_deref(),
+            Some("【PI】周报")
+        );
     }
 }

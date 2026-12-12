@@ -590,7 +590,10 @@ impl Hub {
                 lock(&conn.live).changed.retain(|t| *t != pending.tool);
             }
             if let Some(home) = home {
-                let _ = persist_grant(home, &pending.server, &pending.tool, "deny");
+                // 病类 D：用户「永不询问」决定必须可见失败——落盘失败下次启动会回弹重弹窗（docs/error-handling.md）
+                if let Err(e) = persist_grant(home, &pending.server, &pending.tool, "deny") {
+                    tracing::error!("mcp「永不询问」落盘失败（{}/{}）：{e}", pending.server, pending.tool);
+                }
             }
         }
         let _ = pending.tx.send(approved);

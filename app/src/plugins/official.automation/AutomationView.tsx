@@ -253,6 +253,8 @@ export function AutomationView({ root }: Props) {
   const [openRun, setOpenRun] = useState<string | null>(null)
   const [logs, setLogs] = useState<NodeLogView[]>([])
   const [tick, setTick] = useState(0)
+  // 病类 C（docs/error-handling.md）：列表拉取失败不再静默空白——逐项容错 + 失败标错可重试（FileTree 口径）
+  const [listError, setListError] = useState<string[]>([])
   // T-58 Webhook 调用面：桌面壳 loopback 端口（Tauri 壳 / 未就绪时 reject → 隐藏复制入口）
   const [hookUrl, setHookUrl] = useState('')
   useEffect(() => {
@@ -271,11 +273,20 @@ export function AutomationView({ root }: Props) {
   const refresh = useCallback(() => setTick(t => t + 1), [])
   useEffect(() => {
     let alive = true
-    void Promise.all([backend.workflowList(root), backend.workflowRuns(root), backend.automationEvents(root)]).then(([w, r, e]) => {
+    void Promise.allSettled([backend.workflowList(root), backend.workflowRuns(root), backend.automationEvents(root)]).then(([w, r, e]) => {
       if (!alive) return
-      setWorkflows(w)
-      setRuns(r)
-      setEvents(e)
+      const errs: string[] = []
+      const settle = <T,>(res: PromiseSettledResult<T[]>, set: (v: T[]) => void, label: string) => {
+        if (res.status === 'fulfilled') set(res.value)
+        else {
+          set([]) // 失败项收缩：空态 + 上方错误横幅，绝不静默空白
+          errs.push(`${label}读取失败：${res.reason instanceof Error ? res.reason.message : String(res.reason)}`)
+        }
+      }
+      settle(w, setWorkflows, '工作流列表')
+      settle(r, setRuns, '执行历史')
+      settle(e, setEvents, '事件日志')
+      setListError(errs)
     })
     return () => {
       alive = false
@@ -327,6 +338,17 @@ export function AutomationView({ root }: Props) {
           新建工作流
         </button>
       </div>
+
+      {listError.length > 0 && (
+        <div className="mb-4 rounded-sm border border-warning/40 bg-panel px-3 py-2" aria-label="列表读取失败">
+          {listError.map(msg => (
+            <p key={msg} className="text-small text-warning">{msg}</p>
+          ))}
+          <button type="button" onClick={refresh} className="mt-1 rounded-sm border border-line px-2 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink">
+            重试
+          </button>
+        </div>
+      )}
 
       {creating && (
         <CreateForm

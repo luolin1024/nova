@@ -568,10 +568,10 @@ function Shell() {
         setInfo(i && path ? { path, data: i } : null)
         setTagCounts(tags)
       })
-      .catch(() => {
+      .catch(err => {
         if (!alive) return
-        setInfo(null)
-        setTagCounts([])
+        // 失败保留旧数据 + console 留痕：双清空会把「读取失败」伪装成「没有关联/标签」（docs/error-handling.md 中风险口径）
+        console.error('右栏关联/标签读取失败，保留旧数据', err)
       })
     return () => {
       alive = false
@@ -584,7 +584,10 @@ function Shell() {
   const [demoTagNotes, setDemoTagNotes] = useState<Record<string, NoteRef[]>>({})
   useEffect(() => {
     let alive = true
-    void backend.getTagIndex().then(index => alive && setDemoTagNotes(index))
+    void backend
+      .getTagIndex()
+      .then(index => alive && setDemoTagNotes(index))
+      .catch(err => console.error('演示标签索引读取失败（仅演示模式使用，静默降级）', err))
     return () => {
       alive = false
     }

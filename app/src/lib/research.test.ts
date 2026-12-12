@@ -101,6 +101,15 @@ test('mapPool never exceeds the concurrency cap', async () => {
   await mapPool([], 3, async () => assert.fail('空清单不跑'))
 })
 
+test('mapPool 单项失败不中断其它（注释兑现）', async () => {
+  const done: number[] = []
+  await mapPool([1, 2, 3], 2, async n => {
+    if (n === 2) throw new Error('boom')
+    done.push(n)
+  })
+  assert.deepEqual(done.sort(), [1, 3], '失败项不拖垮其它项')
+})
+
 test('搜索引擎链（六项打磨）：链串 ↔ 界面名', () => {
   assert.equal(chainLabel(['duckduckgo', 'tavily']), 'DuckDuckGo → Tavily')
   assert.equal(chainLabel(['searxng', 'brave']), 'SearXNG → Brave')

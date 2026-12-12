@@ -717,7 +717,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     if (!bar) return
     setImgBar(null)
     const vault = vaultRootRef.current
-    const refs = await backend.attachmentRefCount(vault, bar.rel, docPathRef.current).catch(() => 0)
+    let refs: number
+    try {
+      refs = await backend.attachmentRefCount(vault, bar.rel, docPathRef.current)
+    } catch {
+      // 病类 B（docs/error-handling.md）：引用数读取失败绝不能当 0 引用真删（静默产生悬空引用）——失败即中止保留文件
+      onToastRef.current?.('无法确认图片引用数，已保留文件。')
+      return
+    }
     const removeNode = () => {
       if (!viewRef.current || viewRef.current.isDestroyed) return
       viewRef.current.dispatch(viewRef.current.state.tr.delete(bar.pos, bar.pos + bar.size))

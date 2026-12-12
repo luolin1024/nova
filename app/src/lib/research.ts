@@ -173,13 +173,16 @@ function aborted(signal: AbortSignal): boolean {
   return signal.aborted
 }
 
-/** 简单并发池（≤limit）：全部跑完才返回，单个失败不中断其它 */
+/** 简单并发池（≤limit）：全部跑完才返回；单项失败不中断其它——逐项 catch 兑现注释
+ *  （病类 C，docs/error-handling.md：整池 reject 会让「单个失败不中断其它」名存实亡） */
 export async function mapPool<T>(items: T[], limit: number, run: (item: T) => Promise<void>): Promise<void> {
   let cursor = 0
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (cursor < items.length) {
       const item = items[cursor++]
-      await run(item)
+      await run(item).catch(err => {
+        console.error('mapPool item failed:', err instanceof Error ? err.message : err)
+      })
     }
   })
   await Promise.all(workers)

@@ -35,20 +35,31 @@ interface Props {
 function useProjectData(root: string) {
   const [projects, setProjects] = useState<ProjectView[] | null>(null)
   const [tasks, setTasks] = useState<TaskView[] | null>(null)
+  const [listError, setListError] = useState<string[]>([])
   const [tick, setTick] = useState(0)
   useEffect(() => {
     let alive = true
-    void Promise.all([backend.projectList(root), backend.taskList(root)]).then(([p, t]) => {
+    // 病类 C（docs/error-handling.md）：逐项容错——单项失败不拖垮整页，失败项标错可重试（FileTree 口径）
+    void Promise.allSettled([backend.projectList(root), backend.taskList(root)]).then(([p, t]) => {
       if (!alive) return
-      setProjects(p)
-      setTasks(t)
+      const errs: string[] = []
+      const settle = <T,>(res: PromiseSettledResult<T[]>, set: (v: T[]) => void, label: string) => {
+        if (res.status === 'fulfilled') set(res.value)
+        else {
+          set([]) // 失败项收缩：空态 + 错误横幅
+          errs.push(`${label}读取失败：${res.reason instanceof Error ? res.reason.message : String(res.reason)}`)
+        }
+      }
+      settle(p, setProjects, '项目列表')
+      settle(t, setTasks, '任务列表')
+      setListError(errs)
     })
     return () => {
       alive = false
     }
   }, [root, tick])
   const refresh = useCallback(() => setTick(t => t + 1), [])
-  return { projects, tasks, refresh }
+  return { projects, tasks, listError, refresh }
 }
 
 /** T-57 到期提醒：任务带到期日且到期未清 → 系统通知（渲染层 HTML5 Notification，Electron 壳直达原生气泡）。
@@ -148,7 +159,7 @@ function nextTaskStatuses(status: string): string[] {
 
 /** 项目列表页 + 详情页的顶层切换 */
 export function ProjectsView({ root, metas, onOpenDoc }: Props) {
-  const { projects, tasks, refresh } = useProjectData(root)
+  const { projects, tasks, listError, refresh } = useProjectData(root)
   const [openId, setOpenId] = useState<string | null>(null)
   useDueReminders(tasks)
   /** 新建项目的模板选择（T-57：模板 = 预置任务清单） */
@@ -236,6 +247,17 @@ export function ProjectsView({ root, metas, onOpenDoc }: Props) {
             className="flex-none rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink"
           >
             创建
+          </button>
+        </div>
+      )}
+
+      {listError.length > 0 && (
+        <div className="mb-4 rounded-sm border border-warning/40 bg-panel px-3 py-2" aria-label="列表读取失败">
+          {listError.map(msg => (
+            <p key={msg} className="text-small text-warning">{msg}</p>
+          ))}
+          <button type="button" onClick={refresh} className="mt-1 rounded-sm border border-line px-2 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink">
+            重试
           </button>
         </div>
       )}

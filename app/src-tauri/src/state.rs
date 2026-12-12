@@ -495,10 +495,10 @@ mod tests {
                 guarded += 1;
             }
         }
-        // 注册的带 root 命令共 94 个：vault 16 + notes 2 + search 4 + graph 2 + versions 4
-        // + ai/research 6 + cloud_sync 7 + projects 20 + orchestrator 15 + automation 12
+        // 注册的带 root 命令共 95 个：vault 16 + notes 2 + search 4 + graph 2 + versions 4
+        // + ai/research 6 + cloud_sync 7 + projects 21（task_reorder 新增）+ orchestrator 15 + automation 12
         // + attachments 2 + todo 4（ai 13 个见 dispatch.rs 的 sidecar 面审计）
-        assert_eq!(guarded, 94, "带 root 的命令数变了（新增先加校验，再更新口径）");
+        assert_eq!(guarded, 95, "带 root 的命令数变了（新增先加校验，再更新口径）");
     }
 
     /// S4 骨架（IPC 契约自动生成的最小替代）：核心写路径的命令签名与返回结构在这里锁住，
