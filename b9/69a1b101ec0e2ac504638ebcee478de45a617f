@@ -1,22 +1,22 @@
 app/src-tauri/src/plugin.rs
-  d7f2bf1bc1e0303e 37-39,654-663
+  5d19844614e24c45 37-39,654-663
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "b969a1b101ec0e2ac504638ebcee478de45a617f",
   "prompts": {
-    "d7f2bf1bc1e0303e": {
+    "5d19844614e24c45": {
       "agent_id": {
         "tool": "pi",
         "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
-        "model": "unknown"
+        "model": "model-opus"
       },
       "human_author": "luolin1024",
       "messages": [],
-      "total_additions": 13,
+      "total_additions": 0,
       "total_deletions": 0,
-      "accepted_lines": 13,
+      "accepted_lines": 15072,
       "overriden_lines": 0
     }
   }
