@@ -1,9 +1,17 @@
-verify/t60-render-check.mjs
-  e961b62c2447cf4f 96-98,100-111
+"b/docs/review/2026-12-13-/345/275/222/345/233/240/345/244/215/351/252/214/346/211/271.md"
+  b023798b3703cb2d 1-87
+TASKS.md
+  b023798b3703cb2d 40,87,126
+verify/e2e/probe-s13-viewswitch.spec.ts
+  b023798b3703cb2d 1-126
 verify/e2e/s11-agent-gateway.spec.ts
   e961b62c2447cf4f 48,70-72,77,79
+verify/t60-render-check.mjs
+  e961b62c2447cf4f 96-98,100-111
+  b023798b3703cb2d 113-125,128,130-145,148-152,177,179-182,187,190,196-198,203-204
 verify/t98-check.mjs
   e961b62c2447cf4f 71,196-198,310
+  b023798b3703cb2d 388-389
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -34,6 +42,19 @@ verify/t98-check.mjs
       "total_additions": 26,
       "total_deletions": 12,
       "accepted_lines": 26,
+      "overriden_lines": 0
+    },
+    "b023798b3703cb2d": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 265,
+      "total_deletions": 0,
+      "accepted_lines": 265,
       "overriden_lines": 0
     }
   }
