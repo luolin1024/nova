@@ -79,8 +79,11 @@ export interface AiSession {
   notice: string | null
   /** 会话级模型档案覆盖（条 15 快速切换器）：档案 id，null = 跟随设置里的活跃档案；不写回设置 */
   modelOverride: string | null
-  /** 会话级思考深度覆盖：'default' = 跟随档案；不写回设置，随会话句柄存活 */
+  /** 思考深度覆盖：'default' = 跟随档案；不写回设置，随会话句柄存活 */
   thinkingOverride: ThinkingKey
+  /** 本会话句柄挂着的 Bot（T-52；null = 普通对话）：Bot 会话的每轮以 SOUL.md 作为追加 system。
+   *  坞与 AI 会话模式同源（同一句柄），切换器在任何表面改，两个表面一致 */
+  bot: string | null
 }
 
 /** 会话清单里的一条（ai_conversations 行；store 镜像：标题栏标签、对话目的地列表与坞历史下拉同源） */
@@ -91,7 +94,7 @@ export interface AiConversationInfo {
   updated_at: number
 }
 
-const EMPTY_SESSION: AiSession = { messages: [], conversationId: null, streaming: false, cmd: null, error: null, notice: null, modelOverride: null, thinkingOverride: 'default' }
+const EMPTY_SESSION: AiSession = { messages: [], conversationId: null, streaming: false, cmd: null, error: null, notice: null, modelOverride: null, thinkingOverride: 'default', bot: null }
 
 export interface State {
   booted: boolean
@@ -1635,6 +1638,14 @@ export function closeLearningChat(): void {
 export function setAiOverride(key: number, patch: { modelOverride?: string | null; thinkingOverride?: ThinkingKey }): void {
   if (!state.aiSessions[key]) return
   aiUpdate(key, s => ({ ...s, ...patch }))
+}
+
+/** Bot 切换器（T-52）：给「当前活跃会话句柄」挂 Bot（null = 普通对话）。
+ *  挂在句柄上让坞与 AI 会话模式同源；调用方先完成会话切换再挂（openConversation 可能
+ *  复用旧句柄或新建句柄，挂错键就把 Bot 丢了） */
+export function setActiveBot(name: string | null): void {
+  const key = state.aiActiveId
+  if (key !== null && state.aiSessions[key]) aiUpdate(key, s => ({ ...s, bot: name }))
 }
 
 // ---------- 编辑器偏好（条 12）：设置是事实来源，CSS 变量是应用面 ----------

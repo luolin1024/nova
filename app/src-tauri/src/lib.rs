@@ -10,12 +10,13 @@
 //! 模块可见性：bin 侧（dispatch.rs / nova-mcp.rs）可复用的域全量 pub——headless 复用是
 //! 阶段 3 的第一公民形态，不再是「最小复用面」。
 
-mod agent_gateway;
+pub mod agent_gateway;
 pub mod agent_task;
 pub mod account;
 pub mod ai;
 pub mod attachments;
 pub mod automation;
+pub mod bots;
 pub mod cloud_sync;
 pub mod db;
 pub mod graph;

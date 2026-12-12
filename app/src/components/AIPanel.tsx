@@ -3,7 +3,7 @@ import { backend, onAgentTask, onMcpConfirm, onSkillsChanged, onVaultEvent, type
 import { aiProviderOf, telemetry } from '../lib/telemetry'
 import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
-import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setAiOverride, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession, type LearningChatContext } from '../lib/store'
+import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession, type LearningChatContext } from '../lib/store'
 import { takeAiSend } from '../lib/annotations'
 import { buildChapterCiteContext, learningNoteTitle, socraticSystemPrompt } from '../lib/learning'
 import { agentTitleOf, reduceAgentEvent, takeAgentFocus } from '../lib/agentTasks'
@@ -19,6 +19,8 @@ import { AiMarkdown } from './AiMarkdown'
 import { DiffView } from './DiffView'
 import { FloatCard } from './FloatCard'
 import { ResearchCard } from './ResearchCard'
+import { BotsView } from './BotsView'
+import { appendMemory, extractMemory, soulPath, wakePrompt, BOT_TITLE_PREFIX } from '../lib/soul'
 import { sanitizeMd } from '../lib/aiMarkdown'
 
 interface Props {
@@ -155,6 +157,11 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const [agentPreviewId, setAgentPreviewId] = useState<string | null>(null)
   /** 运行坞点状态块 → 聚焦的运行卡 id（高亮环，2.5s 退场） */
   const [agentFocus, setAgentFocus] = useState<string | null>(null)
+  // ---------- T-52 Bots（切换器在头部 BotsView；一 Bot 一条常驻会话） ----------
+  /** 唤醒轮结束后的记忆提案（Diff 确认门的内容）；null = 关闭。before/after 是 SOUL.md 全文，hash 是确认落盘的冲突基线 */
+  const [memoryDraft, setMemoryDraft] = useState<{ bot: string; before: string; after: string; hash: string } | null>(null)
+  /** 本轮是唤醒轮（挂着的 Bot 名）：轮末抽 memory 围栏提出记忆确认 */
+  const wakeBot = useRef<string | null>(null)
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -751,6 +758,59 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     onOpenConversation(id)
   }
 
+  // ---------- T-52 Bots：切换 / 唤醒 / 记忆确认 ----------
+
+  /** 选 Bot / 回普通对话：先切到它的常驻会话（没开过 = 新线程），再把 Bot 挂上当前活跃句柄
+   *  （openConversation 可能复用旧句柄或新建句柄，先挂后切会挂错键把 Bot 丢掉） */
+  const pickBot = (name: string | null, conversation: number) => {
+    const target = name && conversation > 0 ? conversation : null
+    if (target !== conversationId) presentConversation(target)
+    setActiveBot(name)
+  }
+
+  /** 手动唤醒（T-52）：一轮自主运行——SOUL.md 经 ask 注入 system，回答末尾的 memory 围栏走 Diff 确认落盘 */
+  const wake = () => {
+    const name = session.bot
+    if (!root || !name || streaming) return
+    wakeBot.current = name
+    void ask(wakePrompt(name), '', {}, `唤醒 ${name}…`)
+  }
+
+  /** 唤醒轮结束：抽回答里的 memory 围栏，对照现 SOUL.md 组装追加提案进 Diff 确认门；没有新点只提示 */
+  const proposeMemory = async (name: string) => {
+    if (!root) return
+    const msgs = getState().aiSessions[sessionKey]?.messages ?? []
+    const answer = msgs.at(-1)?.role === 'assistant' ? (msgs.at(-1)?.content ?? '') : ''
+    const points = extractMemory(answer)
+    if (points.length === 0) {
+      setNotice('本轮没有要新增的记忆。')
+      return
+    }
+    try {
+      const r = await backend.readNote(root, soulPath(name))
+      const after = appendMemory(r.content, points)
+      if (after === r.content) {
+        setNotice('本轮没有要新增的记忆。')
+        return
+      }
+      setMemoryDraft({ bot: name, before: r.content, after, hash: r.hash })
+    } catch (e) {
+      setError(`无法读取 SOUL.md：${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  /** 记忆 Diff 全确认 → saveNote 哈希链落盘（SOUL.md 是库内笔记，watcher 自动重索引）；冲突不写 */
+  const saveSoulMemory = (draft: { bot: string; hash: string }, content: string) => {
+    if (!root) return
+    backend
+      .saveNote(root, soulPath(draft.bot), content, draft.hash)
+      .then(r => {
+        if (r.conflict) setError(`SOUL.md 在唤醒期间被修改过，写入已取消；重新唤醒后可再次确认记忆。`)
+        else toast(`已写入 ${draft.bot} 的记忆（SOUL.md）`)
+      })
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+  }
+
   // 学习讲解上下文：章节文本现取（换章 / 换资料即重取）；取失败清空并提示，不拦对话
   useEffect(() => {
     if (!root || !learning) {
@@ -817,6 +877,18 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       }),
     )
     const stored = withCiteMarkers(question, docs.map(d => d.title))
+    // T-52 Bots：Bot 会话每轮现读 SOUL.md 作为追加 system（人格跟着 Markdown 走；读不到就拦本轮，
+    // 不让 Bot 掉人格静默跑）。学习讲解同时挂着时讲解优先（互斥入口，防御学习态残留）
+    const botName = session.bot
+    let botSoul: string | null = null
+    if (botName && root) {
+      try {
+        botSoul = (await backend.readNote(root, soulPath(botName))).content
+      } catch (e) {
+        setError(`无法读取 ${soulPath(botName)}：${e instanceof Error ? e.message : String(e)}——Bot 会话需要它作为系统提示。`)
+        return
+      }
+    }
     // 学习讲解（Learning Center）：章节文本走引用通道拼进本轮（沿显式引用语义），苏格拉底提示
     // 作为追加 system（socraticSystemPrompt 的三要素由 lib/learning.test.ts 锁定），普通对话零影响
     const chapterBlock = learning && chapterCtx ? buildChapterCiteContext(chapterCtx.title, chapterCtx.text) : ''
@@ -860,8 +932,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
         // T-61 技能参数：表单提交的键值对，进技能提示词模板变量（仅声明 inputs 生效）
         params,
         docs.map(d => d.title),
-        learning ? socraticSystemPrompt() : null,
-        learning ? learning.conversationTitle : null,
+        learning ? socraticSystemPrompt() : botSoul,
+        learning ? learning.conversationTitle : botName ? `${BOT_TITLE_PREFIX}${botName}` : null,
         // 运行键 = 会话 id：取消登记按会话维度隔离，跨会话并行互不串扰
         sessionKey,
         // 会话级覆盖（条 15 快速切换器）：档案 id + 思考深度；缺省 = 跟随设置里的活跃档案
@@ -870,6 +942,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       if (id !== null && id !== conversationId) {
         setConversationId(id)
         await refreshAiConversations(root)
+        // Bot 首轮建了常驻会话：会话 id 绑回登记表（下次选中直达这条会话）
+        if (botName) void backend.botConfig(root, botName, { conversation_id: id }).catch(() => {})
       }
     } catch (e) {
       failed = true
@@ -879,6 +953,12 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       // M1b 埋点（03 §4 V3）：ai_request{kind:'chat'}；取消不算失败（收到多少留多少）
       telemetry.aiRequest('chat', failed ? 'err' : 'ok', Date.now() - startedAt, { base_url: status?.base_url, chat_model: status?.chat_model })
       setStreaming(false)
+      // T-52：唤醒轮收尾——抽回答末尾的 memory 围栏，提出记忆 Diff 确认（失败/取消轮不提）
+      if (wakeBot.current) {
+        const woke = wakeBot.current
+        wakeBot.current = null
+        if (!failed) void proposeMemory(woke)
+      }
       // 运行中排队的 /compact：回合结束后弹确认卡（PRD §5 排队语义）
       if (queuedCompact.current && !failed) {
         queuedCompact.current = false
@@ -1211,6 +1291,20 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
           }}
         />
       )}
+      {/* T-52：Bot 记忆确认闸门——唤醒轮提出的 SOUL.md 追加经 Diff 逐块接受/拒绝，「应用」才走 saveNote 哈希链；取消不落盘 */}
+      {memoryDraft && (
+        <DiffView
+          title={`记忆写入 · ${memoryDraft.bot} 的 SOUL.md`}
+          before={memoryDraft.before}
+          after={memoryDraft.after}
+          mode="review"
+          onDone={text => {
+            const draft = memoryDraft
+            setMemoryDraft(null)
+            if (text !== null) saveSoulMemory(draft, text)
+          }}
+        />
+      )}
       {/* T-76 派活输入卡：任务描述 + 适配器（T-56：claude/codex 下拉）+ 可选超时秒数（缺省 Rust 侧 600 看门狗） */}
       {agentForm && root && (
         <FloatCard labelledBy="agent-spawn-title" onClose={() => setAgentForm(null)}>
@@ -1386,6 +1480,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   </select>
                 </span>
               )}
+              {/* T-52 Bots：切换器 + 唤醒 + 新建（浮卡，避开派活运行卡区域）；普通对话 = 不挂 Bot */}
+              {root && <BotsView root={root} bot={session.bot} streaming={streaming} onSelect={pickBot} onWake={wake} onError={msg => setError(msg)} />}
               {streaming && (
                 <span aria-label="运行中" className="rounded-sm bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink">
                   运行中

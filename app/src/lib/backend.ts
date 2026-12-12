@@ -135,6 +135,16 @@ export interface SaveResult {
   current: string | null
 }
 
+/** Bots 最小版（T-52）清单里的一条（Rust bots::BotInfo） */
+export interface BotInfo {
+  name: string
+  active: boolean
+  /** 唤醒频率登记（本版只登记不调度，manual = 只手动唤醒） */
+  frequency: string
+  /** 常驻会话 id（ai_conversations.id）；还没开过会话为 0 */
+  conversation_id: number
+}
+
 export interface AppSettings {
   recent_vaults: string[]
   last_vault: string | null
@@ -1562,6 +1572,24 @@ export const backend = {
   aiCancelChat(runKey: number): Promise<void> {
     if (!isTauri) return Promise.resolve()
     return import('./piRuntime').then(m => m.cancelChat(runKey))
+  },
+
+  // ---------- T-52 Bots：登记表在 Rust（.nova/bots.json ∪ bots/*/SOUL.md）；SOUL.md 读写走笔记正路 ----------
+
+  /** 某库的 Bot 清单（名字稳定排序） */
+  botsList(root: string): Promise<BotInfo[]> {
+    if (!isTauri) return Promise.resolve([])
+    return invoke<BotInfo[]>('bots_list', { root })
+  },
+  /** 新建 Bot：SOUL.md 模板落盘 + 登记；同名已存在即拒绝 */
+  botCreate(root: string, name: string, persona: string): Promise<BotInfo> {
+    if (!isTauri) return Promise.reject(new Error('浏览器预览不可用'))
+    return invoke<BotInfo>('bot_create', { root, name, persona })
+  },
+  /** 更新登记（激活 / 频率 / 常驻会话绑定；省略的字段保持原值） */
+  botConfig(root: string, name: string, patch: { active?: boolean; frequency?: string; conversation_id?: number }): Promise<BotInfo> {
+    if (!isTauri) return Promise.reject(new Error('浏览器预览不可用'))
+    return invoke<BotInfo>('bot_config', { root, name, ...patch })
   },
 
   // ---------- W1 AI Research：任务表在 Rust（六态状态机），Key 与 SSRF 闸门都在 Rust ----------

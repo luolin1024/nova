@@ -35,7 +35,7 @@ use serde_json::{json, Value};
 
 use app_lib::state::App;
 use app_lib::{
-    account, agent_gateway, agent_task, ai, attachments, automation, cloud_sync, graph, learning, mcp, notes,
+    account, agent_gateway, agent_task, ai, attachments, automation, bots, cloud_sync, graph, learning, mcp, notes,
     orchestrator, plugin, projects, search, settings, share, skills, telemetry, todo, vault, versions, watch,
     webdav,
 };
@@ -653,6 +653,35 @@ fn todo_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     authorize(app, &root)?;
     let id = param_i64(p, "id")?;
     to_value(todo::delete(app, &root, id))
+}
+
+// ---- Bots（T-52 最小版）----
+
+/// bots_list → bots::list（登记表 ∪ bots/*/SOUL.md）
+fn bots_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(bots::list(&root))
+}
+
+/// bot_create → bots::create（SOUL.md 模板落盘 + 登记；同名已存在即拒绝）
+fn bot_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(bots::create(&root, &param_str(p, "name")?, &param_str(p, "persona")?))
+}
+
+/// bot_config → bots::set_config（激活 / 频率 / 常驻会话绑定；None = 保持原值）
+fn bot_config(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(bots::set_config(
+        &root,
+        &param_str(p, "name")?,
+        p.get("active").and_then(Value::as_bool),
+        param_opt_str(p, "frequency"),
+        p.get("conversation_id").and_then(Value::as_i64),
+    ))
 }
 
 // ---- Learning Center 读面 ----
@@ -2027,6 +2056,10 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("project_link_doc", project_link_doc);
     put("project_unlink_doc", project_unlink_doc);
     put("project_save_summary", project_save_summary);
+    // Bots（T-52 最小版）
+    put("bots_list", bots_list);
+    put("bot_create", bot_create);
+    put("bot_config", bot_config);
     // Orchestrator
     put("run_create", run_create);
     put("run_get", run_get);
