@@ -1,0 +1,75 @@
+app/src/lib/recentOpens.ts
+  5d19844614e24c45 1-37
+app/src/lib/agentTasks.test.ts
+  5d19844614e24c45 75-86
+app/src/components/AgentDock.tsx
+  5d19844614e24c45 1-89
+app/src/lib/searchQuery.test.ts
+  5d19844614e24c45 9,11-24,41-51,55,77-87
+app/src/lib/agentTasks.ts
+  5d19844614e24c45 1-3,11-14,17-33,62-76
+app/src/lib/searchQuery.ts
+  5d19844614e24c45 4-5,14-16,22,28,31-34,40,57-64,69
+app/src/components/settings/MCPSection.tsx
+  5d19844614e24c45 377-381
+app/src/lib/piRuntime.ts
+  5d19844614e24c45 289,307-308,331,510-511
+app/src/lib/skills.ts
+  5d19844614e24c45 3-4,17,19-22,24,30-39,81,88-91,95-104
+app/src/components/AIPanel.tsx
+  5d19844614e24c45 8,14,121-124,147,149-152,155-156,172-184,635,649-675,682,795,798,858-859,942,946-965,1037,1041-1044,1060,1209,1223-1239,1262-1310,1324,1347,1672-1673,1677-1682
+app/src/lib/chatCommands.test.ts
+  5d19844614e24c45 43-44
+app/src/components/graphFilter.ts
+  5d19844614e24c45 1,3-4,6,9,34-100
+app/src/components/GraphView.tsx
+  5d19844614e24c45 5,22-24,29-30,42-45,60,62-64,99-122,124,127,129-132,134,138,140,147,149,154-156,158-161,165-166,171,174,181-187,193-210,216-217,220-227,268-269,305,311,313-316,318-323,336-405,407,410-412,417,420-421,425,427-430,432-433
+app/src/components/graphFilter.test.ts
+  5d19844614e24c45 2,5-17,19-24,27-30,32,34,36,38,40,46-80,106-139
+app/src/lib/mcp.ts
+  5d19844614e24c45 17,28-29
+app/src/lib/skills.test.ts
+  5d19844614e24c45 8,19-20,124-146
+app/src/components/graphEngine.ts
+  5d19844614e24c45 14-17,34-37,54-55,86,121-123,130-132,135-138,141,199-206,218-219,222-223,225,238-243,249-252,254,256,262-263,266,281-285,301-303,306,316
+app/src/components/MarkdownEditor.tsx
+  5d19844614e24c45 18,79-86,156-158,366-371,374,378,900-927,949-955
+app/src/plugins/official.projects/ProjectsView.tsx
+  5d19844614e24c45 1,5,10-11,16,19,54-77,153-155,167,170-171,176,220-232,293-303,318-375,397,586-587,589-595,597-598,604-616,632,646,657-674,680,689-783
+app/src/lib/projects.ts
+  5d19844614e24c45 155-199
+app/src/lib/generated/GraphNode.ts
+  5d19844614e24c45 11-19
+app/src/lib/recentOpens.test.ts
+  5d19844614e24c45 1-11
+app/src/App.tsx
+  5d19844614e24c45 116-117,140,1678-1691,1694-1700
+app/src/components/settings/SkillsSection.tsx
+  5d19844614e24c45 19,156-157
+app/src/lib/projects.test.ts
+  5d19844614e24c45 7,9-10,15,46,142-188
+app/src/components/SearchDialog.tsx
+  5d19844614e24c45 1-3,6,20-33,37-40,42-44,49-52,54,58-62,66-70,72,80,88-102,110-113,132-154,156-159,163,168,177,195,209,215-228,230-304,306-335,338,350-354
+app/src/lib/generated/SearchHit.ts
+  5d19844614e24c45 7-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "a133acc2be4533c9e9ec9508e913dd753339efb7",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2494,
+      "total_deletions": 404,
+      "accepted_lines": 19346,
+      "overriden_lines": 0
+    }
+  }
+}
