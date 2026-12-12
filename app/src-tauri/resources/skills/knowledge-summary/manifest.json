@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "knowledge-summary",
   "name": "摘要提炼",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "entry": { "type": "prompt", "file": "prompts/main.md" },
   "tool_allowlist": ["search_notes"]
 }

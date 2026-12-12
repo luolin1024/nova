@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "knowledge-link",
   "name": "双链建议",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "entry": { "type": "prompt", "file": "prompts/main.md" },
   "tool_allowlist": ["search_notes"]
 }
