@@ -100,11 +100,11 @@
 | T-54 | 已办 | Parallel UI（子 agent 活状态块＋全局运行坞） | HANDOFF 0aa 路线排序 | 路线 3 |
 | T-55 | 待办 | Plugins 贡献点全量对齐（orca 式；manifest 视图贡献 v0 已落） | HANDOFF 0aa 路线 4、工作模式重构 修订一 3 | 路线 4 |
 | T-56 | 已办 | Codex 适配器（AgentGateway trait 留位未实现） | AgentGateway PRD Non-goals | 外部适配器第二例 |
-| T-57 | 已办 | Projects/Tasks backlog：工作流联动（P7 已落地未接）/ Agent 执行联动（agent_status 预留）/ 甘特图 / 日历周·年视图 / 任务提醒通知 / 项目模板 / 团队协作 UI（members 字段预留）/ 子任务多层 / 看板列内排序 | Projects-Tasks PRD Non-goals | 合并登记；前两项前置已落地可提前 |
+| T-57 | 已办 | 后半六件已交付(复现：cargo projects 16 绿+verify/t57b-check.mjs 11/11；截图随 worktree 丢失待主树复跑) Projects/Tasks backlog：工作流联动（P7 已落地未接）/ Agent 执行联动（agent_status 预留）/ 甘特图 / 日历周·年视图 / 任务提醒通知 / 项目模板 / 团队协作 UI（members 字段预留）/ 子任务多层 / 看板列内排序 | Projects-Tasks PRD Non-goals | 合并登记；前两项前置已落地可提前 |
 | T-58 | 已办 | Automation backlog：循环/并行节点 / 画布编辑器（后置官方插件）/ 跨库工作流 / 通知推送 / 模板市场与导入导出 / 事件重放与补偿事务 / Webhook 外部事件源 | Automation PRD Non-goals | 前半四件（循环并行节点 / Webhook 外部事件源 / 通知推送 / 事件重放）T-58 前半批已交付待合并；余项（画布编辑器 / 跨库工作流 / 模板市场 / 补偿事务）后置 |
 | T-59 | 进行中 | Learning Center backlog：EPUB/视频/音频资料 / 间隔重复算法 / 选择题测验 / 学习统计报表 / 多资料混合计划 | LearningCenter PRD Non-goals | 合并登记 |
 | T-60 | 已办 | 附注（主树复现 2026-12-12，`node verify/t60-render-check.mjs`）：5/10 PASS——嵌套引用渲染 ✓；callout≥5 计数与 mermaid 围栏在合成键入序列下不稳（单 callout 渲染有 worktree 截图佐证；疑输入模拟保真度而非渲染缺陷），convert 两命令依赖前态未得证——脚本保真度修正或人工核验，登记为后续小项 编辑器 backlog：块引用 / Callout / Mermaid / pptx 预览与 `![[嵌入]]` 语法 / FilePreview 切 nova-asset 通道 / 图片压缩与缩略图 / 表格重做 / 双链格式批量互转 | 编辑增强 PRD Non-goals、HANDOFF 0t② | 合并登记 |
-| T-61 | 已办 | skills backlog：技能参数配置 UI / `/` 拼音过滤 / 跨库技能同步 / workflow 引擎执行 / 技能市场 / 技能签名 / 远程安装（ADR-052 后置） | skills 重做 PRD Non-goals | 合并登记；后三件 2026-12-11 对齐审计补收 |
+| T-61 | 已办 | workflow 引擎已交付(主树复现 wf 5/skills 24/bin 21+真两步冒烟 PASS)；顺延：运行无取消按钮(cancel_session 通道可后挂) skills backlog：技能参数配置 UI / `/` 拼音过滤 / 跨库技能同步 / workflow 引擎执行 / 技能市场 / 技能签名 / 远程安装（ADR-052 后置） | skills 重做 PRD Non-goals | 合并登记；后三件 2026-12-11 对齐审计补收 |
 | T-62 | 已办 | 检索 backlog：结构化查询语法（SRCH-KW-01）/ 字符区间定位（SRCH-FULL-02）/ 完整多条件面板（SRCH-FILTER-01）/ 最近打开（SRCH-HIST-01） | FEATURES §3 | 合并登记 |
 | T-63 | 已办 | 图谱 backlog：筛选（GRAPH-VIEW-01）/ LOD 与视口裁剪（-02）/ 时间轴生长 / 聚类孤岛 / 三跳关系查询 | FEATURES §4 | 合并登记 |
 | T-64 | 已办 | 组织 backlog：属性类型与校验（ORG-PROP-02）/ 标签重命名合并（ORG-TAG-02）/ 集合查询视图 / 文档模板 / 扩展面板日历与热力图（SYS-EXT-01） | FEATURES §1 | 合并登记 |
@@ -123,7 +123,7 @@
 | T-82 | 已办 | 重启恢复路径树竞态：mount tick setKids({}) 清已载子层不补拉（FileTree.tsx:423），活动笔记祖先目录自动展开后 0 子行 >15s，手动折叠再展开恢复（BatchVerify dump 实证）| BatchVerify 上报 | 自动展开 effect 补 kids 缺层重拉或 tick 时不清已载层 |
 | T-83 | 待办 | s23b 批跑恒挂 AC5、单跑恒绿、基线批跑绿——playwright 批间干扰归因（与改动面无交集）| TreeBatch CR① | 复跑批跑定夺；红不计入回归基线 |
 | T-84 | 已办 | DocBar 分享入口 UI 回归（账号功能上线时一并恢复；后端 /v1/shares 与命令保留未删） | HANDOFF 0ab④ | 入口+SharePanel 随 T-86 对接批落地（cb83aef）；端到端功能判定归 T-94 复验尾巴；原编号 T-76 与 P1 行撞号，2026-12-11 审计改号 |
-| T-88 | 待办 | 跨文档块拖动（平台化 PRD P1-5「跨文档后置」） | 平台化与体验升级 PRD | 2026-12-11 对齐审计补收 |
+| T-88 | 已办 | 跨文档块拖动（平台化 PRD P1-5「跨文档后置」） | 平台化与体验升级 PRD | 2026-12-11 对齐审计补收 |
 | T-89 | 已办 | ADR-061 落 docs/adr/公开延伸账首篇（权威台账在私库）；plugin.rs Manifest.signature 解析留位+单测 11/11 插件签名策略（平台化 PRD Non-goal「14 号 D14-3 留白」） | 平台化与体验升级 PRD | 2026-12-11 对齐审计补收；放第三方插件前必决，与 T-17 同面 |
 | T-90 | 待办 | Reranker（「实测再上」，ADR-016） | AI-Research-MVP PRD Non-goals | 2026-12-11 对齐审计补收 |
 | T-91 | 待办 | ChatReview backlog：Orca rail / 队列卡片 / Rewind（后置版本评估） | ChatReview PRD Non-goals | 2026-12-11 对齐审计补收 |
