@@ -1,0 +1,47 @@
+app/src/components/AIPanel.tsx
+  5d19844614e24c45 7,1079-1081,2105-2117
+  fba27d113dda8d43 2118-2119
+app/src/components/MarkdownEditor.tsx
+  fba27d113dda8d43 27,310-373,1406-1421
+app/src/components/NoteAnnotations.tsx
+  fba27d113dda8d43 1-147
+app/src/lib/annotations.test.ts
+  fba27d113dda8d43 1-76
+app/src/lib/annotations.ts
+  fba27d113dda8d43 1-75
+verify/t53-annotate-check.mjs
+  fba27d113dda8d43 1-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "2b7ccd8505bdcdba90a95de793de6a03a5736950",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1019,
+      "total_deletions": 106,
+      "accepted_lines": 13612,
+      "overriden_lines": 0
+    },
+    "fba27d113dda8d43": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 548,
+      "total_deletions": 0,
+      "accepted_lines": 548,
+      "overriden_lines": 0
+    }
+  }
+}

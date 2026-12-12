@@ -1,0 +1,75 @@
+.gitignore
+  5d19844614e24c45 44-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "d41cc56b9610218d7c8d6c1a115c06c6878c28f4",
+  "prompts": {
+    "55499c543aba2702": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2656a-37a9-77ab-ba16-b680c99f70d9",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 34,
+      "total_deletions": 0,
+      "accepted_lines": 34,
+      "overriden_lines": 0
+    },
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 236,
+      "total_deletions": 9,
+      "accepted_lines": 276,
+      "overriden_lines": 0
+    },
+    "aba46c535259d61d": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2654f-7413-7342-8376-812ea0deb758",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 741,
+      "total_deletions": 107,
+      "accepted_lines": 8842,
+      "overriden_lines": 10
+    },
+    "b2639f267e7a1368": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2656a-37a7-70a3-b101-f7cb44004c71",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 691,
+      "total_deletions": 524,
+      "accepted_lines": 462,
+      "overriden_lines": 0
+    },
+    "d1acaf334240b9e2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2653f-542a-7645-bc84-0993912db058",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 19,
+      "total_deletions": 7,
+      "accepted_lines": 14,
+      "overriden_lines": 0
+    }
+  }
+}

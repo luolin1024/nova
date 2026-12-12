@@ -1,0 +1,115 @@
+app/src-tauri/Cargo.lock
+  b410dea1b876a836 2961,3071,5129-5137,5534-5555
+app/src-tauri/Cargo.toml
+  b410dea1b876a836 70
+app/src-tauri/src/ai/store.rs
+  b410dea1b876a836 5,12,27
+app/src-tauri/src/graph.rs
+  b410dea1b876a836 5,13,24,30
+app/src-tauri/src/index.rs
+  b410dea1b876a836 10,43
+app/src-tauri/src/mcp/mod.rs
+  b410dea1b876a836 14,34,103
+app/src-tauri/src/notes.rs
+  b410dea1b876a836 9,34,45
+app/src-tauri/src/search.rs
+  b410dea1b876a836 8,17,26,34,43
+app/src-tauri/src/settings.rs
+  b410dea1b876a836 9,26,110,143,155
+app/src-tauri/src/vault.rs
+  b410dea1b876a836 11,1375,1406
+app/src-tauri/src/versions.rs
+  b410dea1b876a836 7,27
+app/src-tauri/tests/ts_contract.rs
+  b410dea1b876a836 1-40
+app/src/lib/backend.ts
+  5d19844614e24c45 19-21,346-348,1930-1931,1933,1978-2000,2180-2182,2390-2395
+app/src/lib/generated/AccountSettings.ts
+  b410dea1b876a836 1-6
+app/src/lib/generated/AiProfile.ts
+  b410dea1b876a836 1-21
+app/src/lib/generated/AppSettings.ts
+  b410dea1b876a836 1-131
+app/src/lib/generated/ChunkHit.ts
+  b410dea1b876a836 1-6
+app/src/lib/generated/GraphData.ts
+  b410dea1b876a836 1-5
+app/src/lib/generated/GraphEdge.ts
+  b410dea1b876a836 1-3
+app/src/lib/generated/GraphNode.ts
+  b410dea1b876a836 1-11
+app/src/lib/generated/Hit.ts
+  b410dea1b876a836 1-18
+app/src/lib/generated/McpServerConfig.ts
+  b410dea1b876a836 1-27
+app/src/lib/generated/McpSettings.ts
+  b410dea1b876a836 1-7
+app/src/lib/generated/NoteInfo.ts
+  b410dea1b876a836 1-8
+app/src/lib/generated/NoteMeta.ts
+  b410dea1b876a836 1-7
+app/src/lib/generated/NoteRef.ts
+  b410dea1b876a836 1-7
+app/src/lib/generated/ReadResult.ts
+  b410dea1b876a836 1-12
+app/src/lib/generated/SaveResult.ts
+  b410dea1b876a836 1-11
+app/src/lib/generated/SearchHit.ts
+  b410dea1b876a836 1-7
+app/src/lib/generated/TabLayout.ts
+  b410dea1b876a836 1-6
+app/src/lib/generated/TagCount.ts
+  b410dea1b876a836 1-3
+app/src/lib/generated/TrashEntry.ts
+  b410dea1b876a836 1-11
+app/src/lib/generated/VersionInfo.ts
+  b410dea1b876a836 1-3
+app/src/lib/generated/VisibleFile.ts
+  b410dea1b876a836 1-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "900fb4024e17729b87be7952c63f6893622eb648",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2202,
+      "total_deletions": 49,
+      "accepted_lines": 6199,
+      "overriden_lines": 0
+    },
+    "b2639f267e7a1368": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2656a-37a7-70a3-b101-f7cb44004c71",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 8,
+      "total_deletions": 11,
+      "accepted_lines": 8,
+      "overriden_lines": 0
+    },
+    "b410dea1b876a836": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 425,
+      "total_deletions": 0,
+      "accepted_lines": 425,
+      "overriden_lines": 0
+    }
+  }
+}

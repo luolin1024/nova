@@ -1,0 +1,57 @@
+app/src/lib/contextMenu.ts
+  5d19844614e24c45 17,27,30,35,49
+app/src/lib/tabLayout.ts
+  5d19844614e24c45 22
+app/src/plugins/index.tsx
+  5d19844614e24c45 11,20
+app/src/plugins/official.hub/index.tsx
+  5d19844614e24c45 1-15
+app/src/plugins/official.hub/HubView.tsx
+  5d19844614e24c45 1-266
+app/src/lib/pluginRegistry.ts
+  5d19844614e24c45 9,12,155
+desktop/src/main/sidecar.ts
+  5d19844614e24c45 48-49,51-58
+app/src/lib/pluginRegistry.test.ts
+  5d19844614e24c45 66-69,73
+app/src/lib/hub.test.ts
+  5d19844614e24c45 1-182
+app/src/lib/skills.test.ts
+  5d19844614e24c45 8,83-96
+app/src/lib/hub.ts
+  5d19844614e24c45 1-226
+desktop/src/main/hubGuard.test.ts
+  5d19844614e24c45 1-37
+app/src/lib/contextMenu.test.ts
+  5d19844614e24c45 6-10,18-21
+desktop/src/main/hubGuard.ts
+  5d19844614e24c45 1-30
+desktop/src/main/protocol.ts
+  5d19844614e24c45 21,41-44
+app/src/lib/lazyTree.test.ts
+  5d19844614e24c45 10,62,65,68-72,75,90,98-143
+app/src/lib/lazyTree.ts
+  5d19844614e24c45 47-77,86-87,92,108,110,112,116
+desktop/src/main/native.ts
+  5d19844614e24c45 1,8,20,68-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "fe1d307a3fbfc5376b35b571317175790e5b9ed7",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2797,
+      "total_deletions": 89,
+      "accepted_lines": 7679,
+      "overriden_lines": 0
+    }
+  }
+}
