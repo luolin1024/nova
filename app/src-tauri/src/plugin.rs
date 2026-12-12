@@ -34,6 +34,9 @@ pub struct Manifest {
     #[serde(default)]
     pub permissions: Vec<String>,
     pub entry: String,
+    /// 签名留位（ADR-061/T-89）：T-18 市场批起 ed25519 验签；MVP 仅解析携带不验签
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
 }
 
 /// 清单校验：字段非空、入口是库内相对路径、权限全部在白名单里（未知权限拒绝安装，PRD/ADR-052）
@@ -646,6 +649,16 @@ mod tests {
         ] {
             assert!(parse_manifest(&value).is_err(), "{why} 应被拒绝");
         }
+    }
+
+    #[test]
+    fn parse_manifest_signature_field_reserved_for_market() {
+        let mut v = manifest_json("Sig Plugin", &["note.read"], "entry.js");
+        v["signature"] = serde_json::json!("b64sig");
+        assert_eq!(parse_manifest(&v).unwrap().signature.as_deref(), Some("b64sig"));
+        // 存量清单无签名字段 → None，解析行为不变（ADR-061：MVP 不验签）
+        let m = parse_manifest(&manifest_json("Plain", &["note.read"], "entry.js")).unwrap();
+        assert_eq!(m.signature, None);
     }
 
     #[test]
