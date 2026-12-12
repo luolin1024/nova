@@ -1,0 +1,51 @@
+app/src-tauri/src/learning.rs
+  2c62a2d5cba75eed 667,670-671,673-766,769-771,776,778,783-784,797-801,807-810,812,814-821,1010,1015-1037,1044,1047,1355-1366,1368-1380,1382-1448
+app/src-tauri/src/nova-core/dispatch.rs
+  2c62a2d5cba75eed 984-1007,2011-2012
+app/src/lib/backend.ts
+  2c62a2d5cba75eed 799-806,813,1857-1868,1870,1872-1873,1875
+app/src/lib/quiz.test.ts
+  2c62a2d5cba75eed 1-58
+app/src/lib/quiz.ts
+  2c62a2d5cba75eed 1-85
+app/src/plugins/official.learning/LearningView.tsx
+  5d19844614e24c45 8,15,126-129,195-196,199,201,203-204,211-231,236,238,399-400,406-410,412,414-415,418-419,421-430,435-495,512,526,528,530-535,539,565-574,580-589,608-627
+  2c62a2d5cba75eed 628
+verify/e2e/helpers.ts
+  2c62a2d5cba75eed 211,299-300,303-306
+verify/e2e/s13-learning.spec.ts
+  2c62a2d5cba75eed 197,199-207,216,219-220,223-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "e236439e2f8dbfe38086dae232ac4783cf86500d",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 169,
+      "total_deletions": 33,
+      "accepted_lines": 12853,
+      "overriden_lines": 0
+    },
+    "2c62a2d5cba75eed": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 457,
+      "total_deletions": 0,
+      "accepted_lines": 457,
+      "overriden_lines": 0
+    }
+  }
+}
