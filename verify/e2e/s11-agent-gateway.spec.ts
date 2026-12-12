@@ -45,6 +45,7 @@ async function setupProject(page: import('@playwright/test').Page, vault: string
       // 自愈式重试：视图/输入不在就重开视图、回列表、再点新建，最多 4 轮落值。
       const attempt = () => {
         const input = document.querySelector('[aria-label="项目视图"] input[aria-label="项目名称"]')
+        if (!input) throw new Error('项目名称输入未挂载')
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
         setter.call(input, ${JSON.stringify(name)})
         input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -66,12 +67,16 @@ async function setupProject(page: import('@playwright/test').Page, vault: string
         }
       }
       let last = null
-      for (let i = 0; i < 4; i++) {
+      // 2026-12-13 归因批复验：4 轮在批跑慢机上不够（null-this Illegal invocation = 输入未挂载就 setter），
+      // 加深到 8 轮并放慢重开节奏；attempt 先校验非空，未挂载走 reopen 而不是炸 null-this。
+      for (let i = 0; i < 8; i++) {
         try {
           return attempt()
         } catch (e) {
           last = e
+          await wait(400)
           await reopen()
+          await wait(400)
         }
       }
       throw last

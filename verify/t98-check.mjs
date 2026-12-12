@@ -68,7 +68,7 @@ const mockAi = http.createServer((req, res) => {
     res.end()
   })
 })
-mockAi.listen(AI_PORT)
+await new Promise(r => mockAi.listen(AI_PORT, '127.0.0.1', r))
 
 // AI 配置：指向回环 mock
 await win.evaluate(
@@ -193,7 +193,9 @@ try {
   console.log('[diag] 自动化视图文本 =', String(await win.locator('[aria-label="自动化视图"]').textContent().catch(e => '(view missing) ' + String(e).slice(0, 60))).replace(/\s+/g, ' ').slice(0, 260))
   // URL = 行内复制钮的 title（= hookUrl）；token = 直接 nova-core stdio dispatch（页面直连 invoke 在
   // Playwright 主世界环境不可靠，sidecar 协议面才是契约本体——workflow_list 原样下发）
-  const hookUrl = await win.locator('button[title*="/automation/webhook"]').first().getAttribute('title').catch(() => null)
+  // token = 直接 nova-core stdio dispatch（workflow_list 原样下发；页面直连 invoke 在 Playwright 主世界不可靠）。
+  // 2026-12-13 归因批修复：p 在上轮重构中丢失定义（ReferenceError），按原设计补回 spawn。
+  const p = spawn(realCore, [], { cwd: vault, env: { ...process.env, NOVA_HOME: home } })
   const token = await new Promise(resolve => {
     let buf = ''
     p.stdout.on('data', d => {
@@ -305,7 +307,7 @@ try {
           }, 120)
         }, 120)
       }),
-    { mime: TASK_MIME },
+    { mime: 'application/x-nova-task' },
   )
   record('⑤ 拖拽出现插入线且在目标卡之前', line.ok === true, JSON.stringify(line))
   await shot(win, '05-line')
@@ -383,8 +385,15 @@ try {
   record('⑧ 运行坞让位', false, String(e).slice(0, 240))
 }
 
-try { await app.close() } catch {}
+// 收尾兜底：优雅关停 8s 不成就强杀（electron quit 偶发挂起曾把本脚本拖到 900s 外部超时——
+// 九面断言 22:15-22:17 已跑完、close 挂死汇总未印，2026-12-12 归因批实证）；汇总先打印防丢。
 const pass = results.filter(Boolean).length
 console.log(`\n==== T-98 复验：${pass}/${results.length} PASS ====`)
+await Promise.race([
+  app.close().catch(() => {}),
+  sleep(8000).then(() => {
+    try { app.process().kill() } catch {}
+  }),
+])
 mockAi.close()
 process.exit(pass === results.length ? 0 : 1)

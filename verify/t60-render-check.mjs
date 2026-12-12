@@ -93,64 +93,63 @@ async function main() {
       await page.keyboard.press('Enter')
       await sleep(200)
     }
-    /** 新建笔记（命令面板：Ctrl+Shift+P 只看命令），光标落到正文首段 */
+    /** 新建笔记（命令面板：Ctrl+Shift+P 只看命令），光标落到正文首段。
+     *  面板偶发未开/未命中 → Enter 打进旧笔记正文（2026-12-12 归因批实证：各节内容串到一篇里）：
+     *  建完核对正文长度，不对就整轮重来，至多 3 轮。 */
     const newNote = async () => {
-      await page.keyboard.press('Control+Shift+P')
-      await sleep(400)
-      await type('新建')
-      await sleep(300)
-      await page.keyboard.press('Enter')
-      await sleep(1000)
-      await focusEditor()
+      for (let round = 1; round <= 3; round++) {
+        await page.keyboard.press('Control+Shift+P')
+        await sleep(400)
+        await type('新建')
+        await sleep(300)
+        await page.keyboard.press('Enter')
+        await sleep(1000)
+        await focusEditor()
+        const len = await page.evaluate(() => (document.querySelector('.ProseMirror')?.textContent ?? '').length)
+        if (len < 40) return
+        console.log(`[t60-retry] 新建后正文仍 ${len} 字（面板未生效），整轮重来`)
+      }
     }
-    /** 悬停代码块后 JS 派发 Crepe 的「+」钮：代码块后插一段并把光标放进去（出块 = 预览出现）。
-     *  元素 click 因句柄落在侧栏边界 1px 内会被拦，DOM dispatch 绕过命中检测（Vue onClick 照常触发） */
-    const addBlockAfterCode = async () => {
-      const block = page.locator('.milkdown-code-block').last()
-      await block.hover()
-      await sleep(400)
-      await page.evaluate(() => {
-        const btns = document.querySelectorAll('.operation-item.add')
-        btns[btns.length - 1]?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-      })
-      await sleep(500)
-    }
-    /** 代码块语言设为 mermaid：语言按钮 → 搜索框输入 → Enter */
-    const setLang = async (which) => {
-      const btn = page.locator('.language-button')[which] ? page.locator('.language-button').last() : page.locator('.language-button').first()
-      await btn.click()
-      await sleep(300)
-      await type('mermaid')
-      await sleep(300)
-      await page.keyboard.press('Enter')
-      await sleep(300)
+    /** 保真输入（2026-12-12 归因批改道）：合成 paste 事件走 ProseMirror 的 markdown 解析管线。
+     *  键入通道两处不可靠已实证：①「空行 Enter」退出引用块手势失效 → 5 段 callout 合并成 1 块；
+     *  ②代码块语言选单搜索恒显示「Text」。渲染断言（本脚本标的）与输入通道无关；
+     *  键入 input rule 的回归由编辑器交互测试另行看护。 */
+    const pasteMd = async (md) => {
+      await page.evaluate((text) => {
+        const dt = new DataTransfer()
+        dt.setData('text/plain', text)
+        const target = [...document.querySelectorAll('.ProseMirror')].find((el) => el.offsetParent !== null) ?? document.activeElement
+        target.focus()
+        target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+      }, md)
+      await sleep(700)
     }
 
-    // 3. Callout：note / warning / tip / danger（自定义标题）+ info（默认标题），
-    //    段与段之间用「空行上 Enter」退出引用块
+    // 3. Callout：note / warning / tip / danger（自定义标题）+ info（默认标题）——粘贴五段独立引用块
     await newNote()
-    await type('> ')
-    await type('[!note] 记一条想法')
-    await page.keyboard.press('Enter')
-    await type('正文仍在同一个引用块里，[!type] 标记只是文本。')
-    await page.keyboard.press('Enter')
-    await page.keyboard.press('Enter')
-    await type('> [!warning] 这个改动不可逆')
-    await page.keyboard.press('Enter')
-    await type('删除后需要从备份恢复。')
-    await page.keyboard.press('Enter')
-    await page.keyboard.press('Enter')
-    await type('> [!tip] 可以用 / 唤起指令')
-    await page.keyboard.press('Enter')
-    await page.keyboard.press('Enter')
-    await type('> [!danger]')
-    await page.keyboard.press('Enter')
-    await page.keyboard.press('Enter')
-    await type('> [!info] 无标题走默认文案')
-    await sleep(500)
+    await pasteMd(
+      [
+        '> [!note] 记一条想法',
+        '> 正文仍在同一个引用块里，[!type] 标记只是文本。',
+        '',
+        '> [!warning] 这个改动不可逆',
+        '> 删除后需要从备份恢复。',
+        '',
+        '> [!tip] 可以用 / 唤起指令',
+        '',
+        '> [!danger]',
+        '',
+        '> [!info] 无标题走默认文案',
+        '',
+      ].join('\n'),
+    )
     const calloutCount = await page.locator('blockquote.nova-callout').count()
     const icons = await page.locator('.nova-callout-icon svg').count()
-    const rawGone = (await page.locator('.nova-callout-mark').count()) === 0
+    // 「原文标记消隐」看可见性：标记装饰渲染时恒在 DOM（editor.css display:none 隐藏），count() 恒 >0
+    const rawGone = await page.evaluate(() => {
+      const marks = [...document.querySelectorAll('.nova-callout-mark')]
+      return marks.length === 0 || marks.every((m) => getComputedStyle(m).display === 'none')
+    })
     report('callout-rendered', calloutCount >= 5 && icons >= 5 && rawGone, `blocks=${calloutCount} icons=${icons}`)
     await shot(page, 'callout')
 
@@ -175,48 +174,34 @@ async function main() {
     report('nested-quote-rendered', nested.inner >= 2, JSON.stringify(nested))
     await shot(page, 'quote-nested')
 
-    // 5. Mermaid 正常渲染：语言选 mermaid → 流程图；「+」出块后光标离开代码块 → 预览出现
+    // 5. Mermaid 正常渲染：粘贴带语言围栏的流程图；「+」出块后光标离开代码块 → 预览出现
     await newNote()
-    await type('```')
-    await type(' ')
-    await sleep(400)
-    await setLang('first')
-    await type('flowchart TD')
-    await page.keyboard.press('Enter')
-    await type('A[开始] --> B{会员?}')
-    await page.keyboard.press('Enter')
-    await type('B -->|是| C[折扣结算]')
-    await page.keyboard.press('Enter')
-    await type('B -->|否| D[原价结算]')
-    await sleep(300)
-    await addBlockAfterCode()
+    await pasteMd(['```mermaid', 'flowchart TD', 'A[开始] --> B{会员?}', 'B -->|是| C[折扣结算]', 'B -->|否| D[原价结算]', '```', ''].join('\n'))
+    // 粘贴后光标落在代码块内：Esc 出块 → 下移到块后段落再补正文（addBlockAfterCode 只服务键入成块路径）
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ArrowDown')
     await type('代码块的下方是实时预览。')
     try {
       await page.waitForSelector('.nova-mermaid svg', { timeout: 30000 })
       report('mermaid-rendered', true)
-    } catch {
+    } catch (e) {
       const err = await page.locator('.nova-mermaid-err').count()
       const last = await page.evaluate(() => window.__serialized?.at(-1)?.slice(0, 300) ?? '(none)')
-      report('mermaid-rendered', false, `err-box=${err} md=${JSON.stringify(last)}`)
+      report('mermaid-rendered', false, `err-box=${err} md=${JSON.stringify(last)} ${String(e?.message ?? e).slice(0, 80)}`)
     }
     await shot(page, 'mermaid')
 
     // 6. Mermaid 语法错误 → 降级错误提示（代码块仍在，可继续编辑）
     await page.keyboard.press('Enter')
-    await type('```')
-    await type(' ')
-    await sleep(400)
-    await setLang('last')
-    await type('flowchart TD')
-    await page.keyboard.press('Enter')
-    await type('A -->[')
-    await addBlockAfterCode()
+    await pasteMd(['```mermaid', 'flowchart TD', 'A -->[', '```', ''].join('\n'))
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ArrowDown')
     await type('坏语法块的上方是代码与错误提示。')
     try {
       await page.waitForSelector('.nova-mermaid-err', { timeout: 30000 })
       report('mermaid-error-fallback', true)
-    } catch {
-      report('mermaid-error-fallback', false, '错误提示没出现')
+    } catch (e) {
+      report('mermaid-error-fallback', false, `${String(e?.message ?? e).slice(0, 120)}`)
     }
     await shot(page, 'mermaid-error')
 
