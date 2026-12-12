@@ -92,18 +92,18 @@
 | T-50 | 待办 | nova-asset SVG 策略备忘（安全口径成文） | HANDOFF 0y | SVG 已在协议白名单，策略待成文 |
 | T-51 | 待办 | 未复现「后端 CPU 风暴」若再现：按 watch.rs/vault.rs 自写标记链路排查（命令级无日志=观测缺口） | HANDOFF 0ae | 【条件性】 |
 | T-52 | 待办 | Bots 最小版（SOUL.md 自维护记忆＋常驻会话） | HANDOFF 0aa 路线排序 | 路线 2，排序在文内批注后 |
-| T-53 | 待办 | 文内批注（批注架＋一键发回，与 DiffView 行级批注并存） | HANDOFF 0aa 路线排序 | 路线 1 |
-| T-54 | 待办 | Parallel UI（子 agent 活状态块＋全局运行坞） | HANDOFF 0aa 路线排序 | 路线 3 |
+| T-53 | 进行中 | 文内批注（批注架＋一键发回，与 DiffView 行级批注并存） | HANDOFF 0aa 路线排序 | 路线 1 |
+| T-54 | 进行中 | Parallel UI（子 agent 活状态块＋全局运行坞） | HANDOFF 0aa 路线排序 | 路线 3 |
 | T-55 | 待办 | Plugins 贡献点全量对齐（orca 式；manifest 视图贡献 v0 已落） | HANDOFF 0aa 路线 4、工作模式重构 修订一 3 | 路线 4 |
-| T-56 | 待办 | Codex 适配器（AgentGateway trait 留位未实现） | AgentGateway PRD Non-goals | 外部适配器第二例 |
-| T-57 | 待办 | Projects/Tasks backlog：工作流联动（P7 已落地未接）/ Agent 执行联动（agent_status 预留）/ 甘特图 / 日历周·年视图 / 任务提醒通知 / 项目模板 / 团队协作 UI（members 字段预留）/ 子任务多层 / 看板列内排序 | Projects-Tasks PRD Non-goals | 合并登记；前两项前置已落地可提前 |
-| T-58 | 待办 | Automation backlog：循环/并行节点 / 画布编辑器（后置官方插件）/ 跨库工作流 / 通知推送 / 模板市场与导入导出 / 事件重放与补偿事务 / Webhook 外部事件源 | Automation PRD Non-goals | 合并登记 |
+| T-56 | 进行中 | Codex 适配器（AgentGateway trait 留位未实现） | AgentGateway PRD Non-goals | 外部适配器第二例 |
+| T-57 | 进行中 | Projects/Tasks backlog：工作流联动（P7 已落地未接）/ Agent 执行联动（agent_status 预留）/ 甘特图 / 日历周·年视图 / 任务提醒通知 / 项目模板 / 团队协作 UI（members 字段预留）/ 子任务多层 / 看板列内排序 | Projects-Tasks PRD Non-goals | 合并登记；前两项前置已落地可提前 |
+| T-58 | 进行中 | Automation backlog：循环/并行节点 / 画布编辑器（后置官方插件）/ 跨库工作流 / 通知推送 / 模板市场与导入导出 / 事件重放与补偿事务 / Webhook 外部事件源 | Automation PRD Non-goals | 合并登记 |
 | T-59 | 待办 | Learning Center backlog：EPUB/视频/音频资料 / 间隔重复算法 / 选择题测验 / 学习统计报表 / 多资料混合计划 | LearningCenter PRD Non-goals | 合并登记 |
 | T-60 | 待办 | 编辑器 backlog：块引用 / Callout / Mermaid / pptx 预览与 `![[嵌入]]` 语法 / FilePreview 切 nova-asset 通道 / 图片压缩与缩略图 / 表格重做 / 双链格式批量互转 | 编辑增强 PRD Non-goals、HANDOFF 0t② | 合并登记 |
-| T-61 | 待办 | skills backlog：技能参数配置 UI / `/` 拼音过滤 / 跨库技能同步 / workflow 引擎执行 / 技能市场 / 技能签名 / 远程安装（ADR-052 后置） | skills 重做 PRD Non-goals | 合并登记；后三件 2026-12-11 对齐审计补收 |
-| T-62 | 待办 | 检索 backlog：结构化查询语法（SRCH-KW-01）/ 字符区间定位（SRCH-FULL-02）/ 完整多条件面板（SRCH-FILTER-01）/ 最近打开（SRCH-HIST-01） | FEATURES §3 | 合并登记 |
-| T-63 | 待办 | 图谱 backlog：筛选（GRAPH-VIEW-01）/ LOD 与视口裁剪（-02）/ 时间轴生长 / 聚类孤岛 / 三跳关系查询 | FEATURES §4 | 合并登记 |
-| T-64 | 待办 | 组织 backlog：属性类型与校验（ORG-PROP-02）/ 标签重命名合并（ORG-TAG-02）/ 集合查询视图 / 文档模板 / 扩展面板日历与热力图（SYS-EXT-01） | FEATURES §1 | 合并登记 |
+| T-61 | 进行中 | skills backlog：技能参数配置 UI / `/` 拼音过滤 / 跨库技能同步 / workflow 引擎执行 / 技能市场 / 技能签名 / 远程安装（ADR-052 后置） | skills 重做 PRD Non-goals | 合并登记；后三件 2026-12-11 对齐审计补收 |
+| T-62 | 进行中 | 检索 backlog：结构化查询语法（SRCH-KW-01）/ 字符区间定位（SRCH-FULL-02）/ 完整多条件面板（SRCH-FILTER-01）/ 最近打开（SRCH-HIST-01） | FEATURES §3 | 合并登记 |
+| T-63 | 进行中 | 图谱 backlog：筛选（GRAPH-VIEW-01）/ LOD 与视口裁剪（-02）/ 时间轴生长 / 聚类孤岛 / 三跳关系查询 | FEATURES §4 | 合并登记 |
+| T-64 | 进行中 | 组织 backlog：属性类型与校验（ORG-PROP-02）/ 标签重命名合并（ORG-TAG-02）/ 集合查询视图 / 文档模板 / 扩展面板日历与热力图（SYS-EXT-01） | FEATURES §1 | 合并登记 |
 | T-65 | 待办 | M2~M7 远期功能面（未排期）：多语言 / 无障碍 / 低内存模式 / 性能诊断面板 / 多窗口 / 历史版本同步 / 离线编辑专项队列 / MCP Server 写授权与审计 / OPEN-API·CLI / 导出 Word·PDF·HTML / nova:// 协议 / AI 自动整理与分析（M4-M5）/ AI 记忆与批量（M5）/ 高级路由与多 Agent 并发（M6）/ Team 知识空间（M7）/ 套餐展示与计量计费生命周期 | FEATURES 各域 ⬜ 行、BIZ 节 | 合并登记；M2~M7 编号沿用 30 号口径 |
 | T-66 | 待办 | E2E 加密与恢复密钥方案（ADR-027 与 16 号 §7 顺延独立里程碑） | HANDOFF 0c、平台化 PRD 待办节 | 云同步后安全里程碑 |
 | T-67 | 待办 | 云服务远期规划 | 负责人指令 | 【条件性】负责人供渠道/密钥后另立波次 |
