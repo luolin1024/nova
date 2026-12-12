@@ -32,7 +32,7 @@ const shot = async (page, name) => {
 
 async function main() {
   // 1. 起 vite dev（本 worktree 的 app，避开主 checkout 占用的 1420）
-  const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', 'false'], {
+  const vite = spawn('pnpm exec vite --port ' + String(PORT) + ' --strictPort false', {
     cwd: app,
     shell: true,
     stdio: 'pipe',
@@ -176,7 +176,7 @@ async function main() {
     await shot(page, 'quote-nested')
 
     // 5. Mermaid 正常渲染：语言选 mermaid → 流程图；「+」出块后光标离开代码块 → 预览出现
-    await page.keyboard.press('Enter')
+    await newNote()
     await type('```')
     await type(' ')
     await sleep(400)

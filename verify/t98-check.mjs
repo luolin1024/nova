@@ -14,7 +14,7 @@ const desktop = path.join(repo, 'desktop')
 const shots = path.join(repo, '.screenshots')
 mkdirSync(shots, { recursive: true })
 const realCore = 'D:/navo-target-qa/debug/nova-core.exe'
-const TASK_MIME = 'application/x-nova-task'
+const { spawn } = await import('node:child_process')
 
 const requireFromApp = createRequire(path.join(repo, 'app', 'package.json'))
 const { _electron } = requireFromApp('playwright')
@@ -195,9 +195,6 @@ try {
   // Playwright 主世界环境不可靠，sidecar 协议面才是契约本体——workflow_list 原样下发）
   const hookUrl = await win.locator('button[title*="/automation/webhook"]').first().getAttribute('title').catch(() => null)
   const token = await new Promise(resolve => {
-    const { spawn } = await import('node:child_process')
-    const { spawn } = require('node:child_process')
-    const p = spawn(realCore, [], { env: { ...process.env, NOVA_HOME: home } })
     let buf = ''
     p.stdout.on('data', d => {
       buf += d
