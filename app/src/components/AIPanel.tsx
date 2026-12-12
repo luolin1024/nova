@@ -4,6 +4,7 @@ import { aiProviderOf, telemetry } from '../lib/telemetry'
 import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
 import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setAiOverride, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession, type LearningChatContext } from '../lib/store'
+import { takeAiSend } from '../lib/annotations'
 import { buildChapterCiteContext, learningNoteTitle, socraticSystemPrompt } from '../lib/learning'
 import { agentTitleOf, reduceAgentEvent, takeAgentFocus } from '../lib/agentTasks'
 import { buildCitationContext, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
@@ -1075,6 +1076,9 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     void ask(value, '')
   }
 
+  // 批注架「发给 AI」的外发通道（T-53）：nova:ai-send → send，只有显示中的表面应答
+  useAiSend(active, send)
+
   const configured = status?.configured ?? false
   const newChat = () => presentConversation(null)
   // W1 Research 派生态：同库同时至多 1 条进行中（单实例在 Rust 也校验）；两源 Key 全空 = 入口置灰
@@ -2096,6 +2100,21 @@ export function useComposerFocus(active: boolean, inputRef: RefObject<HTMLTextAr
     window.addEventListener('nova:focus-composer', focus)
     return () => window.removeEventListener('nova:focus-composer', focus)
   }, [active, inputRef])
+}
+
+/** 批注架「发给 AI」的程序化外发通道（T-53 文内批注）：消费 lib/annotations 的外发信箱。
+ *  每次渲染后「激活即取」：坞 / AI 会话模式 / 专注浮层三处挂载互斥，只有 active 的表面接单；
+ *  openAiDock 的 set 必然触发重渲染，刚打开的坞在同一流程内取走外发，不依赖事件监听时序。
+ *  ref 保 send 恒为最新闭包（流式拦截 / 技能路由等既有发送语义不变）；回合进行中 send 暂拒，
+ *  信箱取走即清空，批注保留在架上可重发 */
+export function useAiSend(active: boolean, send: (value: string) => void): void {
+  const ref = useRef(send)
+  ref.current = send
+  useEffect(() => {
+    if (!active) return
+    const pending = takeAiSend()
+    if (pending) ref.current(pending)
+  })
 }
 
 function replaceLast(list: AiChatMsg[], change: (m: AiChatMsg) => AiChatMsg): AiChatMsg[] {

@@ -24,6 +24,7 @@ import { backend } from '../lib/backend'
 import { getState } from '../lib/store'
 import { openLink } from '../lib/openLink'
 import { BrandMark } from './BrandMark'
+import { NoteAnnotations } from './NoteAnnotations'
 
 /** 选中文字后可以做的三种 AI 写作 */
 export type AiWriteKind = 'summarize' | 'rewrite' | 'expand' | 'custom'
@@ -306,6 +307,70 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     document.addEventListener('mousedown', close, true)
     return () => document.removeEventListener('mousedown', close, true)
   }, [palette])
+  /** 划线批注（T-53）：选区非空且非输入态时，正文右缘浮出「批注」pin */
+  const [annoPin, setAnnoPin] = useState<{ x: number; y: number; quote: string } | null>(null)
+  /** 批注输入浮卡的草稿（null = 关闭）；quote 在 pin 点击 / Ctrl+Shift+M 时刻定格 */
+  const [annoDraft, setAnnoDraft] = useState<{ quote: string } | null>(null)
+  // 经 ref 给下面的选区跟踪读：浮卡开着时不再动 pin（也免掉打字期间的无谓重渲染）
+  const annoDraftRef = useRef(annoDraft)
+  annoDraftRef.current = annoDraft
+  // 选区跟踪：selectionchange → rAF 后取 PM 选区（编辑器持有焦点、非输入态、非空才出 pin）
+  useEffect(() => {
+    let frame = 0
+    const compute = () => {
+      frame = 0
+      if (annoDraftRef.current) return
+      const view = viewRef.current
+      if (!view || view.isDestroyed || !view.hasFocus() || view.composing) {
+        setAnnoPin(p => (p ? null : p))
+        return
+      }
+      const { from, to } = view.state.selection
+      const quote = from === to ? '' : view.state.doc.textBetween(from, to, '\n').trim()
+      if (!quote) {
+        setAnnoPin(p => (p ? null : p))
+        return
+      }
+      const at = view.coordsAtPos(from)
+      const next = {
+        x: Math.min(view.dom.getBoundingClientRect().right + 12, window.innerWidth - 36),
+        y: Math.max(8, Math.min(at.top, window.innerHeight - 36)),
+        quote,
+      }
+      setAnnoPin(p => (p && p.x === next.x && p.y === next.y && p.quote === next.quote ? p : next))
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(compute)
+    }
+    document.addEventListener('selectionchange', schedule)
+    return () => {
+      document.removeEventListener('selectionchange', schedule)
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+  // 快捷键 Ctrl+Shift+M：呼出当前选区的批注输入（无选区时不动）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.altKey || e.metaKey || !e.ctrlKey || !e.shiftKey) return
+      if (e.key !== 'm' && e.key !== 'M') return
+      const view = viewRef.current
+      if (!view || view.isDestroyed) return
+      const { from, to } = view.state.selection
+      const quote = from === to ? '' : view.state.doc.textBetween(from, to, '\n').trim()
+      if (!quote) return
+      e.preventDefault()
+      setAnnoDraft({ quote })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  // 换文档重建：划线 pin 与未保存的批注草稿随旧文档作废
+  useEffect(() => {
+    setAnnoPin(null)
+    setAnnoDraft(null)
+  }, [path, rebuildKey])
+  // FloatCard 以 onClose 为 effect 依赖（挂载聚焦 / 外点关闭监听）：传稳定引用，避免每次渲染重跑
+  const closeAnnoDraft = useCallback(() => setAnnoDraft(null), [])
   const [aiInput, setAiInput] = useState<{ x: number; y: number } | null>(null)
   const markdownRef = useRef(markdown)
   markdownRef.current = markdown
@@ -1338,6 +1403,22 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           </div>
         </div>
       )}
+      {annoPin && !annoDraft && (
+        <button
+          type="button"
+          aria-label="批注选中文字"
+          title="批注（Ctrl+Shift+M）"
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => setAnnoDraft({ quote: annoPin.quote })}
+          className="nova-fade-in fixed z-90 flex h-7 w-7 items-center justify-center rounded-full border border-line bg-panel text-muted shadow-card transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+          style={{ left: annoPin.x, top: annoPin.y }}
+        >
+          <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2.5 3.5h11v7.5h-5.5L5.5 13v-2H2.5z" />
+          </svg>
+        </button>
+      )}
+      <NoteAnnotations path={path} draft={annoDraft} onDraftClose={closeAnnoDraft} />
     </div>
   )
 })
