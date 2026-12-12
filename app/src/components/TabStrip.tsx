@@ -1,5 +1,6 @@
-import { useEffect, useRef, type DragEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { cls, detachToMain, moveTabToRight, reorderTab, type Tab } from '../lib/store'
+import { decodeBlockDrag, BLOCK_MIME } from '../lib/blockDnd'
 
 interface Props {
   /** 列2 文档标签条（PRD §0.2）：主列（Tab 对象）或右列（路径清单） */
@@ -19,6 +20,8 @@ interface Props {
   onCloseMain?(id: number): void
   onClosePath?(path: string): void
   onNew?(): void
+  /** T-88：块拖到标签上释放 = 该标签文档末尾插入块（App 弹确认浮层后落盘）；只收 Markdown 文档 */
+  onBlockDrop?(path: string, md: string): void
   className?: string
 }
 
@@ -39,6 +42,7 @@ function ChromeTab({
   onDragStart,
   onDragOver,
   onDrop,
+  blockOn,
 }: {
   label: string
   on: boolean
@@ -52,6 +56,8 @@ function ChromeTab({
   onDragStart(e: DragEvent<HTMLDivElement>): void
   onDragOver(e: DragEvent<HTMLDivElement>): void
   onDrop(e: DragEvent<HTMLDivElement>): void
+  /** T-88：有块悬停在上方（高亮释放目标） */
+  blockOn?: boolean
 }) {
   return (
     <div
@@ -83,6 +89,7 @@ function ChromeTab({
           ? 'z-10 -mb-px flex-none border-line bg-paper text-ink before:absolute before:inset-x-2 before:top-0 before:h-0.5 before:bg-accent'
           : 'border-transparent text-muted opacity-65 hover:bg-hover hover:opacity-100',
         showSep && 'after:absolute after:inset-y-2 after:-left-1 after:w-px after:bg-line hover:after:opacity-0',
+        blockOn && 'ring-1 ring-accent ring-inset bg-accent-soft',
       )}
     >
       {on && (
@@ -131,7 +138,7 @@ function ChromeTab({
  * 主列承载 Tab 对象（历史/换位语义不变）；右列（pane 变体）是窄条，只有路径清单。
  * 跨列拖拽与统一标签条同语义：同列排序、落到另一列条 = 换列。
  */
-export function TabStrip({ variant, tabs, activeId, activePath, dirty, paneDirty, titleOf, onActivate, onActivatePath, onCloseMain, onClosePath, onNew, className }: Props) {
+export function TabStrip({ variant, tabs, activeId, activePath, dirty, paneDirty, titleOf, onActivate, onActivatePath, onCloseMain, onClosePath, onNew, onBlockDrop, className }: Props) {
   const isMain = variant === 'main'
   const list = isMain ? (tabs as Tab[]) : []
   const paths = isMain ? list.map(t => t.path) : (tabs as string[])
@@ -198,6 +205,25 @@ export function TabStrip({ variant, tabs, activeId, activePath, dirty, paneDirty
     const rect = e.currentTarget.getBoundingClientRect()
     reorderTab(p, targetPath, e.clientX > rect.left + rect.width / 2, side)
   }
+  // ---------- T-88：块拖到标签上的释放目标（悬停高亮，释放经 App 确认浮层落盘） ----------
+  const [blockTarget, setBlockTarget] = useState<string | null>(null)
+  const isMdPath = (p: string) => /\.md$/i.test(p)
+  const chipBlockOver = (e: DragEvent<HTMLDivElement>, path: string) => {
+    if (!onBlockDrop || !isMdPath(path) || !e.dataTransfer.types.includes(BLOCK_MIME)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    setBlockTarget(path)
+  }
+  /** true = 这次 drop 是块插入（已处理），标签换位逻辑不再接手 */
+  const chipBlockDrop = (e: DragEvent<HTMLDivElement>, path: string): boolean => {
+    const payload = decodeBlockDrag(e.dataTransfer.getData(BLOCK_MIME))
+    if (!payload) return false
+    e.preventDefault()
+    e.stopPropagation()
+    setBlockTarget(null)
+    if (isMdPath(path) && onBlockDrop) onBlockDrop(path, payload.md)
+    return true
+  }
   /** 落在组内空白（含组尾）：落到另一列的条 = 换列；同列 = 挪到队尾 */
   const groupDrop = (side: 'left' | 'right') => (e: DragEvent<HTMLDivElement>) => {
     const p = e.dataTransfer.getData(TAB_MIME)
@@ -217,8 +243,17 @@ export function TabStrip({ variant, tabs, activeId, activePath, dirty, paneDirty
       e.dataTransfer.setData(SIDE_MIME, side)
       e.dataTransfer.effectAllowed = 'move'
     },
-    onDragOver: chipDragOver,
-    onDrop: chipDrop(path, side),
+    onDragOver: (e: DragEvent<HTMLDivElement>) => {
+      chipBlockOver(e, path)
+      chipDragOver(e)
+    },
+    onDrop: (e: DragEvent<HTMLDivElement>) => {
+      if (chipBlockDrop(e, path)) return
+      chipDrop(path, side)(e)
+    },
+    onDragLeave: () => {
+      if (blockTarget === path) setBlockTarget(null)
+    },
   })
 
   return (
@@ -247,6 +282,7 @@ export function TabStrip({ variant, tabs, activeId, activePath, dirty, paneDirty
                   onActivate={() => onActivate?.(tab.id)}
                   onClose={() => onCloseMain?.(tab.id)}
                   {...chipProps(tab.path, 'left')}
+                  blockOn={blockTarget === tab.path}
                 />
               )
             })
@@ -264,6 +300,7 @@ export function TabStrip({ variant, tabs, activeId, activePath, dirty, paneDirty
                   onActivate={() => onActivatePath?.(p)}
                   onClose={() => onClosePath?.(p)}
                   {...chipProps(p, 'right')}
+                  blockOn={blockTarget === p}
                 />
               )
             })}

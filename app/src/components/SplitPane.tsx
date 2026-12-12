@@ -90,7 +90,7 @@ export function SplitPane({ root, path, titleOf, metas, focusSeq, linkFormat, pa
 
   // 给 store.closeRightTab / closeSplit 的句柄：先落盘这一篇，失败（冲突）时 store 不收起
   useEffect(() => {
-    setPaneEditor({ flush: flushNow })
+    setPaneEditor({ flush: flushNow, appendBlock: md => editorRef.current?.appendBlock(md) ?? false })
     return () => {
       setPaneEditor(null)
       setPaneDirty(false)

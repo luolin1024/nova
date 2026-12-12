@@ -1,20 +1,27 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { backend, type ActivityView, type ProjectView, type Priority, type TaskStatus, type TaskView } from '../../lib/backend'
+import { backend, onAgentTask, type ActivityView, type ProjectView, type Priority, type TaskStatus, type TaskView } from '../../lib/backend'
 import { cls, toast } from '../../lib/store'
 import {
   PROJECT_TEMPLATES,
   PRIORITY_LABELS,
   PROJECT_STATUS_LABELS,
   TASK_STATUS_LABELS,
+  addDays,
+  agentBadge,
+  agentPrompt,
   breakdownPrompt,
-  isDue,
+  diffDays,
+  dueReminderText,
+  ganttRows,
   isOverdue,
+  monthCounts,
   monthGrid,
   parseSuggestions,
   priorityPrompt,
   summaryPrompt,
   taskTree,
   today,
+  weekDays,
   type Suggestion,
   type TaskNode,
 } from '../../lib/projects'
@@ -62,22 +69,24 @@ function useProjectData(root: string) {
   return { projects, tasks, listError, refresh }
 }
 
-/** T-57 到期提醒：任务带到期日且到期未清 → 系统通知（渲染层 HTML5 Notification，Electron 壳直达原生气泡）。
- * 每任务每会话最多一条；权限未询问时在有到期任务那天申请。 */
+/** T-57 到期提醒：3 天内将到期 / 今天到期 / 已过期未清 → 系统通知（渲染层 HTML5 Notification，Electron 壳直达原生气泡）。
+ * 每任务每文案每会话最多一条；权限未询问时在有到期任务那天申请。 */
 function useDueReminders(tasks: TaskView[] | null) {
   const seen = useRef<Set<string>>(new Set())
   useEffect(() => {
     if (!tasks) return
     const t0 = today()
-    const due = tasks.filter(t => isDue(t, t0) && !seen.current.has(t.id))
+    const due = tasks
+      .map(t => ({ t, body: dueReminderText(t, t0) }))
+      .filter((x): x is { t: TaskView; body: string } => !!x.body && !seen.current.has(`${x.t.id}|${x.body}`))
     if (due.length === 0) return
-    for (const t of due) seen.current.add(t.id)
+    for (const x of due) seen.current.add(`${x.t.id}|${x.body}`)
     if (!('Notification' in window)) return
     const fire = () => {
       if (Notification.permission !== 'granted') return
       // ponytail: 提醒仅在应用开着时触发（无后台轮询）；跨会话静默，够用再上主进程常驻
-      for (const t of due.slice(0, 5)) {
-        const n = new Notification('任务到期', { body: t.due_date < t0 ? `${t.title}（已过期 ${t.due_date}）` : `${t.title}（今天到期）` })
+      for (const x of due.slice(0, 5)) {
+        const n = new Notification('任务到期', { body: x.body })
         n.onclick = () => window.focus()
       }
     }
@@ -99,6 +108,9 @@ const TASK_DOT: Record<string, string> = {
   done: 'bg-accent',
   cancelled: 'bg-line',
 }
+
+/** Agent 回填徽标（T-57）：tasks.agent_status 的展示名 */
+const AGENT_BADGE_LABELS: Record<string, string> = { running: 'Agent 运行中', done: 'Agent 已完成', failed: 'Agent 失败', killed: 'Agent 已停止' }
 
 function StatusChip({ status }: { status: string }) {
   const labels = status in TASK_STATUS_LABELS ? TASK_STATUS_LABELS : PROJECT_STATUS_LABELS
@@ -216,6 +228,32 @@ export function ProjectsView({ root, metas, onOpenDoc }: Props) {
   const { projects, tasks, listError, refresh } = useProjectData(root)
   const [openId, setOpenId] = useState<string | null>(null)
   useDueReminders(tasks)
+  /** T-57 Agent 执行联动：订阅 `agent-task` 终态事件，把结果回填派过活的任务卡（只读现有命令结果） */
+  const tasksRef = useRef(tasks)
+  tasksRef.current = tasks
+  useEffect(() => {
+    let stop: (() => void) | null = null
+    let disposed = false
+    void onAgentTask(p => {
+      if (p.type !== 'done' && p.type !== 'failed' && p.type !== 'killed') return
+      const hit = (tasksRef.current ?? []).find(t => t.agent_status === `running:${p.task_id}`)
+      if (!hit) return
+      backend
+        .taskPatch(root, hit.id, { agent_status: `${p.type}:${p.task_id}` })
+        .then(() => {
+          refresh()
+          toast(p.type === 'done' ? `Agent 已完成：${hit.title}` : `Agent ${p.type === 'failed' ? '失败' : '已停止'}：${hit.title}`)
+        })
+        .catch(e => toast(e instanceof Error ? e.message : String(e)))
+    }).then(un => {
+      if (disposed) un()
+      else stop = un
+    })
+    return () => {
+      disposed = true
+      stop?.()
+    }
+  }, [root, refresh])
   /** 新建项目的模板选择（T-57：模板 = 预置任务清单） */
   const [tplId, setTplId] = useState('')
   /** 新建项目的行内输入（不用 window.prompt：WebView2 脚本对话框不可靠，行内即达也更符合 2 秒直达） */
@@ -477,7 +515,7 @@ function MyTasks({ root, tasks, onChanged }: { root: string; tasks: TaskView[]; 
 
 // ---------- 项目详情页 ----------
 
-const TABS = ['看板', '日历', '时间线', '文档', 'AI 助手', '运行'] as const
+const TABS = ['看板', '甘特', '日历', '时间线', '文档', 'AI 助手', '运行'] as const
 type Tab = (typeof TABS)[number]
 
 function ProjectDetail({
@@ -622,6 +660,20 @@ function ProjectDetail({
         )}
       </div>
 
+      {/* 成员（T-57 只读预留）：真协作后置，先看得到名单 */}
+      <div className="mt-1.5 flex items-center gap-2 text-caption">
+        <span className="flex-none text-faint">成员：</span>
+        {project.members.length === 0 ? (
+          <span className="text-faint">暂无（团队协作后置，字段已预留）</span>
+        ) : (
+          project.members.map(m => (
+            <span key={m} className="rounded-full border border-line bg-panel px-2 py-0.5 text-muted">
+              {m}
+            </span>
+          ))
+        )}
+      </div>
+
       <div role="tablist" aria-label="项目分区" className="mt-5 flex gap-1 border-b border-line-soft">
         {TABS.map(t => (
           <button
@@ -644,6 +696,7 @@ function ProjectDetail({
       {tab === '日历' && <CalendarView tasks={tasks} />}
       {tab === '时间线' && <Timeline root={root} project={project} />}
       {tab === '文档' && <DocsArea root={root} project={project} metas={metas} onChanged={onChanged} onOpenDoc={onOpenDoc} />}
+      {tab === '甘特' && <GanttView tasks={tasks} />}
       {tab === 'AI 助手' && <AiAssistant root={root} project={project} tasks={tasks} onChanged={onChanged} />}
       {tab === '运行' && (
         <RunPanel root={root} project={project} tasks={tasks} taskId={runTaskId} onTaskIdChange={setRunTaskId} onChanged={onChanged} onOpenDoc={onOpenDoc} />
@@ -787,7 +840,7 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
   )
 }
 
-/** 看板卡（T-57）：拖拽 = 状态/排序、合法流转按钮、父卡折叠头、过期日期红标 */
+/** 看板卡（T-57）：拖拽 = 状态/排序、合法流转按钮、父卡折叠头、过期日期红标、派给 Agent */
 function TaskCard({
   root,
   task,
@@ -814,6 +867,17 @@ function TaskCard({
   childCount?: number
   nested?: boolean
 }) {
+  /** T-57 Agent 执行联动：「派给 Agent」走现有 cli 派活 rpc（agent_spawn），快照 id 回填任务卡 */
+  const [spawning, setSpawning] = useState(false)
+  const badge = agentBadge(task.agent_status)
+  const dispatchAgent = () => {
+    setSpawning(true)
+    backend
+      .agentSpawn(root, agentPrompt(task))
+      .then(v => backend.taskPatch(root, task.id, { agent_status: `running:${v.id}` }).then(onChanged))
+      .catch(e => err(e))
+      .finally(() => setSpawning(false))
+  }
   return (
     <div
       draggable
@@ -845,6 +909,32 @@ function TaskCard({
             className="flex-none text-caption text-faint tabular-nums hover:text-accent-ink"
           >
             {open ? '▾' : '▸'} {childCount}
+          </button>
+        )}
+        {badge && (
+          <span
+            className={cls(
+              'flex-none rounded-full px-1.5 py-0.5 text-caption',
+              badge.state === 'running'
+                ? 'bg-accent-soft text-accent-ink'
+                : badge.state === 'failed'
+                  ? 'bg-danger-soft text-danger'
+                  : 'border border-line bg-panel text-muted',
+            )}
+            title={badge.state === 'running' ? 'Agent 运行中（全局运行坞可查看步骤）' : AGENT_BADGE_LABELS[badge.state]}
+          >
+            {badge.state === 'running' && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent align-middle" />}
+            {AGENT_BADGE_LABELS[badge.state]}
+          </span>
+        )}
+        {badge?.state !== 'running' && (
+          <button
+            type="button"
+            disabled={spawning}
+            onClick={dispatchAgent}
+            className="flex-none text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-accent-ink disabled:opacity-40"
+          >
+            {spawning ? '派活中…' : '派给 Agent'}
           </button>
         )}
         <span className="min-w-0 flex-1 text-small text-ink">{task.title}</span>
@@ -958,12 +1048,22 @@ function AddChild({ root, parent, onAdded }: { root: string; parent: TaskView; o
   )
 }
 
-// ---------- 日历（月视图自绘：6×7 格子按 due_date 落任务） ----------
+// ---------- 日历（周/月/年三视图自绘：按 due_date 落格，点格子过滤下方清单，零新依赖） ----------
+
+type CalMode = '周' | '月' | '年'
 
 function CalendarView({ tasks }: { tasks: TaskView[] }) {
-  const now = new Date()
-  const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() + 1 })
-  const grid = useMemo(() => monthGrid(ym.y, ym.m), [ym])
+  const todayStr = today()
+  const [mode, setMode] = useState<CalMode>('月')
+  /** 漫游锚点（ISO 日期）：周视图取其所在周，月视图取年月，年视图只取年份 */
+  const [anchor, setAnchor] = useState(todayStr)
+  /** 点选的格子：周/月 = 日期，年 = 'YYYY-MM'；再点取消 */
+  const [picked, setPicked] = useState('')
+  const year = Number(anchor.slice(0, 4))
+  const month = Number(anchor.slice(5, 7))
+  const week = useMemo(() => weekDays(anchor), [anchor])
+  const grid = useMemo(() => monthGrid(year, month), [year, month])
+  const counts = useMemo(() => monthCounts(tasks, year), [tasks, year])
   const byDate = useMemo(() => {
     const map = new Map<string, TaskView[]>()
     for (const t of tasks) {
@@ -974,61 +1074,204 @@ function CalendarView({ tasks }: { tasks: TaskView[] }) {
     }
     return map
   }, [tasks])
-  const mark = today()
-  const shift = (delta: number) =>
-    setYm(({ y, m }) => {
-      const next = m + delta
-      return { y: y + Math.floor((next - 1) / 12), m: ((next - 1 + 12) % 12) + 1 }
-    })
+  const pickedTasks = useMemo(
+    () => (picked ? tasks.filter(t => t.due_date && (mode === '年' ? t.due_date.startsWith(picked) : t.due_date === picked)) : []),
+    [picked, tasks, mode],
+  )
+  const switchMode = (m: CalMode) => {
+    setMode(m)
+    setPicked('')
+  }
+  const shift = (delta: number) => {
+    if (mode === '周') setAnchor(a => addDays(a, delta * 7))
+    else if (mode === '月') {
+      const next = month + delta
+      const [ny, nm] = [year + Math.floor((next - 1) / 12), ((next - 1 + 12) % 12) + 1]
+      setAnchor(`${ny}-${String(nm).padStart(2, '0')}-01`)
+    } else setAnchor(a => `${Number(a.slice(0, 4)) + delta}${a.slice(4)}`)
+  }
+  const pick = (key: string) => setPicked(cur => (cur === key ? '' : key))
+  /** 周/月共用的日格子：日期号 + 当日到期任务（点 = 过滤清单） */
+  const dayCell = (date: string, dim: boolean) => {
+    const items = byDate.get(date) ?? []
+    return (
+      <button
+        key={date}
+        type="button"
+        data-date={date}
+        aria-pressed={picked === date}
+        onClick={() => pick(date)}
+        className={cls(
+          'min-h-20 border-b border-r border-line-soft p-1 text-left transition-colors duration-(--nova-duration-fast) ease-standard',
+          dim ? 'bg-paper-soft/60' : 'hover:bg-hover',
+          date === todayStr && 'bg-accent-soft/30',
+          picked === date && 'ring-1 ring-inset ring-accent',
+        )}
+      >
+        <span className={cls('text-caption tabular-nums', date === todayStr ? 'font-semibold text-accent-ink' : dim ? 'text-faint' : 'text-muted')}>
+          {Number(date.slice(8))}
+        </span>
+        {items.map(t => (
+          <span key={t.id} title={`${t.title}（${TASK_STATUS_LABELS[t.status]}）`} className="mt-0.5 flex w-full items-center gap-1 rounded-xs px-1 py-0.5 text-caption text-ink">
+            <span className={cls('h-1.5 w-1.5 flex-none rounded-full', TASK_DOT[t.status] ?? 'bg-faint')} />
+            <span className="min-w-0 truncate">{t.title}</span>
+          </span>
+        ))}
+      </button>
+    )
+  }
+  const label = mode === '周' ? `${week[0]} ~ ${week[6]}` : mode === '月' ? `${year} 年 ${month} 月` : `${year} 年`
   return (
     <div className="mt-4" aria-label="日历">
       <div className="mb-2 flex items-center gap-2">
-        <button type="button" aria-label="上个月" onClick={() => shift(-1)} className="rounded-sm px-2 py-0.5 text-muted hover:bg-hover hover:text-ink">
+        <button type="button" aria-label={mode === '年' ? '上一年' : '上一格'} onClick={() => shift(-1)} className="rounded-sm px-2 py-0.5 text-muted hover:bg-hover hover:text-ink">
           ‹
         </button>
-        <span className="text-title font-semibold text-ink tabular-nums">
-          {ym.y} 年 {ym.m} 月
-        </span>
-        <button type="button" aria-label="下个月" onClick={() => shift(1)} className="rounded-sm px-2 py-0.5 text-muted hover:bg-hover hover:text-ink">
+        <span className="text-title font-semibold text-ink tabular-nums">{label}</span>
+        <button type="button" aria-label={mode === '年' ? '下一年' : '下一格'} onClick={() => shift(1)} className="rounded-sm px-2 py-0.5 text-muted hover:bg-hover hover:text-ink">
           ›
         </button>
-        <span className="ml-2 text-caption text-faint">按任务的截止日期展示</span>
-      </div>
-      <div className="grid grid-cols-7 border-t border-l border-line-soft text-caption text-faint">
-        {['一', '二', '三', '四', '五', '六', '日'].map(w => (
-          <div key={w} className="border-b border-r border-line-soft px-2 py-1">
-            {w}
-          </div>
-        ))}
-        {grid.map(d => {
-          const inMonth = d.slice(0, 7) === `${ym.y}-${String(ym.m).padStart(2, '0')}`
-          const items = byDate.get(d) ?? []
-          return (
-            <div
-              key={d}
-              data-date={d}
-              className={cls(
-                'min-h-20 border-b border-r border-line-soft p-1',
-                !inMonth && 'bg-paper-soft/60',
-                d === mark && 'bg-accent-soft/30',
-              )}
+        <span className="ml-auto flex gap-1">
+          {(['周', '月', '年'] as CalMode[]).map(m => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              onClick={() => switchMode(m)}
+              className={cls('rounded-sm px-2 py-0.5 text-caption transition-colors duration-(--nova-duration-fast) ease-standard', mode === m ? 'bg-accent-soft font-medium text-accent-ink' : 'text-muted hover:bg-hover hover:text-ink')}
             >
-              <span className={cls('text-caption tabular-nums', d === mark ? 'font-semibold text-accent-ink' : inMonth ? 'text-muted' : 'text-faint')}>
-                {Number(d.slice(8))}
-              </span>
-              {items.map(t => (
-                <div
-                  key={t.id}
-                  title={`${t.title}（${TASK_STATUS_LABELS[t.status]}）`}
-                  className="mt-0.5 flex w-full items-center gap-1 truncate rounded-xs px-1 py-0.5 text-left text-caption text-ink"
-                >
+              {m}
+            </button>
+          ))}
+        </span>
+        <span className="text-caption text-faint">按截止日期展示，点格子过滤</span>
+      </div>
+      {(mode === '周' || mode === '月') && (
+        <div className="grid grid-cols-7 border-t border-l border-line-soft text-caption text-faint">
+          {['一', '二', '三', '四', '五', '六', '日'].map(w => (
+            <div key={w} className="border-b border-r border-line-soft px-2 py-1">
+              {w}
+            </div>
+          ))}
+          {mode === '周' ? week.map(d => dayCell(d, false)) : grid.map(d => dayCell(d, d.slice(0, 7) !== `${year}-${String(month).padStart(2, '0')}`))}
+        </div>
+      )}
+      {mode === '年' && (
+        <div className="grid grid-cols-4 gap-2" data-year={year}>
+          {counts.map((n, i) => {
+            const key = `${year}-${String(i + 1).padStart(2, '0')}`
+            return (
+              <button
+                key={key}
+                type="button"
+                data-month={key}
+                aria-pressed={picked === key}
+                onClick={() => pick(key)}
+                className={cls(
+                  'rounded-md border border-line-soft p-2 text-left transition-colors duration-(--nova-duration-fast) ease-standard',
+                  n === 0 ? 'bg-paper-soft' : n < 3 ? 'bg-accent-soft/30' : n < 6 ? 'bg-accent-soft/60' : 'bg-accent-soft',
+                  picked === key && 'border-accent ring-1 ring-inset ring-accent',
+                )}
+              >
+                <span className="text-small font-medium text-ink">{i + 1} 月</span>
+                <span className="ml-1 text-caption text-faint tabular-nums">{n} 条到期</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {picked && (
+        <div className="mt-3 rounded-md border border-line bg-panel p-2" aria-label="选中格子任务">
+          <div className="mb-1 flex items-center gap-2">
+            <span className="text-caption font-medium text-muted">
+              {mode === '年' ? `${Number(picked.slice(5, 7))} 月` : picked} 到期：{pickedTasks.length} 条
+            </span>
+            <button type="button" onClick={() => setPicked('')} className="ml-auto text-caption text-faint hover:text-accent-ink">
+              清除
+            </button>
+          </div>
+          {pickedTasks.length === 0 ? (
+            <p className="text-caption text-faint">这格没有到期任务。</p>
+          ) : (
+            <ul>
+              {pickedTasks.map(t => (
+                <li key={t.id} className="flex items-center gap-2 border-b border-line-soft py-1 text-small text-ink last:border-b-0">
                   <span className={cls('h-1.5 w-1.5 flex-none rounded-full', TASK_DOT[t.status] ?? 'bg-faint')} />
-                  <span className="min-w-0 truncate">{t.title}</span>
-                </div>
+                  <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                  <span className="flex-none text-caption text-faint">{TASK_STATUS_LABELS[t.status]}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------- 甘特（T-57：到期日时间线，自绘 div 条形 + 横向滚动，零新依赖） ----------
+
+const GANTT_DAY_PX = 28
+/** 条形配色（late 优先）：与 TASK_DOT 同一状态口径 */
+const GANTT_BAR: Record<string, string> = { todo: 'bg-faint', doing: 'bg-accent', done: 'bg-accent-soft', cancelled: 'bg-line' }
+
+function GanttView({ tasks }: { tasks: TaskView[] }) {
+  const todayStr = today()
+  const { first, total, rows } = useMemo(() => ganttRows(tasks, todayStr), [tasks, todayStr])
+  if (rows.length === 0) return <p className="mt-4 text-small text-faint">给任务设「到期日」（或开始日）后，这里按天画甘特条。</p>
+  /** 月份刻度：窗口内每个 1 号 */
+  const ticks: { offset: number; label: string }[] = []
+  for (let i = 0; i < total; i++) {
+    const d = addDays(first, i)
+    if (d.endsWith('-01')) ticks.push({ offset: i, label: `${Number(d.slice(5, 7))}月` })
+  }
+  const todayOffset = Math.min(Math.max(0, diffDays(first, todayStr)), total - 1)
+  return (
+    <div className="mt-4" aria-label="甘特时间线">
+      <div className="mb-2 flex items-center gap-3 text-caption text-faint">
+        <span className="inline-flex items-center gap-1">
+          <span aria-hidden className="h-2 w-4 rounded-xs bg-accent" />进行中
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span aria-hidden className="h-2 w-4 rounded-xs bg-danger" />已过期未清
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span aria-hidden className="h-2 w-4 rounded-xs bg-accent-soft" />已完成
+        </span>
+        <span className="ml-auto">按天一格，左右滚动查看</span>
+      </div>
+      <div className="flex overflow-hidden rounded-md border border-line-soft">
+        <div className="w-36 flex-none border-r border-line-soft">
+          <div className="h-6 border-b border-line-soft" />
+          {rows.map(({ task }) => (
+            <div key={task.id} className="flex h-8 items-center border-b border-line-soft px-1.5 last:border-b-0">
+              <span className="min-w-0 truncate text-caption text-ink" title={task.title}>
+                {task.title}
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1 overflow-x-auto">
+          <div className="relative" style={{ width: total * GANTT_DAY_PX }}>
+            <div className="relative h-6 border-b border-line-soft">
+              {ticks.map(tk => (
+                <span key={`${tk.label}-${tk.offset}`} className="absolute top-1 text-caption text-faint tabular-nums" style={{ left: tk.offset * GANTT_DAY_PX + 2 }}>
+                  {tk.label}
+                </span>
               ))}
             </div>
-          )
-        })}
+            <div aria-hidden className="absolute bottom-0 top-6 z-10 w-px bg-warning" style={{ left: todayOffset * GANTT_DAY_PX + GANTT_DAY_PX / 2 }} />
+            {rows.map(({ task, offset, span, late }) => (
+              <div key={task.id} className="relative h-8 border-b border-line-soft last:border-b-0">
+                <div
+                  className={cls('absolute top-2 h-3.5 rounded-xs', late ? 'bg-danger' : GANTT_BAR[task.status] ?? 'bg-faint')}
+                  style={{ left: offset * GANTT_DAY_PX + 1, width: Math.max(span * GANTT_DAY_PX - 2, GANTT_DAY_PX - 2) }}
+                  title={`${task.title}：${task.start_date || task.due_date} → ${task.due_date || task.start_date}`}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   )

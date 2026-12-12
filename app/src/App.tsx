@@ -97,6 +97,8 @@ import {
   sync,
   titleOf,
   toast,
+  appendBlockToDoc,
+  flushPane,
   toggle,
   toggleAiDock,
   toggleCol1,
@@ -110,6 +112,7 @@ import {
   vaultName,
   versionStarKey,
 } from './lib/store'
+import { appendBlock } from './lib/blockDnd'
 import { isWebPath } from './lib/web'
 import { previewKind } from './lib/fileTypes'
 import { isToolPath, toolKind } from './lib/tabLayout'
@@ -921,6 +924,8 @@ function Shell() {
   const openCiteHandoff = useCallback((target: string, heading: string | null) => handoffToKnowledge(target, heading), [])
   /** AI 写入确认（划线场景）：kind/text 留档供行批注反馈重跑（裁定补充节 2 批注入口在 DiffView review 模式） */
   const [aiDiff, setAiDiff] = useState<{ title: string; before: string; after: string; kind: AiWriteKind; text: string } | null>(null)
+  /** T-88 跨文档块拖动的确认浮层（红线：块移动写盘与 AI 写盘同门——预览 + 确认才落盘） */
+  const [blockDrop, setBlockDrop] = useState<{ targetPath: string; before: string; after: string; blockMd: string } | null>(null)
   /** 版本对比：要展示的版本与它的正文 */
   const [versionDiff, setVersionDiff] = useState<{ id: number; text: string } | null>(null)
   const [versionsOpen, setVersionsOpen] = useState(false)
@@ -989,6 +994,49 @@ function Shell() {
     [writeModel],
   )
   const aiResolve = useRef<(text: string | null) => void>(() => {})
+  // ---------- T-88 跨文档块拖动：释放候选 → 确认浮层 → 落盘 ----------
+
+  /** 文件树行 / 标签 / 另一编辑器的释放落点：先把目标未保存输入落盘，再按盘上内容出预览 */
+  const openBlockDrop = useCallback(
+    async (target: string, blockMd: string) => {
+      if (!root || !blockMd.trim()) return
+      if (path === target && !(await flush())) {
+        toast('目标这篇有未保存的更改没保存成，先处理冲突')
+        return
+      }
+      if (s.splitActive === target && !(await flushPane())) {
+        toast('目标这篇（分屏）有未保存的更改没保存成，先处理冲突')
+        return
+      }
+      try {
+        const before = (await backend.readNote(root, target)).content
+        setBlockDrop({ targetPath: target, before, after: appendBlock(before, blockMd), blockMd })
+      } catch (e) {
+        toast(`读取目标失败：${e instanceof Error ? e.message : String(e)}`)
+      }
+    },
+    [root, path, s.splitActive],
+  )
+  // 释放候选统一从 window 事件进来（编辑器 handleDrop / 文件树行 / 标签条都发同一种事件）
+  useEffect(() => {
+    const onBlockDropEvent = (e: Event) => {
+      const d = (e as CustomEvent<{ targetPath: string; blockMd: string }>).detail
+      if (d?.targetPath && d.blockMd) void openBlockDrop(d.targetPath, d.blockMd)
+    }
+    window.addEventListener('nova:block-drop', onBlockDropEvent)
+    return () => window.removeEventListener('nova:block-drop', onBlockDropEvent)
+  }, [openBlockDrop])
+  /** 确认浮层结果：null / 全部拒绝 = 取消；应用 = store 路由落盘（编辑器事务或直写盘） */
+  const confirmBlockDrop = useCallback((text: string | null) => {
+    const d = blockDropRef.current
+    setBlockDrop(null)
+    if (!d || text === null || text === d.before) return
+    void appendBlockToDoc(d.targetPath, d.blockMd).then(ok => {
+      if (ok) toast(`已把块插入「${titleOf(d.targetPath)}」末尾`)
+    })
+  }, [])
+  const blockDropRef = useRef(blockDrop)
+  blockDropRef.current = blockDrop
 
   /** 划线场景的行批注反馈（ChatReview PRD §3 反馈动作）：批注组装成追加指令重新生成草稿——
    *  同一个确认门保持打开（旧 promise 不放行），新草稿替换 after、标题改指回批注指令，
@@ -1078,6 +1126,7 @@ function Shell() {
             onReveal={p => void revealPath(p)}
             onVersions={p => openVersions(p)}
             onRevealActive={revealActiveNote}
+            onBlockDrop={(t, md) => void openBlockDrop(t, md)}
           />
         ) : null}
         {/* 列1 宽度拖柄（负责人指令①，2026-12-10）：与右槽同一 Splitter 机制，宽度 200–420 随设置落盘；AI 标签的会话列表同宽同柄 */}
@@ -1108,6 +1157,7 @@ function Shell() {
                 onActivate={id => void activateTab(id)}
                 onCloseMain={id => void closeTab(id)}
                 onNew={() => void newNote()}
+                onBlockDrop={(t, md) => void openBlockDrop(t, md)}
               />
               {/* 标签条带补白段：拖拽区（TabStrip 根可收缩 min-w-0：标签挤不下时条内滚动，三键盒恒在） */}
               <div data-tauri-drag-region className="min-w-10 flex-1 self-stretch border-b border-line bg-paper-deep" />
@@ -1315,6 +1365,7 @@ function Shell() {
                   titleOf={titleOf}
                   onActivatePath={activateRightTab}
                   onClosePath={p => void closeRightTab(p)}
+                  onBlockDrop={(t, md) => void openBlockDrop(t, md)}
                 />
                 <SplitPane
                   root={root}
@@ -1573,6 +1624,17 @@ function Shell() {
               setAiDiff(null)
               aiResolve.current(text)
             }}
+          />
+        )}
+        {/* T-88 跨文档块拖动确认浮层：插入位置（目标末尾）预览 + 确认/取消；取消什么都不写 */}
+        {blockDrop && (
+          <DiffView
+            key={`block-drop|${blockDrop.targetPath}|${blockDrop.blockMd.slice(0, 24)}`}
+            title={`插入块到「${titleOf(blockDrop.targetPath)}」（末尾）`}
+            before={blockDrop.before}
+            after={blockDrop.after}
+            mode="review"
+            onDone={confirmBlockDrop}
           />
         )}
         {/* 版本对比（只读）：「恢复此版本」走恢复流程（目标可能是右键打开的那篇，不一定是活动文档） */}

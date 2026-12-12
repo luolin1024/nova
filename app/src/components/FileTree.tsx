@@ -1,6 +1,7 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { backend, type TreeNode } from '../lib/backend'
 import { addCitation, cls, createDirIn, getState, toast } from '../lib/store'
+import { decodeBlockDrag, BLOCK_MIME } from '../lib/blockDnd'
 import { DeleteDialog } from './DeleteDialog'
 import { FloatCard } from './FloatCard'
 import { SharePanel } from './SharePanel'
@@ -31,6 +32,8 @@ interface Props {
   onVersions(path: string): void
   /** 列1 五小图标「排序」：true = 纯名称混排；false = 默认目录优先 */
   sortByName?: boolean
+  /** T-88：块拖到文件行释放 = 该文档末尾插入块（App 弹确认浮层后落盘）；只收 Markdown 文件 */
+  onBlockDrop?(path: string, md: string): void
 }
 
 
@@ -326,6 +329,7 @@ export const FileTree = memo(function FileTree({
   onToggleFavorite,
   onReveal,
   onVersions,
+  onBlockDrop,
 }: Props) {
   // 懒加载树：库根层即取（首层即取）；目录层在展开时拉（铁律无全量端点）
   const [tree, setTree] = useState<TreeNode[]>([])
@@ -346,6 +350,8 @@ export const FileTree = memo(function FileTree({
   const [menu, setMenu] = useState<{ x: number; y: number; node: TreeNode } | null>(null)
   /** 「定位当前文件」（Ctrl+Shift+R）：高亮闪烁的活动行 */
   const [revealed, setRevealed] = useState<string | null>(null)
+  /** T-88：块拖动悬停的释放目标行（高亮） */
+  const [blockTarget, setBlockTarget] = useState<string | null>(null)
   /** 分享面板（T-84）：目标路径（右键「分享…」进入；仅登录态见入口，未同步软提示在面板内） */
   const [sharing, setSharing] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -774,10 +780,36 @@ export const FileTree = memo(function FileTree({
                 e.dataTransfer.setData('application/x-nova-path', node.path)
                 e.dataTransfer.effectAllowed = 'copy'
               }}
+              {...(onBlockDrop
+                ? {
+                    onDragOver: (e: DragEvent<HTMLDivElement>) => {
+                      // T-88：块只落 Markdown 文件行（其他拖拽照旧不接）
+                      if (node.kind !== 'file' || !/\.md$/i.test(node.path) || !e.dataTransfer.types.includes(BLOCK_MIME)) return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      e.dataTransfer.dropEffect = 'copy'
+                    },
+                    onDragEnter: () => {
+                      if (node.kind === 'file' && /\.md$/i.test(node.path)) setBlockTarget(node.path)
+                    },
+                    onDragLeave: () => {
+                      if (blockTarget === node.path) setBlockTarget(null)
+                    },
+                    onDrop: (e: DragEvent<HTMLDivElement>) => {
+                      const payload = decodeBlockDrag(e.dataTransfer.getData(BLOCK_MIME))
+                      setBlockTarget(null)
+                      if (node.kind !== 'file' || !payload) return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      if (/\.md$/i.test(node.path)) onBlockDrop(node.path, payload.md)
+                    },
+                  }
+                : {})}
               className={cls(
                 'group relative flex min-h-7 items-center border-l-2 transition-colors duration-(--nova-duration-fast) ease-standard',
                 on ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-line-soft',
                 !on && (sel || revealed === node.path) && 'bg-accent-soft',
+                blockTarget === node.path && 'ring-1 ring-accent ring-inset',
               )}
             >
               {renaming === node.path ? (

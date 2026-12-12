@@ -193,3 +193,9 @@ select:focus-visible,
   right: -7px;
   background: radial-gradient(circle at 100% 0, transparent 6px, var(--nova-color-bg-canvas) 6.5px);
 }
+/* T-88 块拖动：拖起时源块半透明——PM 的 NodeSelection 给块 DOM 挂 ProseMirror-selectednode
+   （跨重绘保持），Crepe BlockService 拖柄拖动期间给视图根挂 data-dragging="true"；落点指示线
+   由 Crepe cursor 特性的 .crepe-drop-cursor 承担 */
+.ProseMirror[data-dragging='true'] .ProseMirror-selectednode {
+  opacity: 0.35;
+}

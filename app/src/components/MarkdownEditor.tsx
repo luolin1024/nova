@@ -21,6 +21,7 @@ import { findMatches } from '../lib/findMatch'
 import { findFullwidthDouble, wikiInsertRange } from '../lib/editorInput'
 import { rankNotes, type NoteRef } from '../lib/noteMatch'
 import { formatLinkInsert, type LinkFormat } from '../lib/links'
+import { decodeBlockDrag, encodeBlockDrag, BLOCK_MIME } from '../lib/blockDnd'
 import { decodeAssetUrl, isRelativeImageSrc, stripAssetUrls, toAssetUrl } from '../lib/assets'
 import { backend } from '../lib/backend'
 import { getState } from '../lib/store'
@@ -97,6 +98,11 @@ export interface MarkdownEditorHandle {
    * 不当作新的用户编辑；正在显示的未格式化正文在下一次真实修改时按原样上报，保存时再次格式化。
    */
   syncBaseline: (markdown: string) => void
+  /**
+   * 把块 Markdown 解析后插入文档末尾（T-88 跨文档块移动的落点）；走编辑器事务，可撤销。
+   * 返回 false = 编辑器未就绪，块没进文档——调用方必须提示重试，不得改走直写盘（会盖掉编辑器内容）。
+   */
+  appendBlock: (md: string) => boolean
 }
 
 interface Props {
@@ -417,6 +423,19 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
         tr.setSelection(TextSelection.create(tr.doc, from + text.length))
         view.dispatch(tr)
         view.focus()
+      },
+      // T-88：块 Markdown 解析后插入文档末尾（跨文档块移动落点）；未就绪返回 false，绝不静默丢块
+      appendBlock: (md: string): boolean => {
+        const view = viewRef.current
+        const parser = parserRef.current
+        if (!view || view.isDestroyed || !parser) return false
+        try {
+          view.dispatch(view.state.tr.insert(view.state.doc.content.size, parser(md).content).scrollIntoView())
+        } catch {
+          return false
+        }
+        view.focus()
+        return true
       },
     }),
     [],
@@ -899,6 +918,44 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
 
     // 拖柄拖动（Crepe BlockService → PM 原生 BlockDrag）：dropCursor 画出落点插入指示
     const dropCursorPlugin = $prose(() => dropCursor())
+    // T-88：别篇文档拖来的块落进本编辑器时不走 PM 原生跨视图复制插入——块移动写盘与 AI 写盘
+    // 同一红线（Diff 预览 + 确认），改派确认浮层（nova:block-drop → App）；同文档释放仍交 PM 原生重排
+    const blockDropGate = $prose(
+      () =>
+        new Plugin({
+          props: {
+            handleDrop: (_view, event) => {
+              const payload = decodeBlockDrag(event.dataTransfer?.getData(BLOCK_MIME) ?? null)
+              if (!payload || payload.path === docPathRef.current) return false
+              event.preventDefault()
+              window.dispatchEvent(new CustomEvent('nova:block-drop', { detail: { targetPath: docPathRef.current, blockMd: payload.md } }))
+              return true
+            },
+          },
+        }),
+    )
+    // T-88 拖起会话：Crepe BlockService 在手柄上的 dragstart 先跑（设 view.dragging、text/plain 与
+    // view.dom[data-dragging]），这里的 document 冒泡监听随后补写 Nova 负载（源路径 + 块 Markdown）。
+    // 源块半透明不挂 JS：NodeSelection 本身让 PM 给块 DOM 加 ProseMirror-selectednode 且跨重绘保持，
+    // 配合 data-dragging 用纯 CSS 表达（见 index.css）。手柄挂在编辑器 root 内，root.contains 判定来源实例。
+    const onBlockDragStart = (e: DragEvent) => {
+      const view = viewRef.current
+      const root = rootRef.current
+      if (!view || view.isDestroyed || !root || !e.dataTransfer) return
+      const target = e.target instanceof Element ? e.target : null
+      const handle = target?.closest('.milkdown-block-handle')
+      if (!handle || !root.contains(handle)) return
+      const dragging = view.dragging as { slice?: Slice; node?: { node: PmNode; from: number } } | null
+      if (!dragging?.slice) return
+      const blockNode = view.state.schema.topNodeType.create(null, dragging.node ? dragging.node.node : dragging.slice.content)
+      try {
+        const md = serializerRef.current?.(blockNode)
+        if (md?.trim()) e.dataTransfer.setData(BLOCK_MIME, encodeBlockDrag({ path: docPathRef.current, md }))
+      } catch {
+        // 序列化失败：只剩 PM 原生 text/plain，跨文档释放落空；文档内重排不受影响
+      }
+    }
+    document.addEventListener('dragstart', onBlockDragStart)
     // 只订阅真实的文档变化（docChanged 事务）；失焦时立即序列化
     const changeTracker = $prose(
       () =>
@@ -925,7 +982,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     // ADR-058：Milkdown 自带 upload 插件会把粘贴的图片文件用 blob URL 直插文档（落盘不可复现），
     // 置空它的 uploader——粘贴图片统一走 Nova 的管线（落盘 attachments/ 后按相对路径插入）
     crepe.editor.config(ctx => ctx.update(uploadConfig.key, prev => ({ ...prev, uploader: async () => [] })))
-    crepe.editor.config(novaFormatConfig).use(novaHtmlImg).use(wikiDecorations).use(calloutDecorations).use(mermaidDecorations).use(findDecorations).use(changeTracker).use(normalizeImages).use(novaFormat).use(dropCursorPlugin)
+    crepe.editor.config(novaFormatConfig).use(novaHtmlImg).use(wikiDecorations).use(calloutDecorations).use(mermaidDecorations).use(findDecorations).use(changeTracker).use(normalizeImages).use(novaFormat).use(dropCursorPlugin).use(blockDropGate)
     root.appendChild(Object.assign(document.createElement('style'), { textContent: novaFormatCss }))
 
     const gotoHeading = (text: string) => {
@@ -1033,6 +1090,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     return () => {
       destroyed = true
       apiRef.current = null
+      // T-88 拖起会话：摘掉 document 级监听
+      document.removeEventListener('dragstart', onBlockDragStart)
       // 先取视图注销查找登记，再清引用（验收打回①：先置空的话 forgetFindView 恒拿不到视图）
       const view = viewRef.current
       viewRef.current = null

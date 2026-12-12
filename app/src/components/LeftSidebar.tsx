@@ -38,6 +38,8 @@ interface Props {
   onVersions(path: string): void
   /** 定位当前文件（五小图标工具条 + Ctrl+Shift+R 同一动作） */
   onRevealActive(): void
+  /** T-88：块拖到文件树文件行释放（确认浮层落盘） */
+  onBlockDrop?(path: string, md: string): void
 }
 
 /** 星标收藏面板（A1 语义沿用：点击打开，行尾星取消） */
@@ -149,6 +151,7 @@ export function LeftSidebar({
   onReveal,
   onVersions,
   onRevealActive,
+  onBlockDrop,
 }: Props) {
   /** 排序（五小图标之一）：默认 = 目录优先（目录树既有序）；切换 = 纯名称混排。会话态 */
   const [sortByName, setSortByName] = useState(false)
@@ -225,6 +228,7 @@ export function LeftSidebar({
             onToggleFavorite={onToggleFavorite}
             onReveal={onReveal}
             onVersions={onVersions}
+            onBlockDrop={onBlockDrop}
           />
         )}
         {pane === 'log' && (

@@ -1120,7 +1120,10 @@ fn task_move_status(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErro
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, to) = (param_str(p, "id")?, param_str(p, "to")?);
-    to_value(app.db().with(&root, |c| projects::move_task_status(c, &root, &id, &to)))
+    let task = app.db().with(&root, |c| projects::move_task_status(c, &root, &id, &to))?;
+    // 发射点收尾（T-57 工作流联动）：状态变更事件登记工作流 + 实时推送（与 task_patch 同型）
+    automation::dispatch_and_launch(app, &root, automation::EVT_TASK_UPDATED, &task.id);
+    to_plain(task)
 }
 
 /// task_reorder → projects::reorder_task

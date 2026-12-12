@@ -39,6 +39,7 @@ import { scheduleCloudAutoSync } from './sync/cloudIo'
 import { WEB_PREFIX, annotationsMarkdown, isWebPath, pageFileName, pageMarkdown, webLabel, webUrl, type WebAnnoItem, type WebAnnoList, type WebTabState } from './web'
 import { previewKind, relativeMarkdownLink } from './fileTypes'
 import { rememberRecentOpen } from './recentOpens'
+import { appendBlock as appendBlockMd } from './blockDnd'
 
 /**
  * 应用状态：一个普通的可变对象 + useSyncExternalStore，不引入状态库。
@@ -425,8 +426,8 @@ export function dismissToast(): void {
 // ---------- 编辑器上报与自动保存 ----------
 
 /** 当前编辑器实例（MarkdownEditor 的 ref），由 App 的 ref 回调写入 */
-let editor: { flush(): Promise<string>; syncBaseline?(markdown: string): void; insertMarkdown?(text: string): void } | null = null
-export function setEditor(handle: { flush(): Promise<string>; syncBaseline?(markdown: string): void; insertMarkdown?(text: string): void } | null): void {
+let editor: { flush(): Promise<string>; syncBaseline?(markdown: string): void; insertMarkdown?(text: string): void; appendBlock?(md: string): boolean } | null = null
+export function setEditor(handle: { flush(): Promise<string>; syncBaseline?(markdown: string): void; insertMarkdown?(text: string): void; appendBlock?(md: string): boolean } | null): void {
   editor = handle
 }
 
@@ -1880,8 +1881,8 @@ export async function deleteAiConversation(root: string, convId: number): Promis
 // 先收右列那个标签，杜绝同文件双视图写竞争。单列是默认；右列由用户拖出来，关空即收（标题栏整条随收）。
 
 /** 右列编辑器的句柄（与主编辑器独立，flush 各自上报；只有活动中的那篇挂编辑器）；false = 有更改没能落盘 */
-let paneEditor: { flush(): Promise<boolean> } | null = null
-export function setPaneEditor(handle: { flush(): Promise<boolean> } | null): void {
+let paneEditor: { flush(): Promise<boolean>; appendBlock?(md: string): boolean } | null = null
+export function setPaneEditor(handle: { flush(): Promise<boolean>; appendBlock?(md: string): boolean } | null): void {
   paneEditor = handle
 }
 
@@ -1890,11 +1891,48 @@ export function setPaneDirty(dirty: boolean): void {
   if (state.paneDirty !== dirty) set({ paneDirty: dirty })
 }
 
-async function flushPane(): Promise<boolean> {
+export async function flushPane(): Promise<boolean> {
   try {
     return (await paneEditor?.flush()) ?? true
   } catch {
     return true // 编辑器尚未就绪：没有可落盘的新内容
+  }
+}
+
+/**
+ * T-88 跨文档块拖动：把块 Markdown 落到目标文档末尾（确认浮层通过后调用）。
+ * 目标在主列/右列挂着编辑器 → 走编辑器事务（可撤销，随后照常自动保存）；
+ * 其余（没打开的文档）→ 读盘追加 + 带哈希保存（S3 冲突口径同 insertFileLink）。
+ * false = 没写成（编辑器未就绪 / 盘上冲突 / 读取失败），调用方提示，块不丢内容（还在确认浮层那一步的意图里）。
+ */
+export async function appendBlockToDoc(target: string, blockMd: string): Promise<boolean> {
+  const s = state
+  if (!s.root) return false
+  if (activeTab(s)?.path === target && editor?.appendBlock) {
+    if (!editor.appendBlock(blockMd)) {
+      toast('目标文档还在装载，请重新拖放一次')
+      return false
+    }
+    return true
+  }
+  if (s.splitActive === target && paneEditor?.appendBlock) {
+    if (!paneEditor.appendBlock(blockMd)) {
+      toast('目标文档还在装载，请重新拖放一次')
+      return false
+    }
+    return true
+  }
+  try {
+    const r = await backend.readNote(s.root, target)
+    const saved = await backend.saveNote(s.root, target, appendBlockMd(r.content, blockMd), r.hash)
+    if (saved.conflict) {
+      toast('目标笔记刚被外部修改过，块没有写入；请重新拖放')
+      return false
+    }
+    return true
+  } catch (e) {
+    toast(`插入失败：${e instanceof Error ? e.message : String(e)}`)
+    return false
   }
 }
 

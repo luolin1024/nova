@@ -165,8 +165,8 @@ pub struct TaskView {
     pub parent_id: String,
     pub created_at: i64,
     pub updated_at: i64,
+    pub sort_order: i64,
 }
-
 #[derive(Clone, Debug)]
 struct TaskRow {
     id: String,
@@ -180,9 +180,9 @@ struct TaskRow {
     parent_id: String,
     created_at: i64,
     updated_at: i64,
+    sort_order: i64,
 }
-
-const TASK_SQL: &str = "SELECT id, project_id, title, notes, status, priority, start_date, due_date, parent_id, created_at, updated_at FROM tasks";
+const TASK_SQL: &str = "SELECT id, project_id, title, notes, status, priority, start_date, due_date, parent_id, sort_order, created_at, updated_at FROM tasks";
 
 fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
     Ok(TaskRow {
@@ -195,8 +195,9 @@ fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
         start_date: r.get(6)?,
         due_date: r.get(7)?,
         parent_id: r.get(8)?,
-        created_at: r.get(9)?,
-        updated_at: r.get(10)?,
+        sort_order: r.get(9)?,
+        created_at: r.get(10)?,
+        updated_at: r.get(11)?,
     })
 }
 
@@ -212,11 +213,23 @@ impl TaskRow {
             start_date: self.start_date.clone(),
             due_date: self.due_date.clone(),
             parent_id: self.parent_id.clone(),
+            sort_order: self.sort_order,
             created_at: self.created_at,
             updated_at: self.updated_at,
         }
     }
 }
+
+/// 列尾顺位：(vault_root, project_id, status) 一列内当前最大 sort_order + 1（空列从 0 起）
+fn next_order(conn: &Connection, root: &str, project_id: &str, status: &str) -> Res<i64> {
+    conn.query_row(
+        "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM tasks WHERE vault_root = ?1 AND project_id = ?2 AND status = ?3",
+        params![root, project_id, status],
+        |r| r.get(0),
+    )
+    .map_err(str_err)
+}
+
 
 /// 时间线里的一条（payload 是写入时的 JSON：事件相关字段随 kind 而定）
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -433,12 +446,13 @@ pub fn create_task(
         }
     }
     let now = now_secs();
+    let order = next_order(conn, root, project_id, "todo")?;
     let id = new_id("tk");
     let tx = conn.unchecked_transaction().map_err(str_err)?;
     tx.execute(
-        "INSERT INTO tasks (id, vault_root, project_id, title, notes, priority, due_date, parent_id, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-        params![id, root, project_id, title, notes.trim(), priority, due_date, parent_id, now],
+        "INSERT INTO tasks (id, vault_root, project_id, title, notes, priority, due_date, parent_id, sort_order, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+        params![id, root, project_id, title, notes.trim(), priority, due_date, parent_id, order, now],
     )
     .map_err(str_err)?;
     record(&tx, root, project_id, "task_changed", serde_json::json!({ "event": "created", "title": title }))?;
@@ -533,6 +547,14 @@ pub fn patch_task(conn: &Connection, root: &str, id: &str, patch: TaskPatch) -> 
     }
     let now = now_secs();
     let tx = conn.unchecked_transaction().map_err(str_err)?;
+    // 归属调整时旧项目也要留痕（任务离开了这个项目）
+    let moved_from = patch.project_id.as_deref().filter(|p| *p != row.project_id).map(|_| row.project_id.clone());
+    // 归属调整 = 换列：先算新列列尾顺位再挪（主 UPDATE 落库后算会把自身算进去）
+    let new_order = if moved_from.is_some() {
+        Some(next_order(&tx, root, patch.project_id.as_deref().unwrap_or_default(), &row.status)?)
+    } else {
+        None
+    };
     tx.execute(
         "UPDATE tasks SET title = COALESCE(?2, title), notes = COALESCE(?3, notes), priority = COALESCE(?4, priority),
          start_date = COALESCE(?5, start_date), due_date = COALESCE(?6, due_date), project_id = COALESCE(?7, project_id),
@@ -549,8 +571,9 @@ pub fn patch_task(conn: &Connection, root: &str, id: &str, patch: TaskPatch) -> 
         ],
     )
     .map_err(str_err)?;
-    // 归属调整时旧项目也要留痕（任务离开了这个项目）
-    let moved_from = patch.project_id.as_deref().filter(|p| *p != row.project_id).map(|_| row.project_id.clone());
+    if let Some(order) = new_order {
+        tx.execute("UPDATE tasks SET sort_order = ?2 WHERE id = ?1", params![id, order]).map_err(str_err)?;
+    }
     if let Some(from) = &moved_from {
         record(&tx, root, from, "task_changed", serde_json::json!({ "event": "moved_out", "title": row.title }))?;
     }
@@ -569,7 +592,7 @@ pub fn patch_task(conn: &Connection, root: &str, id: &str, patch: TaskPatch) -> 
     Ok(get_task(conn, id)?.ok_or_else(|| "任务不存在或已删除".to_string())?)
 }
 
-/// 看板拖拽的唯一通道：只改状态，不做列内排序（PRD）。任务有归属时写 status_changed
+/// 看板拖拽的唯一通道：只改状态并落到目标列列尾（T-57 排序语义）。任务有归属时写 status_changed
 pub fn move_task_status(conn: &Connection, root: &str, id: &str, to: &str) -> Res<TaskView> {
     let row = get_task(conn, id)?.ok_or_else(|| "任务不存在或已删除".to_string())?;
     if to == row.status {
@@ -578,9 +601,47 @@ pub fn move_task_status(conn: &Connection, root: &str, id: &str, to: &str) -> Re
     if !can_transition_task(&row.status, to) {
         return Err(status_text(&row.status, to));
     }
+    let order = next_order(conn, root, &row.project_id, to)?;
     let tx = conn.unchecked_transaction().map_err(str_err)?;
-    tx.execute("UPDATE tasks SET status = ?2, updated_at = ?3 WHERE id = ?1", params![id, to, now_secs()]).map_err(str_err)?;
+    tx.execute("UPDATE tasks SET status = ?2, sort_order = ?3, updated_at = ?4 WHERE id = ?1", params![id, to, order, now_secs()])
+        .map_err(str_err)?;
     record(&tx, root, &row.project_id, "status_changed", serde_json::json!({ "from": row.status, "to": to, "title": row.title }))?;
+    tx.commit().map_err(str_err)?;
+    Ok(get_task(conn, id)?.ok_or_else(|| "任务不存在或已删除".to_string())?)
+}
+
+/// 看板列内排序（T-57）：id 移到 before_id 之前；before_id 空 = 列尾。同列内 0..n 全量重排，
+/// 不动 updated_at（排序不是内容变更，不写时间线）。跨列拒绝：跨列走 move_task_status。
+pub fn reorder_task(conn: &Connection, root: &str, id: &str, before_id: &str) -> Res<TaskView> {
+    let row = get_task(conn, id)?.ok_or_else(|| "任务不存在或已删除".to_string())?;
+    let before_id = before_id.trim();
+    if before_id == id {
+        return Ok(row); // 落在自己身上：原位不动
+    }
+    let mut column: Vec<String> = {
+        let mut stmt = conn
+            .prepare(&format!("{TASK_SQL} WHERE vault_root = ?1 AND project_id = ?2 AND status = ?3 ORDER BY sort_order, rowid"))
+            .map_err(str_err)?;
+        let rows = stmt
+            .query_map(params![root, row.project_id, row.status], |r| r.get::<_, String>(0))
+            .map_err(str_err)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(str_err)?
+    };
+    let pos = column.iter().position(|x| x == id).ok_or_else(|| "任务不存在或已删除".to_string())?;
+    column.remove(pos);
+    let insert_at = if before_id.is_empty() {
+        column.len()
+    } else {
+        column
+            .iter()
+            .position(|x| x == before_id)
+            .ok_or_else(|| format!("排序目标与任务不在同一列：{before_id}"))?
+    };
+    column.insert(insert_at, id.to_string());
+    let tx = conn.unchecked_transaction().map_err(str_err)?;
+    for (i, tid) in column.iter().enumerate() {
+        tx.execute("UPDATE tasks SET sort_order = ?2 WHERE id = ?1", params![tid, i as i64]).map_err(str_err)?;
+    }
     tx.commit().map_err(str_err)?;
     Ok(get_task(conn, id)?.ok_or_else(|| "任务不存在或已删除".to_string())?)
 }
@@ -874,6 +935,12 @@ pub async fn task_delete(handle: tauri::AppHandle, root: String, id: String) -> 
 pub async fn task_move_status(handle: tauri::AppHandle, root: String, id: String, to: String) -> Result<TaskView, String> {
     crate::state::authorize_root(&handle, &root)?;
     state::blocking(handle, move |app| app.db().with(&root, |c| move_task_status(c, &root, &id, &to))).await
+}
+
+#[tauri::command]
+pub async fn task_reorder(handle: tauri::AppHandle, root: String, id: String, before_id: String) -> Result<TaskView, String> {
+    crate::state::authorize_root(&handle, &root)?;
+    state::blocking(handle, move |app| app.db().with(&root, |c| reorder_task(c, &root, &id, &before_id))).await
 }
 
 #[tauri::command]
@@ -1314,5 +1381,60 @@ mod tests {
         // 置空解绑
         let v = patch_project(&conn, "/v", &p.id, ProjectPatch { repo_path: Some("  ".into()), ..Default::default() }).unwrap();
         assert_eq!(v.repo_path, "", "置空即解绑");
+    }
+
+    // ---------- 看板列内排序（T-57） ----------
+
+    /// 列内顺序 = sort_order 升序（建任务追加列尾、拖拽重排 0..n、刷新后保持）
+    #[test]
+    fn reorder_sorts_within_column_and_persists() {
+        let conn = mem();
+        let p = proj(&conn, "/v", "甲");
+        let a = task(&conn, "/v", &p.id, "A");
+        let b = task(&conn, "/v", &p.id, "B");
+        let c = task(&conn, "/v", &p.id, "C");
+        let col = |conn: &Connection| -> Vec<String> {
+            let mut stmt = conn.prepare(&format!("{TASK_SQL} WHERE vault_root = '/v' AND project_id = ?1 AND status = 'todo' ORDER BY sort_order, rowid")).unwrap();
+            let rows = stmt.query_map([&p.id], |r| r.get::<_, String>(0)).unwrap();
+            rows.collect::<rusqlite::Result<Vec<_>>>().unwrap()
+        };
+        // 新建追加列尾（不挤到旧任务前面）
+        assert_eq!(col(&conn), vec![a.id.clone(), b.id.clone(), c.id.clone()]);
+        // C 拖到 A 前面：0..n 全量重排，刷新（重读）保持
+        reorder_task(&conn, "/v", &c.id, &a.id).unwrap();
+        assert_eq!(col(&conn), vec![c.id.clone(), a.id.clone(), b.id.clone()]);
+        // 列尾（before_id 空）
+        reorder_task(&conn, "/v", &c.id, "").unwrap();
+        assert_eq!(col(&conn), vec![a.id.clone(), b.id.clone(), c.id.clone()]);
+        // 落在自己身上 = 原位不动；不存在的目标拒绝且列序不变
+        assert_eq!(reorder_task(&conn, "/v", &a.id, &a.id).unwrap().id, a.id);
+        let e = reorder_task(&conn, "/v", &a.id, "tk-无").unwrap_err();
+        assert_eq!(e, "排序目标与任务不在同一列：tk-无");
+        assert_eq!(col(&conn), vec![a.id.clone(), b.id.clone(), c.id.clone()]);
+        // 排序不动 updated_at（不是内容变更）
+        let before = get_task(&conn, &b.id).unwrap().unwrap().updated_at;
+        reorder_task(&conn, "/v", &b.id, &a.id).unwrap();
+        assert_eq!(get_task(&conn, &b.id).unwrap().unwrap().updated_at, before);
+        // 任务不存在
+        assert_eq!(reorder_task(&conn, "/v", "tk-无", "").unwrap_err(), "任务不存在或已删除");
+    }
+
+    /// 排序按列隔离：跨列的 sort_order 互不干扰；换状态/换项目落到新列列尾
+    #[test]
+    fn sort_order_is_scoped_per_column_and_moves_reappend() {
+        let conn = mem();
+        let p1 = proj(&conn, "/v", "甲");
+        let p2 = proj(&conn, "/v", "乙");
+        let a = task(&conn, "/v", &p1.id, "A");
+        let b = task(&conn, "/v", &p1.id, "B");
+        // B 换到 doing：落到 doing 列列尾（todo 只剩 A），todo 列序不受干扰
+        move_task_status(&conn, "/v", &b.id, "doing").unwrap();
+        assert_eq!(get_task(&conn, &b.id).unwrap().unwrap().sort_order, 0);
+        // 归属调整：A 挪到项目乙 → 乙的 todo 列列尾
+        patch_task(&conn, "/v", &a.id, TaskPatch { project_id: Some(p2.id.clone()), ..Default::default() }).unwrap();
+        assert_eq!(get_task(&conn, &a.id).unwrap().unwrap().sort_order, 0);
+        // 跨列重排拒绝（跨列走 move_task_status）
+        let e = reorder_task(&conn, "/v", &b.id, &a.id).unwrap_err();
+        assert_eq!(e, format!("排序目标与任务不在同一列：{}", a.id));
     }
 }

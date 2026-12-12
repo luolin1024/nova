@@ -5,15 +5,23 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   PROJECT_TEMPLATES,
+  addDays,
+  agentBadge,
+  agentPrompt,
   breakdownPrompt,
+  diffDays,
+  dueReminderText,
+  ganttRows,
   isDue,
   isOverdue,
+  monthCounts,
   monthGrid,
   parseSuggestions,
   priorityPrompt,
   summaryPrompt,
   taskTree,
   today,
+  weekDays,
   type Suggestion,
 } from './projects.ts'
 import type { ProjectView, TaskView } from './backend.ts'
@@ -31,6 +39,7 @@ const proj = (over: Partial<ProjectView> = {}): ProjectView => ({
   created_at: 1_765_000_000,
   updated_at: 1_765_000_000,
   ...over,
+  members: [],
 })
 
 const task = (title: string, over: Partial<TaskView> = {}): TaskView => ({
@@ -45,6 +54,7 @@ const task = (title: string, over: Partial<TaskView> = {}): TaskView => ({
   parent_id: '',
   sort_order: 0,
   created_at: 0,
+  agent_status: '',
   updated_at: 0,
   ...over,
 })
@@ -185,4 +195,74 @@ test('project templates have unique ids and non-empty task lists', () => {
     assert.ok(t.tasks.length >= 2, `${t.id} 至少两条预置任务`)
     assert.ok(t.tasks.every(s => s.trim().length > 0))
   }
+})
+
+// ---------- T-57 后半：周·年视图 / 甘特 / 到期前提醒 / Agent 派活 ----------
+
+test('addDays and diffDays are calendar-exact across month boundaries', () => {
+  assert.equal(addDays('2026-01-31', 1), '2026-02-01')
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01')
+  assert.equal(addDays('2026-03-01', -1), '2026-02-28')
+  assert.equal(diffDays('2026-12-01', '2026-12-31'), 30)
+  assert.equal(diffDays('2026-12-31', '2026-12-01'), -30)
+})
+
+test('weekDays returns the monday-first week containing the anchor', () => {
+  const week = weekDays('2026-12-09') // 周三
+  assert.equal(week.length, 7)
+  assert.equal(week[0], '2026-12-07') // 周一
+  assert.equal(week[6], '2026-12-13') // 周日
+  assert.ok(week.includes('2026-12-09'))
+  // 周一锚点 = 自身开头
+  assert.deepEqual(weekDays('2026-12-07'), week)
+})
+
+test('monthCounts buckets due dates by month for the year heat grid', () => {
+  const tasks = [task('a', { due_date: '2026-01-05' }), task('b', { due_date: '2026-01-20' }), task('c', { due_date: '2026-03-02' }), task('d', { due_date: '2025-12-31' })]
+  const counts = monthCounts(tasks, 2026)
+  assert.deepEqual(counts, [2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+  assert.deepEqual(monthCounts([], 2026), new Array(12).fill(0))
+})
+
+test('ganttRows lays out bars in a padded window and skips undated tasks', () => {
+  const rows = ganttRows(
+    [task('p', { due_date: '2026-12-10', status: 'done' }), task('q', { start_date: '2026-12-05', due_date: '2026-12-09' }), task('r', { due_date: '2026-12-20', priority: 'high' }), task('s', {})],
+    '2026-12-12',
+  )
+  assert.equal(rows.first, '2026-12-04') // 最早 12-05 前一天
+  assert.equal(rows.total, 18) // 12-04 … 12-21（最晚 12-20 后一天）
+  assert.equal(rows.rows.length, 3, '无日期任务不画')
+  const p = rows.rows.find(r => r.task.title === 'p')!
+  assert.deepEqual([p.offset, p.span], [6, 1], '只带到期日 = 当天一格')
+  assert.equal(p.late, false, 'done 不算过期')
+  const q = rows.rows.find(r => r.task.title === 'q')!
+  assert.deepEqual([q.offset, q.span], [1, 5], '开始→到期 = 区间条')
+  assert.equal(q.late, true, '过期未清 = late')
+  const r = rows.rows.find(r => r.task.title === 'r')!
+  assert.equal(r.late, false, '未到期')
+  // 过期未清 = late
+  const late = ganttRows([task('x', { due_date: '2026-12-01' })], '2026-12-12').rows[0]
+  assert.equal(late.late, true)
+})
+
+test('dueReminderText covers advance window due-day and overdue', () => {
+  const open = (due: string) => task('x', { due_date: due })
+  assert.equal(dueReminderText(open('2026-12-16'), '2026-12-12'), null, '3 天窗外不提醒')
+  assert.equal(dueReminderText(open('2026-12-15'), '2026-12-12'), 'x（3 天后到期）', '窗沿正好 3 天')
+  assert.equal(dueReminderText(open('2026-12-14'), '2026-12-12'), 'x（2 天后到期）')
+  assert.equal(dueReminderText(open('2026-12-13'), '2026-12-12'), 'x（1 天后到期）')
+  assert.equal(dueReminderText(open('2026-12-01'), '2026-12-12'), 'x（已过期 2026-12-01）')
+  assert.equal(dueReminderText(task('y', { due_date: '2026-12-10', status: 'done' }), '2026-12-12'), null, '已清不提醒')
+  assert.equal(dueReminderText(task('z', { due_date: '' }), '2026-12-12'), null, '无到期日不提醒')
+})
+
+test('agentBadge parses state id pairs and agentPrompt builds the dispatch text', () => {
+  assert.equal(agentBadge(''), null)
+  assert.equal(agentBadge('garbage'), null)
+  assert.equal(agentBadge('nope:agt-1'), null)
+  assert.deepEqual(agentBadge('running:agt-9'), { state: 'running', id: 'agt-9' })
+  assert.deepEqual(agentBadge('done:agt-9'), { state: 'done', id: 'agt-9' })
+  const t = task('重构索引', { notes: '先跑基准', due_date: '2026-12-20' })
+  assert.equal(agentPrompt(t), '任务：重构索引\n到期：2026-12-20\n备注：先跑基准')
+  assert.equal(agentPrompt(task('裸任务')), '任务：裸任务')
 })

@@ -197,3 +197,101 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
   { id: 'project-retro', name: '项目复盘', tasks: ['回顾目标与实际结果', '收集过程数据与反馈', '总结做得好与待改进', '沉淀改进行动项'] },
 ]
 
+
+// ---------- T-57 后半：周·年视图 / 甘特 / 到期前提醒 / Agent 派活 ----------
+
+/** ISO 日期 ±n 天（本地时区安全：先拆字段再走 UTC 差值，避开夏令时跳变） */
+export function addDays(date: string, n: number): string {
+  const [y, m, d] = date.split('-').map(Number)
+  const t = new Date(Date.UTC(y, m - 1, d + n))
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`
+}
+
+/** 两个 ISO 日期相差几天（to - from） */
+export function diffDays(from: string, to: string): number {
+  const [fy, fm, fd] = from.split('-').map(Number)
+  const [ty, tm, td] = to.split('-').map(Number)
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000)
+}
+
+/** 周视图的 7 个格子（周一开头，anchor 所在周），与 monthGrid 同一 ISO 口径 */
+export function weekDays(anchor: string): string[] {
+  const [y, m, d] = anchor.split('-').map(Number)
+  const shift = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7
+  const monday = addDays(anchor, -shift)
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i))
+}
+
+/** 年视图热力（T-57）：某年 12 个月各自的到期任务数（下标 0..11 = 1..12 月） */
+export function monthCounts(tasks: Pick<TaskView, 'due_date'>[], year: number): number[] {
+  const counts: number[] = new Array(12).fill(0)
+  const prefix = String(year)
+  for (const t of tasks) {
+    if (t.due_date?.startsWith(prefix)) counts[Number(t.due_date.slice(5, 7)) - 1]++
+  }
+  return counts
+}
+
+/** 甘特一行：条形从 offset 天起画 span 天；late = 有到期日且已过期未清 */
+export interface GanttRow {
+  task: TaskView
+  offset: number
+  span: number
+  late: boolean
+}
+
+/** 甘特布局：有开始日或到期日的任务各一行；时间窗 = 最早日期前一天 … 最晚日期后一天。
+ * 只画条形不排程（PRD：甘特 = 到期日可视化，不是排期工具）。 */
+export function ganttRows(tasks: TaskView[], todayStr: string): { first: string; total: number; rows: GanttRow[] } {
+  const dated = tasks
+    .filter(t => t.start_date || t.due_date)
+    .map(t => {
+      const begin = t.start_date || t.due_date!
+      const end = t.due_date || t.start_date!
+      return { t, begin, end }
+    })
+  if (dated.length === 0) return { first: todayStr, total: 3, rows: [] }
+  let min = dated[0].begin
+  let max = dated[0].end
+  for (const r of dated) {
+    if (r.begin < min) min = r.begin
+    if (r.end > max) max = r.end
+  }
+  const first = addDays(min, -1)
+  const total = diffDays(first, addDays(max, 1)) + 1
+  const rows = dated.map(({ t, begin, end }) => ({
+    task: t,
+    offset: diffDays(first, begin),
+    span: diffDays(begin, end) + 1,
+    late: isOverdue(t, todayStr),
+  }))
+  return { first, total, rows }
+}
+
+/** 到期前提醒的天数窗：提前 3 天起，到期当天与过期未清持续算（每会话每任务一条） */
+export const REMINDER_ADVANCE_DAYS = 3
+
+/** 到期提醒文案（T-57）：null = 不提醒。命中 = 3 天内将到期 / 今天到期 / 已过期，均未清。 */
+export function dueReminderText(t: Pick<TaskView, 'due_date' | 'status' | 'title'>, todayStr: string): string | null {
+  if (!isDue(t, todayStr)) {
+    const open = t.status !== 'done' && t.status !== 'cancelled'
+    const left = t.due_date && open ? diffDays(todayStr, t.due_date) : 0
+    if (left < 1 || left > REMINDER_ADVANCE_DAYS) return null
+    return `${t.title}（${left} 天后到期）`
+  }
+  return t.due_date < todayStr ? `${t.title}（已过期 ${t.due_date}）` : `${t.title}（今天到期）`
+}
+
+/** tasks.agent_status 的约定值（T-57 Agent 执行联动）：'' | '<state>:<agent_task_id>'，state ∈ running/done/failed/killed */
+export function agentBadge(agentStatus: string): { state: 'running' | 'done' | 'failed' | 'killed'; id: string } | null {
+  const i = agentStatus.indexOf(':')
+  if (i <= 0) return null
+  const state = agentStatus.slice(0, i)
+  const id = agentStatus.slice(i + 1)
+  return state === 'running' || state === 'done' || state === 'failed' || state === 'killed' ? { state, id } : null
+}
+
+/** 派活文本（现有 cli 派活 rpc 的 task 参数）：标题 + 到期日 + 备注；只读红线由网关白名单兜底 */
+export function agentPrompt(t: Pick<TaskView, 'title' | 'notes' | 'due_date'>): string {
+  return [`任务：${t.title}`, t.due_date && `到期：${t.due_date}`, t.notes && `备注：${t.notes}`].filter(Boolean).join('\n')
+}

@@ -494,6 +494,8 @@ export interface ProjectView {
   start_date: string
   due_date: string
   tags: string[]
+  /** 团队成员（T-57 只读预留）：JSON 数组，命令面无写路径——真协作后置 */
+  members: string[]
   /** 关联代码仓库（Agent Gateway）：仅 claude 运行时使用，置空即解绑 */
   repo_path: string
   created_at: number
@@ -512,6 +514,8 @@ export interface TaskView {
   parent_id: string
   /** 看板列内顺序（T-57）：(project_id, status) 一列内 0..n，拖拽持久化 */
   sort_order: number
+  /** Agent 执行联动回填（T-57）：'' | '<state>:<agent_task_id>'，只写现有 agent 命令的结果 */
+  agent_status: string
   created_at: number
   updated_at: number
 }
@@ -550,6 +554,8 @@ export interface TaskPatch {
   start_date?: string
   due_date?: string
   project_id?: string
+  /** Agent 状态标记回填（T-57 派活按钮）：`running:<id>` / `done:<id>` … */
+  agent_status?: string
 }
 
 // ---------- Work OS 第一闭环（docs/architecture/work-os.md §F/§G；与 orchestrator.rs 的 serde 结构一一对应） ----------
@@ -1057,8 +1063,10 @@ let demoSyncPrev: NoteMeta[] = []
 /** 演示库的目录树单层（与 sidecar get_tree 同语义：children 不下发） */
 function demoTreeLayer(dir: string): TreeNode[] {
   const layerOf = (nodes: TreeNode[], at: string): TreeNode[] | null => {
+    // 库根层 = 顶层清单；此前根层误回第一个目录的 children，浏览器预览里 pages/ 永远不可见
+    if (at === '') return nodes.map(({ children: _, ...rest }) => rest)
     for (const n of nodes) {
-      if (n.kind === 'dir' && (n.path === at || at === '')) {
+      if (n.kind === 'dir' && n.path === at) {
         return (n.children ?? []).map(({ children: _, ...rest }) => rest)
       }
       if (n.kind === 'dir') {
