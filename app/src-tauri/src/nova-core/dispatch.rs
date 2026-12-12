@@ -1530,6 +1530,53 @@ fn skills_sync_vault(app: &App, home: &Path, p: &Value) -> Result<Value, RpcErro
     to_plain(synced)
 }
 
+// ---- Skills Workflow（T-61 技能编排：定义/执行/历史，库内 .nova/workflows/）----
+
+/// skills_workflow_list → orchestrator::wf_list（定义都是小 JSON 全量读；坏文件汇总 errors）
+fn skills_workflow_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_plain(orchestrator::wf_list(&root))
+}
+
+/// skills_workflow_save → orchestrator::wf_save（校验 + 原子写；新建与编辑同一入口）
+fn skills_workflow_save(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let def = from_param::<orchestrator::WfDef>(p, "def")?;
+    to_value(orchestrator::wf_save(&root, &def).map(|_| ()))
+}
+
+/// skills_workflow_delete → orchestrator::wf_delete（定义与运行历史同删）
+fn skills_workflow_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(orchestrator::wf_delete(&root, &param_str(p, "name")?).map(|_| ()))
+}
+
+/// skills_workflow_run → orchestrator::workflow_run（登记 running 立即返回；后台线程执行，
+/// 逐步进度与终态走 `workflow-progress` 事件；home 供技能提示词通道定位 skills/ 基准目录）
+fn skills_workflow_run(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_plain(orchestrator::workflow_run(app, home, &root, &param_str(p, "name")?))
+}
+
+/// skills_workflow_runs → orchestrator::wf_load_runs（时间正序落盘；前端倒序展示）
+fn skills_workflow_runs(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_plain(orchestrator::wf_load_runs(&root, &param_str(p, "name")?))
+}
+
+/// skills_workflow_rerun → orchestrator::workflow_rerun（失败步续跑并覆盖后续记录）
+fn skills_workflow_rerun(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let step_index = param_u64(p, "step_index")? as usize;
+    to_plain(orchestrator::workflow_rerun(app, home, &root, &param_str(p, "name")?, &param_str(p, "run_id")?, step_index))
+}
+
 // ---- 插件系统 v0（ADR-052：清单校验/安装卸载 + 按插件 id 隔离的设置存储） ----
 
 /// plugin_list → plugin::list_dir
@@ -2180,6 +2227,13 @@ fn build_table() -> HashMap<&'static str, Handler> {
     // 内置本地向量模型（真实现，不再壳依赖）
     put("ai_local_model_status", ai_local_model_status);
     put("ai_local_model_download", ai_local_model_download);
+    // 技能编排工作流（T-61：定义/执行/历史，库内 .nova/workflows/）
+    put("skills_workflow_list", skills_workflow_list);
+    put("skills_workflow_save", skills_workflow_save);
+    put("skills_workflow_delete", skills_workflow_delete);
+    put("skills_workflow_run", skills_workflow_run);
+    put("skills_workflow_runs", skills_workflow_runs);
+    put("skills_workflow_rerun", skills_workflow_rerun);
     // 壳依赖（明确错误码）
     put("pick_folder", shell_bound);
     put("check_update", shell_bound);

@@ -7,6 +7,7 @@ import { revealTarget } from './reveal'
 import type { McpConfirmEvent, McpServerConfig, McpServerView } from './mcp'
 import type { PluginInfo, PluginManifest } from './plugins/manifest'
 import type { SkillsList } from './skills'
+import type { WfList, WfProgress, WfRunRec, WorkflowDef } from './workflows'
 import type { CloudPullResponse, CloudPushResponse, CloudPushRevision, CloudStateResponse } from './sync/cloud'
 import type { ShareStatusResp } from './share'
 import type { WebAnnoList, WebTabState } from './web'
@@ -469,6 +470,7 @@ export type { McpConfirmEvent, McpServerConfig, McpServerView } from './mcp'
 
 /** Skills 本地技能（N3b）：类型权威实现在 `src-tauri/src/skills.rs` */
 export type { SkillView, SkillsList } from './skills'
+export type { WfList, WfProgress, WfRunRec, WorkflowDef } from './workflows'
 
 /** AI 面板徽标（`mcp_status`）：就绪 Server 数与可见工具数 */
 export interface McpSummary {
@@ -2225,6 +2227,38 @@ export const backend = {
     return invoke<void>('skills_uninstall', { id })
   },
 
+  // ---------- 技能编排工作流（T-61）：定义/执行/历史，库内 .nova/workflows/ ----------
+
+  /** 全量工作流清单（坏定义文件汇总 errors） */
+  skillsWorkflowList(root: string): Promise<WfList> {
+    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
+    return invoke<WfList>('skills_workflow_list', { root })
+  },
+  /** 保存（新建/编辑同一入口）：Rust 侧同一道校验 + 原子写 */
+  skillsWorkflowSave(root: string, def: WorkflowDef): Promise<void> {
+    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
+    return invoke<void>('skills_workflow_save', { root, def })
+  },
+  skillsWorkflowDelete(root: string, name: string): Promise<void> {
+    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
+    return invoke<void>('skills_workflow_delete', { root, name })
+  },
+  /** 发起运行：立即返回 running 记录；逐步进度与终态经 onWorkflowProgress 推送 */
+  skillsWorkflowRun(root: string, name: string): Promise<WfRunRec> {
+    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
+    return invoke<WfRunRec>('skills_workflow_run', { root, name })
+  },
+  /** 运行历史（时间正序；前端倒序展示） */
+  skillsWorkflowRuns(root: string, name: string): Promise<WfRunRec[]> {
+    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
+    return invoke<WfRunRec[]>('skills_workflow_runs', { root, name })
+  },
+  /** 失败步重跑（从该步续跑并覆盖后续记录） */
+  skillsWorkflowRerun(root: string, name: string, runId: string, stepIndex: number): Promise<WfRunRec> {
+    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
+    return invoke<WfRunRec>('skills_workflow_rerun', { root, name, run_id: runId, step_index: stepIndex })
+  },
+
   // ---------- 回收站（B11）：.trash 的列出 / 恢复 / 彻底删除 / 清空 ----------
 
   /** 列出回收站全部条目（.trash 内相对路径；mtime 秒 = 删除时保留的最后修改时间） */
@@ -2318,6 +2352,12 @@ export function onMcpState(handler: (payload: { name: string; state: string; det
 export function onSkillsChanged(handler: () => void): Promise<UnlistenFn> {
   if (!isTauri) return Promise.resolve(() => {})
   return listen('skills-changed', () => handler())
+}
+
+/** 工作流逐步进度（`workflow-progress`）：index == total = 运行终态，工作流页签据此实时推进并刷新历史 */
+export function onWorkflowProgress(handler: (payload: WfProgress) => void): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {})
+  return listen<WfProgress>('workflow-progress', event => handler(event.payload))
 }
 
 /** Automation 事件推送（`automation-event`：事件入库 / 运行状态变化），自动化视图据此刷新 */

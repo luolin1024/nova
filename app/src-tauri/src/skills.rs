@@ -430,6 +430,8 @@ fn skill_base(skill: &SkillView, skills: &Path, vault_root: Option<&str>, home: 
     let root = match skill.origin.as_str() {
         "vault_pi" => vault_root.map(|r| Path::new(r).join(".pi").join("skills"))?,
         "vault_agent" => vault_root.map(|r| Path::new(r).join(".agent").join("skills"))?,
+        // 库级 .nova/skills（T-61 跨库同步的落点）：此前漏了这条分支，读提示词会错误落到全局 skills/
+        "vault_nova" => vault_root.map(|r| Path::new(r).join(".nova").join("skills"))?,
         "global_pi" => home.join(".pi").join("skills"),
         "global_agent" => home.join(".agent").join("skills"),
         _ => skills.to_path_buf(),
@@ -1423,5 +1425,22 @@ mod tests {
                 .as_deref(),
             Some("【PI】周报")
         );
+    }
+
+    /// 回归（T-61 冒烟暴露）：vault_nova 源的技能要能读到提示词——skill_base 此前缺 .nova/skills
+    /// 分支，读提示词错误落到全局 skills/（「系统找不到指定的路径」）
+    #[test]
+    fn vault_nova_skill_prompt_reads_from_vault_dir() {
+        let dir = test_dir("skills-vault-nova-prompt");
+        let vault = dir.join("vault");
+        let home = dir.join("home");
+        let skills = dir.join("skills");
+        fs::create_dir_all(&skills).unwrap();
+        write_discovered(&vault.join(".nova").join("skills"), "digest", "【NOVA】{{query}}");
+        let state: HashMap<String, bool> = Default::default();
+        let act = active_from(&skills, Some(vault.to_str().unwrap()), &home, &state, "digest", "周报", &[], &Default::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(act.prompt.as_deref(), Some("【NOVA】周报"));
     }
 }

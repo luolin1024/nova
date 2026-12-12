@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { WorkflowSection } from './WorkflowSection'
 import { backend, type SkillView } from '../../lib/backend'
 import { enabledSkills } from '../../lib/skills'
 import { cls } from '../../lib/store'
@@ -28,6 +29,7 @@ const isDirSkill = (s: SkillView) => s.origin.startsWith('vault_') || s.origin.s
  *  nova:skills-changed，AI 坞补全面板即时重建（0m CR① 同一刷新通道） */
 export function SkillsSection({ root }: { root: string | null }) {
   const [list, setList] = useState<{ skills: SkillView[]; errors: string[] } | null>(null)
+  const [tab, setTab] = useState<'skills' | 'workflows'>('skills')
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -86,6 +88,25 @@ export function SkillsSection({ root }: { root: string | null }) {
 
   return (
     <div>
+      {/* T-61：skills 面板的「工作流」页签（技能列表 | 技能编排工作流） */}
+      <div className="flex items-center gap-1 pb-1" role="tablist" aria-label="技能面板页签">
+        {(['skills', 'workflows'] as const).map(t => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => setTab(t)}
+            className={cls(smallButton, tab === t && 'border-accent font-medium text-accent-ink')}
+          >
+            {t === 'skills' ? '技能' : '工作流'}
+          </button>
+        ))}
+      </div>
+      {tab === 'workflows' ? (
+        <WorkflowSection root={root} />
+      ) : (
+        <>
       <div className="flex items-center justify-between pb-2 pt-1">
         <h3 className="text-label font-semibold text-faint">技能（给 AI 助手装的提示词模板）</h3>
         <button type="button" onClick={() => void install()} className={smallButton}>
@@ -163,6 +184,8 @@ export function SkillsSection({ root }: { root: string | null }) {
         技能只产出提示词与工具白名单，不运行任何脚本；在 AI 坞输入 / 唤起，选中的技能只在那一轮生效，白名单外的工具本轮不可调用，
         写类工具仍会逐次确认。当前 {enabled.length} 个已启用。
       </p>
+        </>
+      )}
     </div>
   )
 }
