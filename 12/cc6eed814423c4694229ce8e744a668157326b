@@ -1,0 +1,41 @@
+TASKS.md
+  68aedd3838e731ca 102
+app/src-tauri/src/nova-core/dispatch.rs
+  5d19844614e24c45 38-39,62-63,528,530,1073-1080,1267,1270,1275,1277,1302-1312,1412-1431,1463-1474,1995,2020,2065
+app/src/lib/backend.ts
+  5d19844614e24c45 61-64,120,496-497,1003-1004,1007-1011,1472-1473,1515,1657-1660,1797,2156-2160,2197,2199-2201,2203-2208,2310-2312,2332
+  68aedd3838e731ca 665,675-676,1790-1796
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "12cc6eed814423c4694229ce8e744a668157326b",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2979,
+      "total_deletions": 242,
+      "accepted_lines": 22607,
+      "overriden_lines": 1
+    },
+    "68aedd3838e731ca": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a26838-09f3-735c-886c-2ca3107a2880",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 60,
+      "total_deletions": 3,
+      "accepted_lines": 12,
+      "overriden_lines": 0
+    }
+  }
+}
