@@ -796,13 +796,21 @@ export interface LearningChapterText {
   truncated: boolean
 }
 
+/** 一道四选一选择题（T-59；伴随 JSON attachments/learning/<资料id>.quiz.json 的元素） */
+export interface LearningQuizQuestion {
+  chapter_idx: number
+  q: string
+  options: string[]
+  /** 正确选项下标 0-3 */
+  answer: number
+}
 export type MasteryState = 'none' | 'weak' | 'partial' | 'good'
 
 export interface LearningMastery {
   material_id: string
   chapter_idx: number
   state: MasteryState
-  quiz: { questions: string[]; answers: string[]; verdict: { index: number; verdict: MasteryState; comment: string }[]; at: number }[]
+  quiz: { questions: string[]; answers: (string | number)[]; verdict: { index: number; verdict: MasteryState; comment: string }[]; at: number }[]
 }
 
 export interface LearningPlanApproval {
@@ -1846,15 +1854,25 @@ export const backend = {
     if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
     return invoke<LearningPlanApproval>('learning_plan_approve', { root, runId, materialId, editedPlan })
   },
-  /** 出 3-5 道问答题（无选择题；题目不落库，随作答进 quiz_json） */
-  learningQuizGenerate(root: string, materialId: string, chapterIdx: number): Promise<string[]> {
+  /** 出 3-5 道四选一选择题草稿（模型调用；不落库——前端确认门展示后经 learningQuizSave 入伴随 JSON） */
+  learningQuizGenerate(root: string, materialId: string, chapterIdx: number): Promise<LearningQuizQuestion[]> {
     if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<string[]>('learning_quiz_generate', { root, materialId, chapterIdx })
+    return invoke<LearningQuizQuestion[]>('learning_quiz_generate', { root, materialId, chapterIdx })
   },
-  /** 提交作答：AI 评定 → 掌握度状态机落库 + quiz_json 追加 */
-  learningQuizSubmit(root: string, materialId: string, chapterIdx: number, questions: string[], answers: string[]): Promise<LearningMastery> {
+  /** 该章已入库的选择题（伴随 JSON 里 chapter_idx 匹配的题目；无题 = 空数组） */
+  learningQuizQuestions(root: string, materialId: string, chapterIdx: number): Promise<LearningQuizQuestion[]> {
+    if (!isTauri) return Promise.resolve([])
+    return invoke<LearningQuizQuestion[]>('learning_quiz_questions', { root, materialId, chapterIdx })
+  },
+  /** 确认入库：整批校验后替换该章题目（AI 写盘经确认门，产品硬规则 3） */
+  learningQuizSave(root: string, materialId: string, chapterIdx: number, questions: LearningQuizQuestion[]): Promise<LearningQuizQuestion[]> {
     if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<LearningMastery>('learning_quiz_submit', { root, materialId, chapterIdx, questions, answers })
+    return invoke<LearningQuizQuestion[]>('learning_quiz_save', { root, materialId, chapterIdx, questions })
+  },
+  /** 提交作答：Rust 本地判分 → 掌握度状态机落库 + quiz_json 追加（answers = 所选下标） */
+  learningQuizSubmit(root: string, materialId: string, chapterIdx: number, answers: number[]): Promise<LearningMastery> {
+    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
+    return invoke<LearningMastery>('learning_quiz_submit', { root, materialId, chapterIdx, answers })
   },
   learningMastery(root: string, materialId: string): Promise<LearningMastery[]> {
     if (!isTauri) return Promise.resolve([])

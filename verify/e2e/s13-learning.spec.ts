@@ -194,20 +194,17 @@ test('learning 全链路：导入→目录→计划确认→讲解→沉淀→�
     const noteFile = fs.readdirSync(`${VAULT}/pages`).find(f => f.startsWith('学习笔记：'))
     expect(noteFile, '知识库 md 落盘（确认门后的正文）').toBeTruthy()
 
-    // ---- 章节测验：出题（假端点）→ 作答 → AI 评定 → 掌握度落库 ----
+    // ---- 章节测验（T-59 选择题）：出题（假端点）→ 确认门入库 → 作答 → 本地判分 → 掌握度落库 ----
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '检验掌握')?.click()`)
-    const q1 = await until(page, `!!document.querySelector('[aria-label="作答-0"]')`, 60000, 500)
-    expect(q1, '3 道问答题上屏').toBeTruthy()
-    expect((await invoke(page, `['learning_list', { root: ${JSON.stringify(VAULT)} }]`)).length, '资料仍在').toBe(1)
-    const answerCount = await page.evaluate(`[...document.querySelectorAll('textarea')].filter(t => (t.getAttribute('aria-label') ?? '').startsWith('作答-')).length`)
-    expect(answerCount, '题目数量在 3–5').toBe(3)
-    for (let i = 0; i < 3; i++) {
-      await page.evaluate(`(() => {
-        const el = document.querySelector('[aria-label="作答-${i}"]')
-        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
-        setter.call(el, '只重算变化的文件，未变化保留词元与向量。')
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-      })()`)
+    const gate = await until(page, `!!document.querySelector('[aria-label="选择题确认门"]')`, 60000, 500)
+    expect(gate, 'AI 选择题草稿进确认门（AI 写盘经确认，产品硬规则 3）').toBeTruthy()
+    await page.evaluate(`[...document.querySelectorAll('[aria-label="选择题确认门"] button')].find(b => (b.textContent ?? '').trim() === '确认入库')?.click()`)
+    const quizOpen = await until(page, `!!document.querySelector('[aria-label="章节测验"]')`, 30000, 400)
+    expect(quizOpen, '确认入库后测验上屏').toBeTruthy()
+    expect(await page.evaluate(`document.querySelectorAll('[aria-label="章节测验"] input[type="radio"]').length`), '3 题 × 4 选项').toBe(12)
+    // mock 答案下标 0/1/2：逐题点正确选项（第 0 章 = quiz-0-<题号>）
+    for (const [i, pick] of [0, 1, 2].entries()) {
+      await page.evaluate(`document.querySelectorAll('input[name="quiz-0-${i}"]')[${pick}].click()`)
     }
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '提交答卷')?.click()`)
     const mastery = await until(
@@ -216,13 +213,15 @@ test('learning 全链路：导入→目录→计划确认→讲解→沉淀→�
       90000,
       500,
     )
-    expect(mastery, '掌握度评定落库为 good').toBe('ok')
+    expect(mastery, '掌握度判分落库为 good').toBe('ok')
     const masteryRow = (await invoke(page, `['learning_mastery', { root: ${JSON.stringify(VAULT)}, materialId: ${JSON.stringify(material.id)} }]`))[0]
     expect(masteryRow.quiz.length, 'quiz_json 追加历次作答').toBe(1)
-    expect(masteryRow.quiz[0].verdict.length, '逐题评定都在').toBe(3)
+    expect(masteryRow.quiz[0].verdict.length, '逐题判分都在').toBe(3)
+    expect(masteryRow.quiz[0].answers, '所选下标进历次记录').toEqual([0, 1, 2])
     const chipShown = await until(page, `document.querySelector('[aria-label="当前章节"]').textContent.includes('掌握良好') ? 'ok' : null`, 15000, 300)
     expect(chipShown, '掌握度上屏（当前章节）').toBe('ok')
-    expect(log.some(c => c.kind === 'learning_quiz') && log.some(c => c.kind === 'learning_verdict'), '出题与评定各走一次模型调用').toBe(true)
+    expect(log.some(c => c.kind === 'learning_quiz'), '出题走一次模型调用').toBe(true)
+    expect(log.some(c => c.user.includes('逐题评定掌握程度')), '判分本地确定，不再调模型').toBe(false)
     await sleep(200)
   } catch (e) {
     await attachOnFailure(page, testInfo)

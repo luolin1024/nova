@@ -208,7 +208,7 @@ export async function attachOnFailure(page: Page | null, testInfo: TestInfo) {
 
 // ---------- 假模型 / 假搜索（w1-check 形状：拆解/报告按提示词识别，报告带 [n] 与 [[双链]]） ----------
 
-export interface AiCall { kind: 'chat' | 'breakdown' | 'report' | 'plan' | 'learn' | 'learning_plan' | 'learning_quiz' | 'learning_verdict'; system: string; user: string }
+export interface AiCall { kind: 'chat' | 'breakdown' | 'report' | 'plan' | 'learn' | 'learning_plan' | 'learning_quiz'; system: string; user: string }
 
 export function startMockAI(port: number, opts: { chatAnswer?: string; /** 按发起顺序逐条取的 chat 回答（s20/s21：同一实例跑多轮、每轮回答不同） */ chatAnswers?: string[]; reportAnswer?: string; /** 流式节奏（毫秒/12 字，默认 8；s20.2 调大以留出「流式中切换会话」的窗口） */ streamDelay?: number } = {}) {
   const log: AiCall[] = []
@@ -296,20 +296,14 @@ export function startMockAI(port: number, opts: { chatAnswer?: string; /** 按�
           verify: '掌握度概览全绿',
           risks: '无',
         })
-      } else if (user.includes('出 3 到 5 道问答题')) {
-        // Learning Center（s13）：章节测验出题（3 道问答题，无选择题）
+      } else if (user.includes('四选一选择题')) {
+        // Learning Center（s13，T-59 选择题）：章节测验出题（3 道四选一，答案下标 0/1/2 供 spec 逐题点选）
         log.push({ kind: 'learning_quiz', system, user })
         answer = JSON.stringify({
-          questions: ['增量索引为什么只重算变化的文件？', '切片在检索里承担什么角色？', '全书检索走哪两条路？'],
-        })
-      } else if (user.includes('逐题评定掌握程度')) {
-        // Learning Center（s13）：AI 评定 → good（三题全对要点）
-        log.push({ kind: 'learning_verdict', system, user })
-        answer = JSON.stringify({
-          results: [
-            { index: 0, verdict: 'good', comment: '答对要点' },
-            { index: 1, verdict: 'good', comment: '答对要点' },
-            { index: 2, verdict: 'good', comment: '答对要点' },
+          questions: [
+            { q: '增量索引为什么只重算变化的文件？', options: ['省算力且结果等价', '因为全文检索更快', '因为向量库自动更新', '为了绕过缓存'], answer: 0 },
+            { q: '切片在检索里承担什么角色？', options: ['加密单元', '检索单元', '存储单元', '展示单元'], answer: 1 },
+            { q: '全书检索走哪两条路？', options: ['向量与倒排', '标题与正文', '缓存与磁盘', '索引与日志'], answer: 2 },
           ],
         })
       } else if (user.includes('写一份研究报告')) {

@@ -5,12 +5,14 @@ import {
   type LearningChapterText,
   type LearningMastery,
   type LearningMaterial,
+  type LearningQuizQuestion,
   type MasteryState,
   type ProjectView,
   type RunView,
   type TaskView,
 } from '../../lib/backend'
 import { MASTERY_DOT, MASTERY_LABELS, learningConversationTitle, pickTocTitles } from '../../lib/learning'
+import { dayKey, learnedMaterialCount, quizAccuracy, scoreMc, streakDays, type McScore } from '../../lib/quiz'
 import { cls, openLearningChat, toast } from '../../lib/store'
 
 /**
@@ -121,8 +123,10 @@ function MaterialPanel({
   const [chapterIdx, setChapterIdx] = useState(0)
   const [busy, setBusy] = useState('')
   const [planDraft, setPlanDraft] = useState('')
-  const [quiz, setQuiz] = useState<string[] | null>(null)
-  const [answers, setAnswers] = useState<string[]>([])
+  const [quiz, setQuiz] = useState<LearningQuizQuestion[] | null>(null)
+  const [answers, setAnswers] = useState<number[]>([])
+  const [result, setResult] = useState<McScore | null>(null)
+  const [draft, setDraft] = useState<LearningQuizQuestion[] | null>(null)
   const [quizBusy, setQuizBusy] = useState(false)
   const quizRef = useRef<HTMLDivElement>(null)
 
@@ -188,14 +192,38 @@ function MaterialPanel({
 
   const masteryOf = (idx: number): MasteryState => mastery.find(m => m.chapter_idx === idx)?.state ?? 'none'
 
-  const startQuiz = () => {
+  /** 检验掌握：已入库直接开测；没题走 AI 出题确认门（AI 写盘经确认，产品硬规则 3） */
+  const startQuiz = (chapter: number) => {
     setQuizBusy(true)
     backend
-      .learningQuizGenerate(root, material.id, chapterIdx)
+      .learningQuizQuestions(root, material.id, chapter)
       .then(qs => {
+        if (qs.length === 0) return backend.learningQuizGenerate(root, material.id, chapter).then(openDraft)
         setQuiz(qs)
-        setAnswers(qs.map(() => ''))
+        setAnswers(qs.map(() => -1))
+        setResult(null)
         setTimeout(() => quizRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50)
+      })
+      .catch(e => toast(e instanceof Error ? e.message : String(e)))
+      .finally(() => setQuizBusy(false))
+  }
+
+  const openDraft = (qs: LearningQuizQuestion[]) => {
+    setDraft(qs)
+    setTimeout(() => quizRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50)
+  }
+
+  const confirmDraft = () => {
+    if (!draft) return
+    setQuizBusy(true)
+    backend
+      .learningQuizSave(root, material.id, chapterIdx, draft)
+      .then(saved => {
+        setDraft(null)
+        setQuiz(saved)
+        setAnswers(saved.map(() => -1))
+        setResult(null)
+        toast('题目已入库，可随时重测')
       })
       .catch(e => toast(e instanceof Error ? e.message : String(e)))
       .finally(() => setQuizBusy(false))
@@ -205,9 +233,9 @@ function MaterialPanel({
     if (!quiz) return
     setQuizBusy(true)
     backend
-      .learningQuizSubmit(root, material.id, chapterIdx, quiz, answers)
+      .learningQuizSubmit(root, material.id, chapterIdx, answers)
       .then(() => {
-        setQuiz(null)
+        setResult(scoreMc(quiz, answers))
         toast('掌握度已更新')
         onRefresh()
       })
@@ -368,36 +396,100 @@ function MaterialPanel({
             >
               讲解本章
             </button>
-            <button type="button" disabled={quizBusy} onClick={startQuiz} className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink disabled:opacity-50">
-              {quizBusy ? '出题中…' : '检验掌握'}
+            <button type="button" disabled={quizBusy} onClick={() => startQuiz(chapterIdx)} className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink disabled:opacity-50">
+              {quizBusy ? '出题中…' : quiz ? '重开测验' : '检验掌握'}
             </button>
             {masteryOf(chapterIdx) !== 'none' && <MasteryChip state={masteryOf(chapterIdx)} />}
           </div>
           <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-small leading-relaxed text-muted">{chapter.text}</p>
 
-          {quiz && (
-            <div ref={quizRef} aria-label="章节测验" className="flex flex-col gap-2 rounded-sm border border-line-soft bg-paper p-2.5">
-              {quiz.map((q, i) => (
-                <label key={i} className="flex flex-col gap-1 text-small text-ink">
+          {draft && (
+            <div ref={quizRef} aria-label="选择题确认门" className="flex flex-col gap-2 rounded-sm border border-warning/40 bg-paper p-2.5">
+              <p className="text-caption text-muted">AI 出的选择题草稿，确认后存入该章题库（attachments/learning/&lt;资料id&gt;.quiz.json）：</p>
+              {draft.map((q, i) => (
+                <div key={i} className="text-small text-ink">
                   <span>
-                    {i + 1}. {q}
+                    {i + 1}. {q.q}
                   </span>
-                  <textarea
-                    value={answers[i] ?? ''}
-                    aria-label={`作答-${i}`}
-                    rows={2}
-                    onChange={e => setAnswers(a => a.map((x, j) => (j === i ? e.target.value : x)))}
-                    className="rounded-sm border border-line bg-paper p-2 text-small text-ink outline-none focus:border-accent"
-                  />
-                </label>
+                  <span className="text-caption text-ok">（正确答案：{['A', 'B', 'C', 'D'][q.answer]}. {q.options[q.answer]}）</span>
+                </div>
               ))}
               <div className="flex gap-2">
-                <button type="button" disabled={quizBusy} onClick={submitQuiz} className="rounded-sm border border-accent px-2.5 py-1 text-small font-medium text-accent-ink hover:bg-accent-soft disabled:opacity-50">
-                  {quizBusy ? '评定中…' : '提交答卷'}
+                <button type="button" disabled={quizBusy} onClick={confirmDraft} className="rounded-sm border border-accent px-2.5 py-1 text-small font-medium text-accent-ink hover:bg-accent-soft disabled:opacity-50">
+                  {quizBusy ? '入库中…' : '确认入库'}
                 </button>
-                <button type="button" onClick={() => setQuiz(null)} className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-danger hover:text-danger">
-                  放弃本次测验
+                <button
+                  type="button"
+                  disabled={quizBusy}
+                  onClick={() => backend.learningQuizGenerate(root, material.id, chapterIdx).then(openDraft).catch(e => toast(e instanceof Error ? e.message : String(e)))}
+                  className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink disabled:opacity-50"
+                >
+                  重新生成
                 </button>
+                <button type="button" onClick={() => setDraft(null)} className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-danger hover:text-danger">
+                  取消
+                </button>
+              </div>
+            </div>
+          )}
+          {quiz && !draft && (
+            <div ref={quizRef} aria-label="章节测验" className="flex flex-col gap-3 rounded-sm border border-line-soft bg-paper p-2.5">
+              {quiz.map((q, i) => (
+                <fieldset key={i} className="flex flex-col gap-1 border-0 p-0 text-small text-ink">
+                  <legend className="mb-1">
+                    {i + 1}. {q.q}
+                  </legend>
+                  {q.options.map((opt, oi) => {
+                    const chosen = answers[i] === oi
+                    return (
+                      <label
+                        key={oi}
+                        className={cls(
+                          'flex cursor-pointer items-center gap-2 rounded-sm px-1.5 py-1',
+                          result && oi === q.answer && 'bg-ok/10 text-ok',
+                          result && chosen && oi !== q.answer && 'bg-danger/10 text-danger',
+                        )}
+                      >
+                        <input type="radio" name={`quiz-${chapterIdx}-${i}`} checked={chosen} onChange={() => setAnswers(a => a.map((x, j) => (j === i ? oi : x)))} />
+                        <span>
+                          {['A', 'B', 'C', 'D'][oi]}. {opt}
+                          {result && oi === q.answer && '（正确答案）'}
+                          {result && chosen && oi !== q.answer && '（你的选择）'}
+                        </span>
+                      </label>
+                    )
+                  })}
+                  {result && <span className={cls('text-caption', result.verdicts[i]?.verdict === 'good' ? 'text-ok' : 'text-danger')}>{result.verdicts[i]?.comment}</span>}
+                </fieldset>
+              ))}
+              <div className="flex gap-2">
+                {result === null ? (
+                  <>
+                    <button type="button" disabled={quizBusy || answers.some(a => a < 0)} onClick={submitQuiz} className="rounded-sm border border-accent px-2.5 py-1 text-small font-medium text-accent-ink hover:bg-accent-soft disabled:opacity-50">
+                      {quizBusy ? '判分中…' : '提交答卷'}
+                    </button>
+                    <button type="button" onClick={() => setQuiz(null)} className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-danger hover:text-danger">
+                      放弃本次测验
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" onClick={() => startQuiz(chapterIdx)} className="rounded-sm border border-accent px-2.5 py-1 text-small font-medium text-accent-ink hover:bg-accent-soft">
+                      再测一次
+                    </button>
+                    <button
+                      type="button"
+                      disabled={quizBusy}
+                      onClick={() => backend.learningQuizGenerate(root, material.id, chapterIdx).then(openDraft).catch(e => toast(e instanceof Error ? e.message : String(e)))}
+                      className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink disabled:opacity-50"
+                    >
+                      重新出题
+                    </button>
+                    <button type="button" onClick={() => setQuiz(null)} className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-danger hover:text-danger">
+                      收起
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -417,6 +509,7 @@ export function LearningView({ root }: Props) {
   const [candidates, setCandidates] = useState<LearningCandidate[] | null>(null)
   const [importing, setImporting] = useState('')
   const [tick, setTick] = useState(0)
+  const [showStats, setShowStats] = useState(false)
 
   const refresh = useCallback(() => setTick(t => t + 1), [])
   useEffect(() => {
@@ -430,18 +523,20 @@ export function LearningView({ root }: Props) {
     }
   }, [root, tick])
 
-  // 选中资料的掌握度概览
+  // 全部资料的掌握度（列表概览圆点 + 统计报表吃同一份数据；refresh 经 materials 新引用触发）
   useEffect(() => {
-    if (!selected) return
+    if (!materials) return
     let alive = true
-    backend
-      .learningMastery(root, selected)
-      .then(ms => alive && setMastery(prev => ({ ...prev, [selected]: ms })))
-      .catch(() => {})
+    Promise.all(materials.map(m => backend.learningMastery(root, m.id).catch(() => [] as LearningMastery[]))).then(rows => {
+      if (!alive) return
+      const map: Record<string, LearningMastery[]> = {}
+      materials.forEach((m, i) => (map[m.id] = rows[i]))
+      setMastery(map)
+    })
     return () => {
       alive = false
     }
-  }, [root, selected, tick])
+  }, [root, materials])
 
   const masteryOf = (id: string): LearningMastery[] => mastery[id] ?? []
 
@@ -467,11 +562,31 @@ export function LearningView({ root }: Props) {
       .finally(() => setImporting(''))
   }
 
+  // 统计报表（T-59，纯前端从既有学习记录派生）：学习日 = 历次测验作答日 + 资料导入日
+  const activityDays = new Set<string>()
+  materials?.forEach(m => activityDays.add(dayKey(m.created_at)))
+  Object.values(mastery).forEach(rows => rows.forEach(m => m.quiz.forEach(e => activityDays.add(dayKey(e.at)))))
+  const stats = materials && {
+    total: materials.length,
+    learned: learnedMaterialCount(materials, mastery),
+    accuracy: quizAccuracy(Object.values(mastery).flatMap(rows => rows.flatMap(m => m.quiz))),
+    streak: streakDays([...activityDays], dayKey(Date.now() / 1000)),
+  }
   return (
     <div className="mx-auto max-w-measure px-7.5 pb-30 pt-8.5" aria-label="学习视图">
       <div className="mb-4 flex items-baseline gap-3">
         <h2 className="text-headline font-semibold text-ink">学习</h2>
         {materials && <span className="text-small text-faint">{materials.length} 份资料</span>}
+        <button
+          type="button"
+          onClick={() => setShowStats(s => !s)}
+          className={cls(
+            'rounded-sm border px-2.5 py-1 text-small font-medium transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink',
+            showStats ? 'border-accent bg-accent-soft text-accent-ink' : 'border-line bg-panel text-ink',
+          )}
+        >
+          学习统计
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -489,6 +604,27 @@ export function LearningView({ root }: Props) {
           {candidates !== null ? '收起候选' : '导入资料'}
         </button>
       </div>
+
+      {showStats && stats && (
+        <section aria-label="学习统计" className="mb-5 flex flex-wrap gap-x-10 gap-y-3 rounded-sm border border-line bg-panel px-3 py-2.5">
+          <div>
+            <p className="text-headline font-semibold text-ink">
+              {stats.learned} <span className="text-small font-normal text-faint">/ {stats.total} 份</span>
+            </p>
+            <p className="text-caption text-faint">已学资料（任一章掌握度 ≠ 未学）</p>
+          </div>
+          <div>
+            <p className="text-headline font-semibold text-ink">{Math.round(stats.accuracy.rate * 100)}%</p>
+            <p className="text-caption text-faint">测验正确率（{stats.accuracy.correct}/{stats.accuracy.total} 题，历次累计）</p>
+          </div>
+          <div>
+            <p className="text-headline font-semibold text-ink">
+              {stats.streak} <span className="text-small font-normal text-faint">天</span>
+            </p>
+            <p className="text-caption text-faint">连续学习（测验或导入日，今天没学不断签）</p>
+          </div>
+        </section>
+      )}
 
       {candidates !== null && (
         <section className="mb-5" aria-label="导入候选">

@@ -981,7 +981,30 @@ fn learning_quiz_generate(app: &App, _home: &Path, p: &Value) -> Result<Value, R
     to_value(learning::quiz_generate(app, &root, &param_str(p, "material_id")?, param_u64(p, "chapter_idx")? as usize))
 }
 
-/// learning_quiz_submit → learning::quiz_submit（检验判定 + 掌握度写入）
+/// learning_quiz_questions → learning::quiz_questions（读伴随 JSON 该章题目）
+fn learning_quiz_questions(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(learning::quiz_questions(
+        Path::new(&root),
+        &param_str(p, "material_id")?,
+        param_u64(p, "chapter_idx")? as usize,
+    ))
+}
+
+/// learning_quiz_save → learning::quiz_save（确认门后入库：替换该章题目）
+fn learning_quiz_save(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(learning::quiz_save(
+        Path::new(&root),
+        &param_str(p, "material_id")?,
+        param_u64(p, "chapter_idx")? as usize,
+        from_param(p, "questions")?,
+    ))
+}
+
+/// learning_quiz_submit → learning::quiz_submit（本地判分 + 掌握度写入）
 fn learning_quiz_submit(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
@@ -990,7 +1013,6 @@ fn learning_quiz_submit(app: &App, _home: &Path, p: &Value) -> Result<Value, Rpc
         &root,
         &param_str(p, "material_id")?,
         param_u64(p, "chapter_idx")? as usize,
-        from_param(p, "questions")?,
         from_param(p, "answers")?,
     ))
 }
@@ -1986,6 +2008,8 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("learning_plan_generate", learning_plan_generate);
     put("learning_plan_approve", learning_plan_approve);
     put("learning_quiz_generate", learning_quiz_generate);
+    put("learning_quiz_questions", learning_quiz_questions);
+    put("learning_quiz_save", learning_quiz_save);
     put("learning_quiz_submit", learning_quiz_submit);
     put("learning_save_note", learning_save_note);
     // Projects/Tasks 写面
