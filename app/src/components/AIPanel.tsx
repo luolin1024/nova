@@ -5,13 +5,13 @@ import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
 import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setAiOverride, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession, type LearningChatContext } from '../lib/store'
 import { buildChapterCiteContext, learningNoteTitle, socraticSystemPrompt } from '../lib/learning'
-import { agentTitleOf, reduceAgentEvent } from '../lib/agentTasks'
+import { agentTitleOf, reduceAgentEvent, takeAgentFocus } from '../lib/agentTasks'
 import { buildCitationContext, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
 import { parseMentionToken, rankNotes, removeMention, type MentionToken } from '../lib/noteMatch'
 import { splitFrontmatter } from '../lib/frontmatter'
 import { summarizeArgs } from '../lib/mcp'
 import { chainLabel, reportTitle, resumeFromStage, runBreakdown, runRetrievalAndReport, type ResearchRunDeps, type ResearchStep } from '../lib/research'
-import { matchesTriggers, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SlashState } from '../lib/skills'
+import { assembleSkillParams, matchesTriggers, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SlashState } from '../lib/skills'
 import { btwPrompt, chatContextMessages, compactPrompt, historyContentOf, historyRoleOf, resolveSlashCommand, SLASH_COMMANDS, type BuiltinCommandId, type SlashCommand } from '../lib/chatCommands'
 import { BrandMark } from './BrandMark'
 import { AiMarkdown } from './AiMarkdown'
@@ -118,6 +118,10 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   /** N3b：已启用的技能与本轮显式技能（'' = 不使用；发送即消费，PRD「本轮生效，回答结束即失效」） */
   const [skills, setSkills] = useState<SkillView[]>([])
   const [skill, setSkill] = useState('')
+  /** T-61：待发技能参数（参数表单提交后随本轮发送；发送即消费） */
+  const [skillParams, setSkillParams] = useState<Record<string, string>>({})
+  /** T-61 技能参数卡（FloatCard）：选中的技能声明了 inputs 时先填参数；null = 关闭 */
+  const [skillForm, setSkillForm] = useState<{ skill: SkillView; values: Record<string, string> } | null>(null)
   /** skills 交互重做：输入框 `/` 补全面板态（候选含内置命令「命令」组 + 技能组），null = 关闭 */
   const [slash, setSlash] = useState<SlashState | null>(null)
   /** N3b：输入框正在打 @ 引用的补全（候选 + 键盘焦点），null = 关闭 */
@@ -140,12 +144,16 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   /** 进行中的研究编排流（同库同时至多 1 条）：取消贯通到模型流与抓取 */
   const researchAbort = useRef<AbortController | null>(null)
   // ---------- T-76 Agent 派活（入口在会话模式顶部工具条；运行卡按 id 列表化） ----------
-  /** 本次表面的派活任务（spawn 快照 + `agent-task` 事件推进；组件态不持久——Rust registry 无列表命令） */
+  /** 本次表面的派活任务（spawn 快照 + `agent-task` 事件推进；重挂载后由 spawn 事件补建卡——Rust registry 无列表命令） */
   const [agentTasks, setAgentTasks] = useState<AgentTaskView[]>([])
-  /** 派活输入卡（FloatCard）：任务描述 + 可选超时秒数；null = 关闭 */
-  const [agentForm, setAgentForm] = useState<{ text: string; timeout: string } | null>(null)
+  /** 派活输入卡（FloatCard）：任务描述 + 适配器（T-56 下拉，缺省 claude）+ 可选超时秒数；null = 关闭 */
+  const [agentForm, setAgentForm] = useState<{ text: string; timeout: string; runtime: 'claude' | 'codex' } | null>(null)
+  /** codex CLI 可用性（T-56：null=探测中；false=未安装 → 选项置灰并提示） */
+  const [codexReady, setCodexReady] = useState<boolean | null>(null)
   /** 产物确认的 DiffView（承载任务 id；null = 关闭） */
   const [agentPreviewId, setAgentPreviewId] = useState<string | null>(null)
+  /** 运行坞点状态块 → 聚焦的运行卡 id（高亮环，2.5s 退场） */
+  const [agentFocus, setAgentFocus] = useState<string | null>(null)
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -161,14 +169,20 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   /** 技能清单重建的唯一通道（PRD 裁定 4 / 0m CR①）：挂载换库、vault-fs-changed、设置页改动都汇到这里。
    *  面板候选含被遮蔽条目（enabled 且标 shadowed 的仍列出，标注「被同名覆盖」） */
   const reloadSkills = useCallback((vault: string | null) => {
-    void backend
-      .skillsList(vault)
-      .then(l => {
-        if (alive.current) setSkills(l.skills.filter(s => s.enabled))
-      })
-      .catch(() => {})
+    const list = () =>
+      backend
+        .skillsList(vault)
+        .then(l => {
+          if (alive.current) setSkills(l.skills.filter(s => s.enabled))
+        })
+        .catch(() => {})
+    // T-61 跨库技能同步：切库先把全局已启用的用户技能副本落进 库/.nova/skills/，再按库加载
+    if (!vault) {
+      list()
+      return
+    }
+    void backend.skillsSyncVault(vault).then(list, list)
   }, [])
-
   /** 后台补语义索引；进度见 `ai-index-progress` */
   const startIndex = useCallback(async (vault: string) => {
     const queued = await backend.aiIndex(vault).catch(() => null)
@@ -618,7 +632,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
 
   // ---------- T-76 Agent 派活 ----------
 
-  /** `agent-task` 事件推进运行卡（reduceAgentEvent 只认已知 id：坞/多窗格挂载互不串卡） */
+  /** `agent-task` 事件推进运行卡（spawn 事件还会给未在场的实例补建卡：坞/多窗格互不串卡也不丢卡） */
   useEffect(() => {
     let stop: (() => void) | null = null
     let disposed = false
@@ -632,13 +646,40 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     }
   }, [])
 
+  /** T-56：派活卡打开时探测 codex CLI（未安装 → 选项置灰并提示；探测是 --version，开销可忽略） */
+  useEffect(() => {
+    if (!agentForm) return
+    let dead = false
+    void backend
+      .agentDetect('codex')
+      .then(r => !dead && setCodexReady(r.ok))
+      .catch(() => !dead && setCodexReady(false))
+    return () => {
+      dead = true
+    }
+  }, [agentForm !== null])
+
+  /** T-54：运行坞点状态块 → 滚动到对应运行卡并亮高亮环（2.5s 退场）；标签页后挂载时认领待聚焦 id */
+  useEffect(() => {
+    const focusCard = (id: string) => {
+      setAgentFocus(id)
+      document.getElementById(`agent-card-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      window.setTimeout(() => setAgentFocus(cur => (cur === id ? null : cur)), 2500)
+    }
+    const on = (e: Event) => focusCard((e as CustomEvent<string>).detail)
+    window.addEventListener('nova:focus-agent-task', on)
+    const pending = takeAgentFocus()
+    if (pending) focusCard(pending)
+    return () => window.removeEventListener('nova:focus-agent-task', on)
+  }, [])
+
   /** 派活：登记 running 立即返回快照进卡列表；失败文案走会话错误行 */
   const spawnAgent = () => {
     const form = agentForm
     if (!root || !form || !form.text.trim()) return
     const secs = Number(form.timeout)
     backend
-      .agentSpawn(root, form.text, Number.isFinite(secs) && secs > 0 ? secs : undefined)
+      .agentSpawn(root, form.text, Number.isFinite(secs) && secs > 0 ? secs : undefined, form.runtime)
       .then(v => {
         setAgentTasks(prev => [...prev, v])
         setAgentForm(null)
@@ -751,9 +792,10 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
 
   /** 一轮普通对话（显式技能 id 由 send 解析后传入；roundNotice = 本轮的前置提示，PRD 未知 /名称 文案）。
    *  历史按 compact 装配（summary + 其后消息），summary 归位 user 注入 */
-  const ask = async (text: string, skillId: string, roundNotice?: string) => {
+  const ask = async (text: string, skillId: string, params: Record<string, string> = {}, roundNotice?: string) => {
     const question = text.trim()
     if (!question || !root || streaming) return
+    setSkillParams({}) // T-61：参数随本轮消费（显式技能路径在下一次表单提交时重新填）
     setError(null)
     setNotice(roundNotice ?? null)
     // 情境触发（ADR-048）：首次用到 RAG 且内置向量模型未就绪时，弹一次性下载确认；
@@ -813,6 +855,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
         conversationId,
         citeContext,
         skillId,
+        // T-61 技能参数：表单提交的键值对，进技能提示词模板变量（仅声明 inputs 生效）
+        params,
         docs.map(d => d.title),
         learning ? socraticSystemPrompt() : null,
         learning ? learning.conversationTitle : null,
@@ -895,8 +939,28 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       }
     }
     setSlash(null)
-    setSkill(opt.skill.id)
+    selectSkill(opt.skill)
     el?.focus()
+  }
+
+  /** 选中技能生效一轮（T-61）：声明了参数的技能先弹参数表单（FloatCard），提交后才挂上 */
+  const selectSkill = (s: SkillView) => {
+    if (s.inputs.length > 0) setSkillForm({ skill: s, values: {} })
+    else setSkill(s.id)
+  }
+
+  /** 参数表单提交：技能挂上 + 参数随下一轮发送（ask 消费后清空） */
+  const submitSkillForm = () => {
+    if (!skillForm) return
+    setSkill(skillForm.skill.id)
+    setSkillParams(assembleSkillParams(skillForm.skill.inputs, skillForm.values))
+    setSkillForm(null)
+    inputRef.current?.focus()
+  }
+
+  /** 改参数表单某字段的值 */
+  const setSkillFormValue = (name: string, value: string) => {
+    if (skillForm) setSkillForm({ skill: skillForm.skill, values: { ...skillForm.values, [name]: value } })
   }
 
   const onInputKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -970,12 +1034,14 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     if (parsed) {
       if (parsed.id === null) {
         // 未知 /名称：整段原文按普通对话发送（PRD 报错文案表）
-        void ask(value, '', `技能「${parsed.token}」不可用，本轮按普通对话发送。`)
+        void ask(value, '', {}, `技能「${parsed.token}」不可用，本轮按普通对话发送。`)
         return
       }
       if (parsed.rest === '') {
-        // 裸 /名称 直发 = 选中生效一轮（下一轮携带，PRD「直发=选中生效一轮」）
-        setSkill(parsed.id)
+        // 裸 /名称 直发 = 选中生效一轮（下一轮携带，PRD「直发=选中生效一轮」）；声明参数的技能弹参数表单（T-61）
+        const bare = skills.find(s => s.id === parsed.id)
+        if (bare) selectSkill(bare)
+        else setSkill(parsed.id)
         return
       }
       setSkill('')
@@ -991,7 +1057,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     if (skill && skill !== RESEARCH_SKILL_ID) {
       // 面板选中的显式技能优先于触发词（`/` 显式 > 触发词）
       setSkill('')
-      void ask(value, skill)
+      void ask(value, skill, skillParams)
       return
     }
     const hit = skills.find(s => matchesTriggers(value, s.triggers))
@@ -1140,7 +1206,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
           }}
         />
       )}
-      {/* T-76 派活输入卡：任务描述 + 可选超时秒数（缺省 Rust 侧 600 看门狗） */}
+      {/* T-76 派活输入卡：任务描述 + 适配器（T-56：claude/codex 下拉）+ 可选超时秒数（缺省 Rust 侧 600 看门狗） */}
       {agentForm && root && (
         <FloatCard labelledBy="agent-spawn-title" onClose={() => setAgentForm(null)}>
           <div className="flex flex-col gap-2 p-3">
@@ -1154,6 +1220,23 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
               onChange={e => setAgentForm({ ...agentForm, text: e.target.value })}
               className="w-full resize-none rounded-sm border border-line bg-paper p-2 text-small leading-relaxed text-ink outline-none focus:border-accent"
             />
+            <label className="flex items-center gap-2 text-caption text-muted">
+              适配器
+              <select
+                aria-label="适配器"
+                value={agentForm.runtime}
+                onChange={e => setAgentForm({ ...agentForm, runtime: e.target.value as 'claude' | 'codex' })}
+                className="rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
+              >
+                <option value="claude">claude</option>
+                <option value="codex" disabled={codexReady === false}>
+                  {codexReady === false ? 'codex（未安装）' : 'codex'}
+                </option>
+              </select>
+            </label>
+            {codexReady === false && (
+              <p role="status" className="text-caption text-warning">未检测到 codex CLI：安装并确认在 PATH 后可选。</p>
+            )}
             <label className="flex items-center gap-2 text-caption text-muted">
               超时（秒，缺省 600）
               <input
@@ -1176,6 +1259,55 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
           </div>
         </FloatCard>
       )}
+      {/* T-61 技能参数卡：`/` 选中声明了 inputs 的技能先填参数，提交后本轮生效 */}
+      {skillForm && (
+        <FloatCard labelledBy="skill-form-title" onClose={() => setSkillForm(null)}>
+          <div className="flex flex-col gap-2 p-3">
+            <h3 id="skill-form-title" className="text-small font-semibold text-ink">
+              技能参数：{skillForm.skill.name}
+            </h3>
+            {skillForm.skill.inputs.map(inp => (
+              <label key={inp.name} className="flex items-center gap-2 text-caption text-muted">
+                <span className="flex-none">{inp.label || inp.name}</span>
+                {inp.type === 'textarea' ? (
+                  <textarea
+                    rows={3}
+                    aria-label={inp.label || inp.name}
+                    value={skillForm.values[inp.name] ?? ''}
+                    onChange={e => setSkillFormValue(inp.name, e.target.value)}
+                    className="w-full flex-1 resize-none rounded-sm border border-line bg-paper p-2 text-small leading-relaxed text-ink outline-none focus:border-accent"
+                  />
+                ) : inp.type === 'boolean' ? (
+                  <input
+                    type="checkbox"
+                    aria-label={inp.label || inp.name}
+                    checked={skillForm.values[inp.name] === 'true'}
+                    onChange={e => setSkillFormValue(inp.name, String(e.target.checked))}
+                    className="accent-(--nova-color-accent-default)"
+                  />
+                ) : (
+                  <input
+                    type={inp.type === 'number' ? 'number' : 'text'}
+                    aria-label={inp.label || inp.name}
+                    value={skillForm.values[inp.name] ?? ''}
+                    onChange={e => setSkillFormValue(inp.name, e.target.value)}
+                    className="w-full flex-1 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
+                  />
+                )}
+              </label>
+            ))}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setSkillForm(null)} className={ghostButton}>
+                取消
+              </button>
+              <button type="button" onClick={submitSkillForm} className={primaryButton}>
+                启动技能
+              </button>
+            </div>
+            <p className="text-caption text-faint">参数填入技能提示词的对应变量（{'{{参数名}}'}）；留空按空串处理。</p>
+          </div>
+        </FloatCard>
+      )}
       <RootTag aria-label={surface === 'dock' ? 'AI 坞' : '会话'} className="nova-fade-in relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-paper">
         {!configured ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
@@ -1189,7 +1321,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
               <button
                 type="button"
                 title="派活给 Agent：任务后台运行，产物经 Diff 确认后写入知识库（本机 Claude CLI，无需配置模型）"
-                onClick={() => setAgentForm({ text: '', timeout: '' })}
+                onClick={() => setAgentForm({ text: '', timeout: '', runtime: 'claude' })}
                 className={cls(ghostButton, 'rounded-sm')}
               >
                 派活给 Agent
@@ -1212,7 +1344,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                 <button
                   type="button"
                   title="派活给 Agent：任务后台运行，产物经 Diff 确认后写入知识库"
-                  onClick={() => setAgentForm({ text: '', timeout: '' })}
+                  onClick={() => setAgentForm({ text: '', timeout: '', runtime: 'claude' })}
                   className={cls(ghostButton, 'rounded-sm')}
                 >
                   派活给 Agent
@@ -1537,11 +1669,17 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                     onAgain={() => againResearch(task)}
                   />
                 ))}
-              {/* Agent 运行卡（T-76）：按 id 列表化（多任务并行）；步骤行随 `agent-task` 实时追加，终态出徽标 */}
+              {/* Agent 运行卡（T-76）：按 id 列表化（多任务并行）；步骤行随 `agent-task` 实时追加，终态出徽标。
+                  卡锚 id + agentFocus 高亮环：全局运行坞点状态块后滚动到这里（T-54） */}
               {agentTasks.map(t => {
                 const running = t.state === 'running'
                 return (
-                  <div key={t.id} className="mb-3 rounded-lg border border-line bg-panel px-3 py-2.5" aria-label={`Agent 任务：${t.task}`}>
+                  <div
+                    key={t.id}
+                    id={`agent-card-${t.id}`}
+                    className={cls('mb-3 rounded-lg border bg-panel px-3 py-2.5', agentFocus === t.id ? 'border-accent ring-2 ring-accent' : 'border-line')}
+                    aria-label={`Agent 任务：${t.task}`}
+                  >
                     <div className="flex items-center gap-2">
                       <span
                         className={cls(

@@ -49,6 +49,11 @@ export interface SearchHit {
   path: string
   title: string
   snippet: string
+  score: number
+  /** 命中词在正文里的首处字符偏移（SRCH-FULL-02 定位用；正文没命中 = 0） */
+  offset: number
+  /** 首处命中的查询词原样（没有正文命中 = 空串，只跳笔记不定位） */
+  term: string
 }
 
 export interface GraphNode {
@@ -1314,10 +1319,10 @@ export const backend = {
     }
     return invoke<SaveResult>('save_note', { root, path, content, expectedHash })
   },
-  /** 全文检索：limit 显式带上限 50（sidecar search 钳 1..=50，与 Tauri find 同口径） */
-  search(root: string, query: string, limit = 50): Promise<SearchHit[]> {
-    if (!isTauri) return Promise.resolve(demoSearch(query))
-    return invoke<SearchHit[]>('search', { root, query, limit })
+  /** 全文检索：excl = `-排除词`（后端 FTS5 NOT，令牌级）；上限由后端钳制（Tauri find 20 / sidecar 1..=50） */
+  search(root: string, query: string, excl: string[] = []): Promise<SearchHit[]> {
+    if (!isTauri) return Promise.resolve(demoSearch(query, excl))
+    return invoke<SearchHit[]>('search', { root, query, excl })
   },
   /** 全库待办（任务清单模式）；演示回退 = 现场扫描演示库的勾选行（AI 项内存数组） */
   todoList(root: string): Promise<TodoItem[]> {
@@ -2279,17 +2284,20 @@ export function onAgentTask(handler: (payload: AgentTaskEvent) => void): Promise
   return listen<AgentTaskEvent>('agent-task', event => handler(event.payload))
 }
 
-/** 浏览器演示回退：内存搜索（子串匹配 + 截断 snippet） */
-function demoSearch(query: string): SearchHit[] {
-  const q = query.trim().toLowerCase()
+/** 浏览器演示回退：内存搜索（子串匹配 + 截断 snippet；-排除词按标题/正文剔除） */
+function demoSearch(query: string, excl: string[] = []): SearchHit[] {
+  const q = query.trim().replace(/"/g, '').toLowerCase()
   if (!q) return []
+  const ex = excl.map(e => e.trim().toLowerCase()).filter(Boolean)
   const out: SearchHit[] = []
   for (const n of demo.list()) {
     const body = demo.read(n.path)
-    const i = body.toLowerCase().indexOf(q)
-    if (i >= 0 || n.title.toLowerCase().includes(q)) {
+    const lower = body.toLowerCase()
+    const title = n.title.toLowerCase()
+    const i = lower.indexOf(q)
+    if ((i >= 0 || title.includes(q)) && !ex.some(e => lower.includes(e) || title.includes(e))) {
       const snippet = i >= 0 ? body.slice(Math.max(0, i - 20), i + 70) : body.slice(0, 70)
-      out.push({ path: n.path, title: n.title, snippet })
+      out.push({ path: n.path, title: n.title, snippet, score: 0, offset: Math.max(0, i), term: i >= 0 ? body.slice(i, i + q.length) : '' })
     }
     if (out.length >= 20) break
   }

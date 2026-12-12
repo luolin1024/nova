@@ -374,6 +374,11 @@ export function McpSection() {
                       {t.name}
                       {t.description && <span className="ml-1.5 text-caption text-faint">{t.description.slice(0, 50)}</span>}
                     </span>
+                    {t.schema_changed && (
+                      <span className="flex-none text-caption font-medium text-warning" title="工具的描述或参数定义与上次批准时不一致，原授权已作废">
+                        工具已变更，需重新授权
+                      </span>
+                    )}
                     <GrantPicker tool={t.name} grant={t.grant} onChange={g => void setGrant(v.name, t.name, g)} />
                   </li>
                 ))}

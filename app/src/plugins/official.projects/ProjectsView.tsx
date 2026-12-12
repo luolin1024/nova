@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { backend, type ActivityView, type ProjectView, type Priority, type TaskStatus, type TaskView } from '../../lib/backend'
 import { cls, toast } from '../../lib/store'
 import {
+  PROJECT_TEMPLATES,
   PRIORITY_LABELS,
   PROJECT_STATUS_LABELS,
   TASK_STATUS_LABELS,
   breakdownPrompt,
+  isDue,
+  isOverdue,
   monthGrid,
   parseSuggestions,
   priorityPrompt,
   summaryPrompt,
+  taskTree,
   today,
   type Suggestion,
+  type TaskNode,
 } from '../../lib/projects'
 import { RunPanel } from './RunPanel'
 
@@ -44,6 +49,30 @@ function useProjectData(root: string) {
   }, [root, tick])
   const refresh = useCallback(() => setTick(t => t + 1), [])
   return { projects, tasks, refresh }
+}
+
+/** T-57 到期提醒：任务带到期日且到期未清 → 系统通知（渲染层 HTML5 Notification，Electron 壳直达原生气泡）。
+ * 每任务每会话最多一条；权限未询问时在有到期任务那天申请。 */
+function useDueReminders(tasks: TaskView[] | null) {
+  const seen = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!tasks) return
+    const t0 = today()
+    const due = tasks.filter(t => isDue(t, t0) && !seen.current.has(t.id))
+    if (due.length === 0) return
+    for (const t of due) seen.current.add(t.id)
+    if (!('Notification' in window)) return
+    const fire = () => {
+      if (Notification.permission !== 'granted') return
+      // ponytail: 提醒仅在应用开着时触发（无后台轮询）；跨会话静默，够用再上主进程常驻
+      for (const t of due.slice(0, 5)) {
+        const n = new Notification('任务到期', { body: t.due_date < t0 ? `${t.title}（已过期 ${t.due_date}）` : `${t.title}（今天到期）` })
+        n.onclick = () => window.focus()
+      }
+    }
+    if (Notification.permission === 'default') void Notification.requestPermission().then(fire)
+    else fire()
+  }, [tasks])
 }
 
 const STATUS_DOT: Record<string, string> = {
@@ -121,6 +150,9 @@ function nextTaskStatuses(status: string): string[] {
 export function ProjectsView({ root, metas, onOpenDoc }: Props) {
   const { projects, tasks, refresh } = useProjectData(root)
   const [openId, setOpenId] = useState<string | null>(null)
+  useDueReminders(tasks)
+  /** 新建项目的模板选择（T-57：模板 = 预置任务清单） */
+  const [tplId, setTplId] = useState('')
   /** 新建项目的行内输入（不用 window.prompt：WebView2 脚本对话框不可靠，行内即达也更符合 2 秒直达） */
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
@@ -132,14 +164,16 @@ export function ProjectsView({ root, metas, onOpenDoc }: Props) {
     if (!name) return
     setNewName('')
     setCreating(false)
+    const template = PROJECT_TEMPLATES.find(t => t.id === tplId)
     backend
       .projectCreate(root, name)
-      .then(p => {
+      .then(async p => {
+        if (template) for (const title of template.tasks) await backend.taskCreate(root, p.id, title)
         refresh()
         setOpenId(p.id)
       })
       .catch(e => toast(e instanceof Error ? e.message : String(e)))
-  }, [root, newName, refresh])
+  }, [root, newName, tplId, refresh])
 
   if (project && projects && tasks) {
     return (
@@ -183,6 +217,19 @@ export function ProjectsView({ root, metas, onOpenDoc }: Props) {
             }}
             className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
           />
+          <select
+            value={tplId}
+            aria-label="项目模板"
+            onChange={e => setTplId(e.target.value)}
+            className="flex-none rounded-sm border border-line bg-panel px-2 py-1 text-small text-muted outline-none focus:border-accent"
+          >
+            <option value="">空白项目</option>
+            {PROJECT_TEMPLATES.map(t => (
+              <option key={t.id} value={t.id}>
+                模板：{t.name}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={createProject}
@@ -243,6 +290,17 @@ export function ProjectsView({ root, metas, onOpenDoc }: Props) {
 /** 我的任务（project_id=''）：一行一条，行内完成/删除 */
 function MyTasks({ root, tasks, onChanged }: { root: string; tasks: TaskView[]; onChanged(): void }) {
   const [title, setTitle] = useState('')
+  /** 折叠的父任务（T-57 子任务两层：清单行缩进两层，父行可折叠） */
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
+  const toggle = (id: string) =>
+    setCollapsed(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const todayStr = today()
+  const tree = useMemo(() => taskTree(tasks), [tasks])
   const create = async () => {
     const t = title.trim()
     if (!t) {
@@ -256,6 +314,64 @@ function MyTasks({ root, tasks, onChanged }: { root: string; tasks: TaskView[]; 
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e))
     }
+  }
+  /** 两层清单：根行 + 缩进的子行（子行无孙，DB 一层封顶） */
+  const renderItem = (node: TaskNode, depth: number) => {
+    const t = node.task
+    const overdue = isOverdue(t, todayStr)
+    const folded = collapsed.has(t.id)
+    return (
+      <Fragment key={t.id}>
+        <li
+          className={cls('flex items-center gap-2 border-b border-line-soft py-1.5', overdue && 'rounded-sm bg-danger-soft/40 pr-1.5')}
+          style={{ marginLeft: depth * 16 }}
+        >
+          {node.children.length > 0 ? (
+            <button
+              type="button"
+              aria-label={folded ? `展开子任务 ${t.title}` : `折叠子任务 ${t.title}`}
+              onClick={() => toggle(t.id)}
+              className="flex-none w-3.5 text-caption text-faint hover:text-accent-ink"
+            >
+              {folded ? '▸' : '▾'}
+            </button>
+          ) : (
+            <span className="flex-none w-3.5" />
+          )}
+          <button
+            type="button"
+            title={t.status === 'done' ? '重新打开' : '完成'}
+            onClick={() =>
+              void backend
+                .taskMoveStatus(root, t.id, t.status === 'done' ? 'doing' : 'done')
+                .then(onChanged)
+                .catch(e => toast(e instanceof Error ? e.message : String(e)))
+            }
+            className={cls(
+              'flex h-4 w-4 flex-none items-center justify-center rounded-full border',
+              t.status === 'done' ? 'border-accent bg-accent text-inverse' : 'border-line hover:border-accent',
+            )}
+          >
+            {t.status === 'done' && (
+              <svg className="h-2.5 w-2.5" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 8.5l3.5 3.5L13 5" fill="none" stroke="currentColor" strokeWidth="2" />
+              </svg>
+            )}
+          </button>
+          <span className={cls('min-w-0 flex-1 truncate text-small text-ink', t.status === 'done' && 'text-faint line-through')}>{t.title}</span>
+          {t.due_date && <span className={cls('flex-none text-caption', overdue ? 'font-medium text-danger' : 'text-faint')}>{t.due_date}</span>}
+          <button
+            type="button"
+            aria-label={`删除任务 ${t.title}`}
+            onClick={() => void backend.taskDelete(root, t.id).then(onChanged).catch(() => {})}
+            className="flex-none text-caption text-faint hover:text-danger"
+          >
+            删除
+          </button>
+        </li>
+        {!folded && node.children.map(c => renderItem({ task: c, children: [] }, depth + 1))}
+      </Fragment>
+    )
   }
   return (
     <div>
@@ -278,46 +394,7 @@ function MyTasks({ root, tasks, onChanged }: { root: string; tasks: TaskView[]; 
           添加
         </button>
       </div>
-      {tasks.length === 0 ? (
-        <p className="text-small text-faint">没有未归属的任务。</p>
-      ) : (
-        <ul>
-          {tasks.map(t => (
-            <li key={t.id} className="flex items-center gap-2 border-b border-line-soft py-1.5">
-              <button
-                type="button"
-                title={t.status === 'done' ? '重新打开' : '完成'}
-                onClick={() =>
-                  void backend
-                    .taskMoveStatus(root, t.id, t.status === 'done' ? 'doing' : 'done')
-                    .then(onChanged)
-                    .catch(e => toast(e instanceof Error ? e.message : String(e)))
-                }
-                className={cls(
-                  'flex h-4 w-4 flex-none items-center justify-center rounded-full border',
-                  t.status === 'done' ? 'border-accent bg-accent text-inverse' : 'border-line hover:border-accent',
-                )}
-              >
-                {t.status === 'done' && (
-                  <svg className="h-2.5 w-2.5" viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M3 8.5l3.5 3.5L13 5" fill="none" stroke="currentColor" strokeWidth="2" />
-                  </svg>
-                )}
-              </button>
-              <span className={cls('min-w-0 flex-1 truncate text-small text-ink', t.status === 'done' && 'text-faint line-through')}>{t.title}</span>
-              {t.due_date && <span className="flex-none text-caption text-faint">{t.due_date}</span>}
-              <button
-                type="button"
-                aria-label={`删除任务 ${t.title}`}
-                onClick={() => void backend.taskDelete(root, t.id).then(onChanged).catch(() => {})}
-                className="flex-none text-caption text-faint hover:text-danger"
-              >
-                删除
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {tasks.length === 0 ? <p className="text-small text-faint">没有未归属的任务。</p> : <ul>{tree.map(n => renderItem(n, 0))}</ul>}
     </div>
   )
 }
@@ -506,19 +583,37 @@ const TASK_MIME = 'application/x-nova-task'
 
 function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; project: ProjectView; tasks: TaskView[]; onChanged(): void; onRun(taskId: string): void }) {
   const [dragOver, setDragOver] = useState<TaskStatus | null>(null)
+  /** 折叠的父任务（T-57 子任务两层：子卡缩进嵌在父卡下） */
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const err = (e: unknown) => toast(e instanceof Error ? e.message : String(e))
+  const toggle = (id: string) =>
+    setCollapsed(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
 
-  const drop = (to: TaskStatus) => (e: DragEvent<HTMLDivElement>) => {
+  /** 列背景 drop（T-57 排序语义）：同列 = 排到列尾，跨列 = 改状态（Rust 拒非法流转后弹回） */
+  const dropColumn = (to: TaskStatus) => (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setDragOver(null)
     const id = e.dataTransfer.getData(TASK_MIME)
     if (!id) return
     const from = tasks.find(t => t.id === id)?.status
-    if (from === to) return
-    void backend
-      .taskMoveStatus(root, id, to)
-      .then(onChanged)
-      .catch(err) // 非法流转：Rust 拒绝并报 PRD 文案，卡片原地不动
+    if (!from) return
+    if (from === to) void backend.taskReorder(root, id, '').then(onChanged).catch(err)
+    else void backend.taskMoveStatus(root, id, to).then(onChanged).catch(err)
+  }
+  /** 卡片 drop：同列 = 排到该卡之前，跨列 = 改状态（落目标列列尾） */
+  const dropCard = (target: TaskView) => (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragOver(null)
+    const id = e.dataTransfer.getData(TASK_MIME)
+    if (!id || id === target.id) return
+    if (tasks.find(t => t.id === id)?.status === target.status) void backend.taskReorder(root, id, target.id).then(onChanged).catch(err)
+    else void backend.taskMoveStatus(root, id, target.status).then(onChanged).catch(err)
   }
 
   const createTask = async (title: string, due = '') => {
@@ -534,6 +629,7 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
     <div className="mt-4 flex gap-3 overflow-x-auto pb-4" aria-label="看板">
       {KANBAN_COLS.map(status => {
         const own = tasks.filter(t => t.status === status)
+        const tree = taskTree(own)
         return (
           <div
             key={status}
@@ -547,7 +643,7 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
             onDragLeave={e => {
               if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(null)
             }}
-            onDrop={drop(status)}
+            onDrop={dropColumn(status)}
             className={cls(
               'flex w-52 flex-none flex-col rounded-md border bg-paper-soft p-2 transition-colors duration-(--nova-duration-fast) ease-standard',
               dragOver === status ? 'border-accent bg-accent-soft/40' : 'border-line',
@@ -558,67 +654,129 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
               <span className="text-caption text-faint tabular-nums">{own.length}</span>
             </div>
             <div className="flex flex-col gap-1.5">
-              {own.map(t => (
-                <div
-                  key={t.id}
-                  draggable
-                  onDragStart={e => {
-                    e.dataTransfer.setData(TASK_MIME, t.id)
-                    e.dataTransfer.effectAllowed = 'move'
-                  }}
-                  className={cls(
-                    'group rounded-sm border border-line bg-panel px-2.5 py-2 shadow-card transition-opacity duration-(--nova-duration-fast) ease-standard active:opacity-70',
-                    t.parent_id && 'border-dashed',
-                  )}
-                >
-                  <div className="flex items-start gap-1.5">
-                    <span className="min-w-0 flex-1 text-small text-ink">{t.title}</span>
-                    <button
-                      type="button"
-                      onClick={() => onRun(t.id)}
-                      className="flex-none text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-accent-ink"
-                    >
-                      运行
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`删除任务 ${t.title}`}
-                      onClick={() => void backend.taskDelete(root, t.id).then(onChanged).catch(err)}
-                      className="flex-none text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger"
-                    >
-                      ×
-                    </button>
-                  </div>
-                  {(t.due_date || t.priority !== 'medium') && (
-                    <div className="mt-1 flex items-center gap-2 text-caption text-faint">
-                      {t.due_date && <span>{t.due_date}</span>}
-                      <PriorityChip priority={t.priority} />
+              {tree.map(n => (
+                <div key={n.task.id}>
+                  <TaskCard
+                    root={root}
+                    task={n.task}
+                    onRun={onRun}
+                    onChanged={onChanged}
+                    err={err}
+                    onDropCard={dropCard}
+                    toggle={n.children.length > 0 ? () => toggle(n.task.id) : undefined}
+                    open={!collapsed.has(n.task.id)}
+                    childCount={n.children.length}
+                  />
+                  {!collapsed.has(n.task.id) && n.children.length > 0 && (
+                    <div className="ml-4 mt-1.5 flex flex-col gap-1.5">
+                      {n.children.map(c => (
+                        <TaskCard key={c.id} root={root} task={c} onRun={onRun} onChanged={onChanged} err={err} onDropCard={dropCard} nested />
+                      ))}
                     </div>
                   )}
-                  {/* 子任务的合法下一步（一层封顶，PRD） */}
-                  <div className="mt-1.5 flex flex-wrap gap-1 empty:hidden">
-                    {nextTaskStatuses(t.status).map(s => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => void backend.taskMoveStatus(root, t.id, s as TaskStatus).then(onChanged).catch(err)}
-                        className="rounded-full border border-line px-1.5 py-0.5 text-caption text-faint hover:border-accent hover:text-accent-ink"
-                      >
-                        → {TASK_STATUS_LABELS[s]}
-                      </button>
-                    ))}
-                  </div>
-                  <AddChild root={root} parent={t} onAdded={onChanged} />
                 </div>
               ))}
             </div>
-            {status === 'todo' && (
-              <NewTaskInput placeholder="新任务，回车创建…" onCommit={title => void createTask(title)} />
-            )}
+            {status === 'todo' && <NewTaskInput placeholder="新任务，回车创建…" onCommit={title => void createTask(title)} />}
             {status !== 'todo' && own.length === 0 && <p className="px-1 py-3 text-caption text-faint">拖任务到这里</p>}
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/** 看板卡（T-57）：拖拽 = 状态/排序、合法流转按钮、父卡折叠头、过期日期红标 */
+function TaskCard({
+  root,
+  task,
+  onRun,
+  onChanged,
+  err,
+  onDropCard,
+  toggle,
+  open = true,
+  childCount = 0,
+  nested = false,
+}: {
+  root: string
+  task: TaskView
+  onRun(taskId: string): void
+  onChanged(): void
+  err(e: unknown): void
+  onDropCard(target: TaskView): (e: DragEvent<HTMLDivElement>) => void
+  toggle?(): void
+  open?: boolean
+  childCount?: number
+  nested?: boolean
+}) {
+  return (
+    <div
+      draggable
+      onDragStart={e => {
+        e.dataTransfer.setData(TASK_MIME, task.id)
+        e.dataTransfer.effectAllowed = 'move'
+      }}
+      onDragOver={e => {
+        if (!e.dataTransfer.types.includes(TASK_MIME)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+      }}
+      onDrop={onDropCard(task)}
+      className={cls(
+        'group rounded-sm border border-line bg-panel px-2.5 py-2 shadow-card transition-opacity duration-(--nova-duration-fast) ease-standard active:opacity-70',
+        (nested || task.parent_id) && 'border-dashed',
+        nested && 'py-1.5',
+      )}
+    >
+      <div className="flex items-start gap-1.5">
+        {toggle && (
+          <button
+            type="button"
+            aria-label={open ? '折叠子任务' : '展开子任务'}
+            onClick={toggle}
+            className="flex-none text-caption text-faint tabular-nums hover:text-accent-ink"
+          >
+            {open ? '▾' : '▸'} {childCount}
+          </button>
+        )}
+        <span className="min-w-0 flex-1 text-small text-ink">{task.title}</span>
+        <button
+          type="button"
+          onClick={() => onRun(task.id)}
+          className="flex-none text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-accent-ink"
+        >
+          运行
+        </button>
+        <button
+          type="button"
+          aria-label={`删除任务 ${task.title}`}
+          onClick={() => void backend.taskDelete(root, task.id).then(onChanged).catch(err)}
+          className="flex-none text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger"
+        >
+          ×
+        </button>
+      </div>
+      {(task.due_date || task.priority !== 'medium') && (
+        <div className="mt-1 flex items-center gap-2 text-caption text-faint">
+          {task.due_date && <span className={cls(isOverdue(task, today()) && 'font-medium text-danger')}>{task.due_date}</span>}
+          <PriorityChip priority={task.priority} />
+        </div>
+      )}
+      {/* 子任务的合法下一步（一层封顶，PRD） */}
+      <div className="mt-1.5 flex flex-wrap gap-1 empty:hidden">
+        {nextTaskStatuses(task.status).map(s => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => void backend.taskMoveStatus(root, task.id, s as TaskStatus).then(onChanged).catch(err)}
+            className="rounded-full border border-line px-1.5 py-0.5 text-caption text-faint hover:border-accent hover:text-accent-ink"
+          >
+            → {TASK_STATUS_LABELS[s]}
+          </button>
+        ))}
+      </div>
+      {!nested && <AddChild root={root} parent={task} onAdded={onChanged} />}
     </div>
   )
 }

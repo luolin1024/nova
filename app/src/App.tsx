@@ -113,6 +113,8 @@ import { previewKind } from './lib/fileTypes'
 import { isToolPath, toolKind } from './lib/tabLayout'
 import { restartOnboarding } from './lib/onboarding'
 import { AIPanel } from './components/AIPanel'
+import { AgentDock } from './components/AgentDock'
+import { requestAgentFocus } from './lib/agentTasks'
 import { ConversationList } from './components/ConversationList'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
 import { DiffView } from './components/DiffView'
@@ -135,7 +137,7 @@ import { EmptyState } from './components/EmptyState'
 import { GraphView } from './components/GraphView'
 import { HomeView } from './components/HomeView'
 import { LeftSidebar } from './components/LeftSidebar'
-import { MarkdownEditor, setAssetRoot, type AiWriteKind } from './components/MarkdownEditor'
+import { MarkdownEditor, queueSearchGoto, setAssetRoot, type AiWriteKind } from './components/MarkdownEditor'
 import { Ribbon } from './components/Ribbon'
 import { SearchDialog } from './components/SearchDialog'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -1673,9 +1675,28 @@ function Shell() {
         }}
       />
 
-      {/* 全局搜索弹窗（Notion 式）：列1 搜索图标 / Ctrl+K 同通道；搜索逻辑沿列1 面板零改动，只换壳 */}
-      <SearchDialog open={s.searchOpen} root={root} onClose={() => toggle('searchOpen')} onOpen={open} />
+      {/* 全局搜索弹窗（Notion 式）：命中词经 queueSearchGoto + nova:goto-term 让编辑器定位到首处命中（SRCH-FULL-02） */}
+      <SearchDialog
+        open={s.searchOpen}
+        root={root}
+        metas={s.metas}
+        tagCounts={tagCounts}
+        onClose={() => toggle('searchOpen')}
+        onOpen={(p, newTab, term) => {
+          queueSearchGoto(p, term ?? '')
+          void openPath(p, newTab, true).then(() => {
+            if (term) window.dispatchEvent(new CustomEvent('nova:goto-term', { detail: { path: p, term } }))
+          })
+        }}
+      />
       <SettingsDialog open={s.settingsOpen} settings={s.settings} initialGroup={settingsGroup} onClose={() => toggle('settingsOpen')} onSave={saveSettings} root={root} />
+
+      {/* T-54 全局运行坞：运行中 agent 任务右下角悬浮（任意界面可见，不遮挡正文）；
+          点状态块 → 打开 AI 标签页并聚焦对应运行卡 */}
+      <AgentDock onFocus={id => {
+        openToolTab('ai')
+        requestAgentFocus(id)
+      }} />
 
       {/* 内置向量模型的一次性下载确认（情境触发，永不自动，ADR-048） */}
       {s.embedPrompt && <EmbedPrompt />}

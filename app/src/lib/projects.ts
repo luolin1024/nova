@@ -152,3 +152,48 @@ export function today(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+// ---------- T-57：到期提醒 / 子任务两层 / 项目模板 ----------
+
+/** 到期未清（提醒口径）：有到期日、未完成未取消、due_date <= 今天——当天到期与已过期都算 */
+export function isDue(task: Pick<TaskView, 'due_date' | 'status'>, today: string): boolean {
+  return !!task.due_date && task.due_date <= today && task.status !== 'done' && task.status !== 'cancelled'
+}
+
+/** 过期（行高亮口径）：due_date < 今天且未清 */
+export function isOverdue(task: Pick<TaskView, 'due_date' | 'status'>, today: string): boolean {
+  return !!task.due_date && task.due_date < today && task.status !== 'done' && task.status !== 'cancelled'
+}
+
+/** 看板/清单的两层任务树：扁平列表（后端序）→ 根序列；子任务挂回父节点（父已删的孤儿按根展示，仍是虚线卡） */
+export interface TaskNode {
+  task: TaskView
+  children: TaskView[]
+}
+
+export function taskTree(tasks: TaskView[]): TaskNode[] {
+  const roots: TaskNode[] = []
+  const byParent = new Map<string, TaskView[]>()
+  const ids = new Set(tasks.map(t => t.id))
+  const orphans: TaskView[] = []
+  for (const t of tasks) {
+    if (!t.parent_id) roots.push({ task: t, children: [] })
+    else if (ids.has(t.parent_id)) byParent.set(t.parent_id, [...(byParent.get(t.parent_id) ?? []), t])
+    else orphans.push(t)
+  }
+  for (const r of roots) r.children = byParent.get(r.task.id) ?? []
+  return [...roots, ...orphans.map(t => ({ task: t, children: [] }))]
+}
+
+/** 内置项目模板（T-57）：模板 = 预置任务清单，新建项目时逐条建任务 */
+export interface ProjectTemplate {
+  id: string
+  name: string
+  tasks: string[]
+}
+
+export const PROJECT_TEMPLATES: ProjectTemplate[] = [
+  { id: 'weekly-report', name: '周报', tasks: ['收集本周进展与数据', '整理本周完成事项', '撰写周报正文', '发送周报并收集反馈'] },
+  { id: 'reading-plan', name: '读书计划', tasks: ['选定书目并列阅读清单', '拆分每周阅读章节', '每周输出读书笔记', '读后写一篇总结'] },
+  { id: 'project-retro', name: '项目复盘', tasks: ['回顾目标与实际结果', '收集过程数据与反馈', '总结做得好与待改进', '沉淀改进行动项'] },
+]
+

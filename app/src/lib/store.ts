@@ -36,6 +36,7 @@ import { parseSteps } from './aiPanel'
 import { scheduleCloudAutoSync } from './sync/cloudIo'
 import { WEB_PREFIX, annotationsMarkdown, isWebPath, pageFileName, pageMarkdown, webLabel, webUrl, type WebAnnoItem, type WebAnnoList, type WebTabState } from './web'
 import { previewKind, relativeMarkdownLink } from './fileTypes'
+import { rememberRecentOpen } from './recentOpens'
 
 /**
  * 应用状态：一个普通的可变对象 + useSyncExternalStore，不引入状态库。
@@ -731,6 +732,8 @@ function navigate(tab: Tab, path: string): Tab {
  */
 export async function openPath(path: string, newTab: boolean, focusEditor = true, source?: 'search' | 'graph' | 'semantic'): Promise<void> {
   if (source) telemetry.noteOpen()
+  // 最近打开（SRCH-HIST-01）：工具伪标签与 Web 标签不算笔记，不记
+  if (!isToolPath(path) && !isWebPath(path)) rememberRecentOpen(path)
   const open = state.tabs.find(t => t.path === path)
   if (open) {
     if (newTab || open.id !== state.activeId) await activateTab(open.id)

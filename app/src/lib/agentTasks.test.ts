@@ -72,6 +72,18 @@ test('未知 id 不串卡（坞/多窗格各自挂载互不影响）', () => {
   assert.equal(out[0].state, 'running')
 })
 
+test('spawn 事件补建卡：未见过该 id 插入 running 卡（T-54 坞/未在场实例据事件建卡）', () => {
+  const out = reduceAgentEvent([], evt({ type: 'spawn', task_id: 'agt-2-1', task: '新任务', root: 'D:/v', created_at: 7 }))
+  assert.equal(out.length, 1)
+  assert.equal(out[0].state, 'running')
+  assert.equal(out[0].task, '新任务')
+  assert.equal(out[0].created_at, 7)
+  // 已有卡（本实例 spawn 快照先行）不被改写：步骤保留、不重复插卡
+  const again = reduceAgentEvent([task({ id: 'agt-2-1', steps: [step('Read')] })], evt({ type: 'spawn', task_id: 'agt-2-1', task: '新任务' }))
+  assert.equal(again.length, 1)
+  assert.equal(again[0].steps.length, 1)
+})
+
 test('产物标题：首行、去路径敌对字符、截 30 字、空回落', () => {
   assert.equal(agentTitleOf('把 a/b:c 整理成清单\n第二行不算'), '把 a b c 整理成清单')
   assert.equal(agentTitleOf('一'.repeat(40)), '一'.repeat(30))

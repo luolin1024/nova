@@ -4,11 +4,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  PROJECT_TEMPLATES,
   breakdownPrompt,
+  isDue,
+  isOverdue,
   monthGrid,
   parseSuggestions,
   priorityPrompt,
   summaryPrompt,
+  taskTree,
   today,
   type Suggestion,
 } from './projects.ts'
@@ -39,6 +43,7 @@ const task = (title: string, over: Partial<TaskView> = {}): TaskView => ({
   start_date: '',
   due_date: '',
   parent_id: '',
+  sort_order: 0,
   created_at: 0,
   updated_at: 0,
   ...over,
@@ -133,4 +138,51 @@ test('monthGrid yields a 6x7 monday-first grid of iso dates', () => {
 
 test('today is the local iso date', () => {
   assert.match(today(), /^\d{4}-\d{2}-\d{2}$/)
+})
+
+// ---------- T-57：到期提醒 / 任务树 / 项目模板 ----------
+
+test('isDue counts due-today and overdue open tasks only', () => {
+  const t0 = '2026-12-12'
+  assert.equal(isDue(task('A', { due_date: '2026-12-12' }), t0), true, '当天到期')
+  assert.equal(isDue(task('A', { due_date: '2026-12-10' }), t0), true, '已过期')
+  assert.equal(isDue(task('A', { due_date: '2026-12-13' }), t0), false, '未到')
+  assert.equal(isDue(task('A'), t0), false, '没设到期日')
+  assert.equal(isDue(task('A', { due_date: '2026-12-10', status: 'done' }), t0), false, '已清不算')
+  assert.equal(isDue(task('A', { due_date: '2026-12-10', status: 'cancelled' }), t0), false, '已取消不算')
+})
+
+test('isOverdue is strictly past due', () => {
+  const t0 = '2026-12-12'
+  assert.equal(isOverdue(task('A', { due_date: '2026-12-12' }), t0), false, '当天到期不算过期')
+  assert.equal(isOverdue(task('A', { due_date: '2026-12-11' }), t0), true)
+  assert.equal(isOverdue(task('A', { due_date: '2026-12-11', status: 'doing' }), t0), true, '进行中也过期')
+  assert.equal(isOverdue(task('A', { due_date: '2026-12-11', status: 'done' }), t0), false)
+})
+
+test('taskTree nests children in flat order and shows orphans as roots', () => {
+  const parent = task('父')
+  const c1 = task('子一', { parent_id: 'tk-父' })
+  const c2 = task('子二', { parent_id: 'tk-父' })
+  const sibling = task('邻')
+  const orphan = task('孤', { parent_id: 'tk-已删' })
+  const tree = taskTree([parent, c1, c2, sibling, orphan])
+  assert.deepEqual(
+    tree.map(n => [n.task.title, n.children.map(c => c.title)]),
+    [
+      ['父', ['子一', '子二']],
+      ['邻', []],
+      ['孤', []],
+    ],
+  )
+})
+
+test('project templates have unique ids and non-empty task lists', () => {
+  const ids = PROJECT_TEMPLATES.map(t => t.id)
+  assert.equal(new Set(ids).size, ids.length)
+  for (const t of PROJECT_TEMPLATES) {
+    assert.ok(t.name.length > 0)
+    assert.ok(t.tasks.length >= 2, `${t.id} 至少两条预置任务`)
+    assert.ok(t.tasks.every(s => s.trim().length > 0))
+  }
 })

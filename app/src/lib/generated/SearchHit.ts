@@ -4,4 +4,12 @@ export type SearchHit = { path: string, title: string, snippet: string,
 /**
  * bm25 取负：正分越高越相关（nova-mcp search_knowledge 的评分同源）
  */
-score: number, };
+score: number, 
+/**
+ * 首处命中词在正文里的字符偏移（SRCH-FULL-02 跳转定位用；正文没命中 = 0）
+ */
+offset: number, 
+/**
+ * 首处命中的查询词原样（正文没命中 = 空串，前端只跳笔记不定位）
+ */
+term: string, };

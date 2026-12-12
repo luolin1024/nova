@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { enabledSkills, matchesTriggers, resolveSlash, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SkillView, type SkillsList } from './skills.ts'
+import { assembleSkillParams, enabledSkills, matchesTriggers, resolveSlash, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SkillView, type SkillsList } from './skills.ts'
 
 const skill = (id: string, enabled: boolean, extra: Partial<SkillView> = {}): SkillView => ({
   id,
@@ -16,6 +16,8 @@ const skill = (id: string, enabled: boolean, extra: Partial<SkillView> = {}): Sk
   entry_type: 'prompt',
   entry_file: 'prompts/main.md',
   tool_allowlist: [],
+  inputs: [],
+  pinyin: [],
   enabled,
   origin: 'installed',
   shadowed: false,
@@ -118,4 +120,27 @@ test('enabledSkills（N3b）：只列已启用的技能，空/null 安全', () =
   assert.deepEqual(enabledSkills(list).map(s => s.id), ['a', 'c'])
   assert.deepEqual(enabledSkills({ skills: [], errors: ['x：坏'] }), [])
   assert.deepEqual(enabledSkills(null), [])
+})
+
+test('slashCandidates 拼音别名（T-61）：全拼/首字母别名子串命中，不分大小写；停用不出', () => {
+  const list: SkillView[] = [
+    skill('beifen', true, { name: '备份', pinyin: ['beifen', 'bf'] }),
+    skill('zhishi-research', true, { name: '知识研究', origin: 'builtin', pinyin: ['zhishiyanjiu', 'zsyj'] }),
+    skill('stopped', false, { name: '停用', pinyin: ['tingyong'] }),
+  ]
+  assert.deepEqual(slashCandidates(list, 'bf').map(s => s.id), ['beifen'], '首字母别名命中')
+  assert.deepEqual(slashCandidates(list, 'yanjiu').map(s => s.id), ['zhishi-research'], '全拼片段命中')
+  assert.deepEqual(slashCandidates(list, 'ZSYJ').map(s => s.id), ['zhishi-research'], '别名不分大小写')
+  assert.deepEqual(slashCandidates(list, '备份').map(s => s.id), ['beifen'], '中文名照常命中')
+  assert.deepEqual(slashCandidates(list, 'ting'), [], '停用技能别名不命中')
+})
+
+test('assembleSkillParams（T-61）：非空值收进参数表，空白跳过；未声明字段不收', () => {
+  const inputs = [
+    { name: 'tone', label: '语气', type: 'text' },
+    { name: 'extra', label: '备注', type: 'textarea' },
+  ]
+  assert.deepEqual(assembleSkillParams(inputs, { tone: '  正式  ', extra: '', undeclared: 'x' }), { tone: '正式' })
+  assert.deepEqual(assembleSkillParams(inputs, {}), {})
+  assert.deepEqual(assembleSkillParams([], { tone: '正式' }), {})
 })

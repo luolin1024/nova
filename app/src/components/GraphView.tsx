@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { backend, type GraphData, type GraphNode } from '../lib/backend'
 import { cls } from '../lib/store'
 import { createGraphEngine, type EngineNode } from './graphEngine'
-import { inSel, splitClusters, type ClusterChip, type GraphSel } from './graphFilter'
+import { dirChips, keepNode, splitClusters, tagChips, timeBounds, type GraphSel } from './graphFilter'
 import { clusterColor, clusterIndex, graphTokens, type GraphTokens } from './graphTokens'
 
 interface Props {
@@ -19,10 +19,15 @@ interface Props {
 
 const matches = (haystack: string, needle: string) => haystack.toLowerCase().includes(needle.toLowerCase())
 
+/** 度数阈值档位（GRAPH-VIEW-01）：0 = 全部，1 = 隐藏孤岛 */
+const DEGREE_STEPS = [0, 1, 2, 3, 5]
+
 /**
  * 全库图谱（`23` §5、`24` §9）：统一标签页架构后挂在「全局图谱」标签的内容区（全屏形态，非覆盖层）。
  * 顶部是图谱工具栏；2D 力导向画布：拖拽固定、滚轮缩放、平移、悬停高亮一跳；右侧可切到按连接数排序的
  * 列表视图（非空间替代）。颜色全部经 `graphTokens` 从已生效的样式里读出（`24` §11.3）。
+ * T-63：目录前缀/标签/度数阈值筛选 + 时间轴生长（mtime 亮度梯度 + 生长滑杆）+ LOD/视口裁剪（引擎内）。
+ * 筛选全部在渲染层做（数据不动，不回查后端）。
  */
 export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }: Props) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -34,6 +39,10 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
   const [search, setSearch] = useState('')
   const [list, setList] = useState(false)
   const [tokens, setTokens] = useState<GraphTokens | null>(null)
+  // T-63 筛选：标签多选 / 度数阈值 / 生长滑杆（mtime 毫秒右端；null = 不限 = 刻度最右）
+  const [tagSel, setTagSel] = useState<Set<string>>(new Set())
+  const [minDeg, setMinDeg] = useState(0)
+  const [growth, setGrowth] = useState<number | null>(null)
   const selRef = useRef(sel)
   selRef.current = sel
   const searchTextRef = useRef(search)
@@ -48,8 +57,11 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
   useEffect(() => {
     let alive = true
     setSel(new Set())
-    setMenuOpen(false)
+    setMenuOpen(null)
     setSearch('')
+    setTagSel(new Set())
+    setMinDeg(0)
+    setGrowth(null)
     backend
       .getGraph(root ?? '')
       .then(g => alive && setData(g))
@@ -84,67 +96,93 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
     return map
   }, [data])
 
-  const shown = (n: GraphNode) => {
-    if (!inSel(sel, n.group, degrees.get(n.id) ?? 0)) return false
-    return !search || matches(n.title, search)
-  }
+  // 时间轴刻度：真实笔记（非悬空）的 mtime 范围；滑杆不渲染时 timeMax = ∞
+  const axis = useMemo(
+    () => timeBounds((data?.nodes ?? []).filter(n => !n.dangling && n.mtime > 0).map(n => n.mtime)),
+    [data],
+  )
+  const axisRef = useRef(axis)
+  axisRef.current = axis
+  const timeMax = growth ?? axis?.max ?? Infinity
 
-  // 筛选变化后重置视图：筛选前的缩放对新的一簇通常不合适
+  /** 渲染层筛选（目录/标签/度数/时间窗）经 ref 每帧透传给引擎，变化不重建布局 */
+  const tagSelRef = useRef(tagSel)
+  tagSelRef.current = tagSel
+  const minDegRef = useRef(minDeg)
+  minDegRef.current = minDeg
+  const timeMaxRef = useRef(timeMax)
+  timeMaxRef.current = timeMax
+
+  const shown = (n: GraphNode) =>
+    keepNode(n.group, degrees.get(n.id) ?? 0, n.mtime, n.tags, {
+      sel,
+      tags: tagSel,
+      minDeg,
+      timeMax,
+    }) && (!search || matches(n.title, search))
+
+  // 筛选变化后重置视图：筛选前的缩放对新的一簇通常不合适（滑杆拖动除外——那是连续浏览，重置会闪）
   useEffect(() => {
     apiRef.current.reset()
-  }, [sel, search])
+  }, [sel, search, tagSel, minDeg])
 
-  // 簇清单（按簇序号稳定序）+ 节点数；top5 常驻 chip，其余进「筛选」下拉（graphFilter.ts）
-  const clusters = useMemo<ClusterChip[]>(() => {
-    const acc = new Map<number, { label: string; count: number }>()
-    data?.nodes.forEach(n => {
-      const c = clusterIndex(n.group)
-      const dir = n.group || '根目录'
-      const s = acc.get(c) ?? { label: '', count: 0 }
-      acc.set(c, { label: s.label ? `${s.label} · ${dir}` : dir, count: s.count + 1 })
-    })
-    return [...acc].sort((a, b) => a[0] - b[0]).map(([index, s]) => ({ index, label: s.label, count: s.count }))
-  }, [data])
+  // 目录清单（按节点数稳定序）+ 节点数；top5 常驻 chip，其余进「筛选」下拉（graphFilter.ts）
+  const dirs = useMemo(() => dirChips((data?.nodes ?? []).map(n => n.group)), [data])
+  // 标签清单（跨节点聚合，按节点数降序）
+  const tags = useMemo(() => tagChips((data?.nodes ?? []).map(n => n.tags)), [data])
 
-  const { top: topChips, rest: restChips } = useMemo(() => splitClusters(clusters), [clusters])
+  const { top: topChips, rest: restChips } = useMemo(() => splitClusters(dirs), [dirs])
 
   const listNodes = useMemo(
     () => (data ? data.nodes.filter(shown).sort((a, b) => (degrees.get(b.id) ?? 0) - (degrees.get(a.id) ?? 0)) : []),
-    // shown 只依赖 sel / search
+    // shown 只依赖 sel / search / tagSel / minDeg / growth
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, degrees, sel, search],
+    [data, degrees, sel, search, tagSel, minDeg, growth],
   )
 
   const stats = useMemo(() => {
     if (!data) return ''
     const vis = data.nodes.filter(shown)
     const islands = vis.filter(n => !degrees.get(n.id)).length
-    return `${vis.length} 篇 · ${new Set(vis.map(n => clusterIndex(n.group))).size} 簇 · ${islands} 孤岛`
+    return `${vis.length} 篇 · ${new Set(vis.map(n => n.group)).size} 目录 · ${islands} 孤岛`
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, degrees, sel, search])
+  }, [data, degrees, sel, search, tagSel, minDeg, growth])
 
   const reset = () => {
     setSel(new Set())
     setSearch('')
+    setTagSel(new Set())
+    setMinDeg(0)
+    setGrowth(null)
   }
-  // 「筛选」下拉（top5 之外的分组）：开合 + 点外面收起
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
+  // 下拉开合（目录「筛选」/「标签」共用一套外点收起）
+  const [menuOpen, setMenuOpen] = useState<'dirs' | 'tags' | null>(null)
+  const dirsRef = useRef<HTMLDivElement>(null)
+  const tagsRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!menuOpen) return
     const close = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false)
+      const t = e.target as Node
+      if (!dirsRef.current?.contains(t) && !tagsRef.current?.contains(t)) setMenuOpen(null)
     }
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [menuOpen])
+  const toggleMenu = (m: 'dirs' | 'tags') => setMenuOpen(v => (v === m ? null : m))
 
   /** chip 点选 = 单成员进出（多选集；空集 = 全部） */
-  const toggleSel = (v: '__orphan' | number) =>
+  const toggleSel = (v: '__orphan' | string) =>
     setSel(s => {
       const next = new Set(s)
       if (next.has(v)) next.delete(v)
       else next.add(v)
+      return next
+    })
+  const toggleTag = (t: string) =>
+    setTagSel(s => {
+      const next = new Set(s)
+      if (next.has(t)) next.delete(t)
+      else next.add(t)
       return next
     })
   const chipClass = (on: boolean) =>
@@ -152,19 +190,41 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
       'flex flex-none items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
       on ? 'border-transparent bg-accent-soft font-medium text-accent-ink' : 'border-line text-muted hover:text-ink',
     )
+  const menuBtnClass = (on: boolean) =>
+    cls(
+      'flex items-center gap-1 rounded-sm border px-2.5 py-1 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
+      on ? 'border-transparent bg-accent-soft font-medium text-accent-ink' : 'border-line text-muted hover:text-ink',
+    )
+  const rowClass = (on: boolean) =>
+    cls(
+      'flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-small transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover',
+      on ? 'bg-accent-soft font-medium text-accent-ink' : 'text-ink',
+    )
+  /** 滑杆可达的最右刻度：min + n·step（ms 量级下 axis.max 常落在步长之间，取不到就永远到不了「全部」） */
+  const sliderMax = axis ? axis.min + Math.floor((axis.max - axis.min) / 3600) * 3600 : 0
+  /** 滑杆刻度 → 「全部」或 M/D 短日期；mtime 与库内同单位（索引器写 ms，兼容旧秒值） */
+  const cutoffLabel = (v: number) => {
+    if (axis && v >= sliderMax) return '全部'
+    const d = new Date(v > 1e12 ? v : v * 1000)
+    return `${d.getMonth() + 1}/${d.getDate()}`
+  }
 
   useEffect(() => {
     if (!data) return
     const host = hostRef.current
     if (!host) return
-    // 力导向引擎（graphEngine.ts，与局部图谱共用）：筛选与搜索经 ref 透传，变化不重建布局
+    // 力导向引擎（graphEngine.ts，与局部图谱共用）：筛选与搜索经 ref 透传，变化不重建布局；
+    // 时间轴刻度同样经 ref——拖滑杆只改可见集与亮度，不重建模拟
     const engine = createGraphEngine(host, {
       data,
-      visible: (n: EngineNode) => {
-        if (!inSel(selRef.current, n.group, n.degree)) return false
-        const q = searchTextRef.current
-        return !q || matches(n.title, q)
-      },
+      visible: (n: EngineNode) =>
+        keepNode(n.group, n.degree, n.mtime, n.tags, {
+          sel: selRef.current,
+          tags: tagSelRef.current,
+          minDeg: minDegRef.current,
+          timeMax: timeMaxRef.current,
+        }) && (!searchTextRef.current || matches(n.title, searchTextRef.current)),
+      timeline: () => axisRef.current,
       onOpen: p => {
         onOpenRef.current(p)
         onCloseRef.current()
@@ -205,7 +265,8 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
   const empty = data && data.nodes.length === 0
   const unlinked = data && data.edges.length === 0
   const noMatch = !!data && data.nodes.length > 0 && listNodes.length === 0
-  const restSelected = restChips.filter(c => sel.has(c.index)).length
+  const restSelected = restChips.filter(c => sel.has(c.label)).length
+  const activeTag = tagSel.size
 
   return (
     <div
@@ -241,21 +302,25 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
             spellCheck={false}
             className="h-7 w-44 flex-none rounded-sm border border-line bg-panel px-2 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint"
           />
-          {/* 分组 chip：top5 常驻（按节点数，graphFilter.ts）；窄窗图标化——点色即簇，悬停看目录名 */}
+          {/* 目录前缀 chip：top5 常驻（按节点数，graphFilter.ts）；窄窗图标化——点色即簇，悬停看目录名 */}
           <button type="button" aria-pressed={sel.size === 0} onClick={() => setSel(new Set())} className={chipClass(sel.size === 0)}>
             全部
           </button>
           {topChips.map(c => (
             <button
-              key={c.index}
+              key={c.label}
               type="button"
-              title={c.label}
-              aria-pressed={sel.has(c.index)}
-              onClick={() => toggleSel(c.index)}
-              className={chipClass(sel.has(c.index))}
+              title={c.label || '根目录'}
+              aria-pressed={sel.has(c.label)}
+              onClick={() => toggleSel(c.label)}
+              className={chipClass(sel.has(c.label))}
             >
-              <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full" style={{ background: tokens?.clusters[c.index] }} />
-              <span className="max-w-32 truncate max-[1080px]:hidden">{c.label}</span>
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 flex-none rounded-full"
+                style={{ background: tokens?.clusters[clusterIndex(c.label)] }}
+              />
+              <span className="max-w-32 truncate max-[1080px]:hidden">{c.label || '根目录'}</span>
             </button>
           ))}
           <button
@@ -268,40 +333,104 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
           </button>
         </div>
 
-        {restChips.length > 0 && (
-          <div ref={menuRef} className="relative flex-none">
+        {/* T-63 GRAPH-VIEW-01：度数阈值（≥1 即隐藏孤岛）；0 = 全部 */}
+        <select
+          aria-label="度数阈值"
+          value={minDeg}
+          onChange={e => setMinDeg(Number(e.target.value))}
+          title="只显示连接数 ≥ 阈值的节点（≥1 隐藏孤岛）"
+          className="h-7 flex-none rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
+        >
+          {DEGREE_STEPS.map(d => (
+            <option key={d} value={d}>
+              {d === 0 ? '度数：全部' : `度数 ≥${d}`}
+            </option>
+          ))}
+        </select>
+
+        {/* T-63 时间轴生长：拖到最右 = 全部；往左拖只显示 mtime ≤ 刻度的节点（库随时间生长的快照） */}
+        {axis && (
+          <span className="flex flex-none items-center gap-1.5" title="时间轴生长：往左拖回看库的过去；节点亮度 = 新近程度">
+            <span className="text-caption text-faint tabular-nums">{cutoffLabel(growth ?? sliderMax)}</span>
+            <input
+              type="range"
+              aria-label="时间轴生长"
+              min={axis.min}
+              max={sliderMax}
+              step={3600}
+              value={growth ?? sliderMax}
+              onChange={e => {
+                const v = Number(e.target.value)
+                setGrowth(v >= sliderMax ? null : v)
+              }}
+              className="w-24 flex-none accent-(--nova-color-accent-default)"
+            />
+          </span>
+        )}
+
+        {tags.length > 0 && (
+          <div ref={tagsRef} className="relative flex-none">
             <button
               type="button"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen(v => !v)}
-              className={cls(
-                'flex items-center gap-1 rounded-sm border px-2.5 py-1 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
-                restSelected > 0 ? 'border-transparent bg-accent-soft font-medium text-accent-ink' : 'border-line text-muted hover:text-ink',
-              )}
+              aria-expanded={menuOpen === 'tags'}
+              onClick={() => toggleMenu('tags')}
+              className={menuBtnClass(activeTag > 0)}
+            >
+              标签
+              {activeTag > 0 && <span className="text-caption tabular-nums">· {activeTag}</span>}
+            </button>
+            {menuOpen === 'tags' && (
+              <div
+                role="group"
+                aria-label="标签筛选"
+                className="absolute right-0 top-full z-(--nova-z-popover) mt-1 max-h-72 w-56 overflow-y-auto rounded-md border border-line bg-panel p-1 shadow-overlay"
+              >
+                {tags.map(t => (
+                  <button
+                    key={t.tag}
+                    type="button"
+                    aria-pressed={tagSel.has(t.tag)}
+                    title={t.tag}
+                    onClick={() => toggleTag(t.tag)}
+                    className={rowClass(tagSel.has(t.tag))}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{t.tag}</span>
+                    <span className="flex-none text-caption text-faint tabular-nums">{t.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {restChips.length > 0 && (
+          <div ref={dirsRef} className="relative flex-none">
+            <button
+              type="button"
+              aria-expanded={menuOpen === 'dirs'}
+              onClick={() => toggleMenu('dirs')}
+              className={menuBtnClass(restSelected > 0)}
             >
               筛选
               {restSelected > 0 && <span className="text-caption tabular-nums">· {restSelected}</span>}
             </button>
-            {menuOpen && (
+            {menuOpen === 'dirs' && (
               <div
                 role="group"
-                aria-label="其余分组筛选"
-                className="absolute right-0 top-full z-(--nova-z-popover) mt-1 w-64 rounded-md border border-line bg-panel p-1 shadow-overlay"
+                aria-label="其余目录筛选"
+                className="absolute right-0 top-full z-(--nova-z-popover) mt-1 max-h-72 w-64 overflow-y-auto rounded-md border border-line bg-panel p-1 shadow-overlay"
               >
                 {restChips.map(c => (
                   <button
-                    key={c.index}
+                    key={c.label}
                     type="button"
-                    aria-pressed={sel.has(c.index)}
-                    title={c.label}
-                    onClick={() => toggleSel(c.index)}
-                    className={cls(
-                      'flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-small transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover',
-                      sel.has(c.index) ? 'bg-accent-soft font-medium text-accent-ink' : 'text-ink',
-                    )}
+                    aria-pressed={sel.has(c.label)}
+                    title={c.label || '根目录'}
+                    onClick={() => toggleSel(c.label)}
+                    className={rowClass(sel.has(c.label))}
                   >
-                    <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full" style={{ background: tokens?.clusters[c.index] }} />
-                    <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                    <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full" style={{ background: tokens?.clusters[clusterIndex(c.label)] }} />
+                    <span className="min-w-0 flex-1 truncate">{c.label || '根目录'}</span>
                     <span className="flex-none text-caption text-faint tabular-nums">{c.count}</span>
                   </button>
                 ))}

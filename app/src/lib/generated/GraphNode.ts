@@ -8,4 +8,12 @@ group: string,
 /**
  * true = 悬空链接的假节点：目标不存在（已删除或尚未创建），`id` 为负数，`path` 是目标文本
  */
-dangling: boolean, };
+dangling: boolean, 
+/**
+ * 文件 mtime（毫秒）；悬空假节点为 0（T-63 时间轴生长：近期亮→久远暗 + 生长滑杆）
+ */
+mtime: number, 
+/**
+ * 库内标签（tags 表，字典序）；悬空假节点为空（T-63 标签筛选）
+ */
+tags: Array<string>, };

@@ -40,6 +40,8 @@ function skill(id: string, name = id): SkillView {
     entry_type: 'prompt',
     entry_file: 'SKILL.md',
     tool_allowlist: [],
+    inputs: [],
+    pinyin: [],
     enabled: true,
     origin: 'vault_pi',
     shadowed: false,

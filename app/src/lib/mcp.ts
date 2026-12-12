@@ -14,7 +14,7 @@ export interface McpServerConfig {
   args: string[]
   /** http：地址（仅 https 与本机回环 http） */
   url: string
-  /** stdio 子进程环境变量；后端白名单传递。本期本地明文落盘（技术债登记 src/mcp/README.md） */
+  /** stdio 子进程环境变量；后端白名单传递。落盘 DPAPI 加密（T-20），界面编辑的始终是明文 */
   env: Record<string, string>
   enabled: boolean
   /** 每工具授权：`read` / `write` / `deny`；缺失 = 未授权（默认拒绝） */
@@ -25,6 +25,8 @@ export interface McpToolView {
   name: string
   description: string
   grant: McpGrant
+  /** 工具描述/schema 与审批时不一致（T-19）：授权已作废，需重新授权 */
+  schema_changed: boolean
 }
 
 /** 设置页的一条 Server 视图：配置 + 状态机 + 工具授权 */

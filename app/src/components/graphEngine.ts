@@ -11,6 +11,10 @@ import {
   pickLabels,
   type GraphTokens,
 } from './graphTokens'
+import { inViewport, lodLevel, recencyAlpha } from './graphFilter'
+
+/** 视口裁剪外扩：盖住最大节点半径 + 光晕 + 高亮圈（T-63 LOD-02） */
+const CULL_PAD = 60
 
 /**
  * 全局 / 局部图谱共用的 2D 力导向画布引擎（自 GraphView 抽出，PRD P1-4）：
@@ -27,6 +31,10 @@ export interface EngineNode {
   degree: number
   /** 悬空链接的假节点（目标不存在）：虚线空心，点击重建 */
   dangling: boolean
+  /** 文件 mtime（毫秒）；悬空假节点为 0（时间轴亮度按最旧端处理） */
+  mtime: number
+  /** 库内标签（时间轴之外的标签筛选在 GraphView 侧，引擎只透传给可见性回调） */
+  tags: string[]
   x: number
   y: number
   vx: number
@@ -43,6 +51,8 @@ export interface GraphEngineOptions {
   visible?: (n: EngineNode) => boolean
   /** 常驻高亮并放在画面中心的节点路径（局部图谱的当前笔记） */
   focusPath?: string | null
+  /** 时间轴亮度轴（全局图谱的生长滑杆）：真实 mtime 的 [min,max]（秒）；null/缺省 = 不做新旧明暗 */
+  timeline?: () => { min: number; max: number } | null
   onOpen: (path: string) => void
   onRecreate: (path: string) => void
 }
@@ -73,7 +83,7 @@ export function createGraphEngine(host: HTMLElement, opts: GraphEngineOptions): 
   let started = false
   let sim: EngineNode[] = []
   let byId = new Map<number, EngineNode>()
-  let edges: { src: number; dst: number }[] = []
+  let edges: { a: EngineNode; b: EngineNode }[] = []
   let neighborsOf = new Map<number, Set<number>>()
   let focus: EngineNode | null = null
 
@@ -108,23 +118,27 @@ export function createGraphEngine(host: HTMLElement, opts: GraphEngineOptions): 
         id: n.id, path: n.path, title: n.title, group: n.group, cluster: clusterIndex(n.group),
         degree: 0,
         dangling: !!n.dangling,
+        // mtime/tags 缺省兜底：sidecar 旧版本（未带这两个字段）时按孤立最旧节点处理，不炸渲染
+        mtime: n.mtime ?? 0,
+        tags: n.tags ?? [],
         x: Math.cos(ang) * 120 + (Math.random() - 0.5) * 60,
         y: Math.sin(ang) * 120 + (Math.random() - 0.5) * 60,
         vx: 0, vy: 0, fixed: false, appear: 0,
       }
     })
     byId = new Map(sim.map(n => [n.id, n]))
-    edges = data.edges.filter(e => byId.has(e.src) && byId.has(e.dst)).map(e => ({ src: e.src, dst: e.dst }))
+    edges = data.edges
+      .filter(e => byId.has(e.src) && byId.has(e.dst))
+      .map(e => ({ a: byId.get(e.src)!, b: byId.get(e.dst)! }))
     neighborsOf = new Map<number, Set<number>>()
     edges.forEach(e => {
-      if (!neighborsOf.has(e.src)) neighborsOf.set(e.src, new Set())
-      if (!neighborsOf.has(e.dst)) neighborsOf.set(e.dst, new Set())
-      neighborsOf.get(e.src)!.add(e.dst)
-      neighborsOf.get(e.dst)!.add(e.src)
+      if (!neighborsOf.has(e.a.id)) neighborsOf.set(e.a.id, new Set())
+      if (!neighborsOf.has(e.b.id)) neighborsOf.set(e.b.id, new Set())
+      neighborsOf.get(e.a.id)!.add(e.b.id)
+      neighborsOf.get(e.b.id)!.add(e.a.id)
     })
     edges.forEach(e => {
-      const a = byId.get(e.src)!, b = byId.get(e.dst)!
-      a.degree++; b.degree++
+      e.a.degree++; e.b.degree++
     })
     focus = opts.focusPath ? sim.find(n => n.path === opts.focusPath && !n.dangling) ?? null : null
     // 聚焦节点放中心，初始半径在小容器里收缩（局部图谱高约 220）
@@ -182,13 +196,14 @@ export function createGraphEngine(host: HTMLElement, opts: GraphEngineOptions): 
   function tick() {
     if (!running) return
     alpha = Math.max(0.04, alpha * 0.99)
-    const vis = new Set(sim.filter(visible).map(n => n.id))
-    for (let i = 0; i < sim.length; i++) {
-      const a = sim[i]
-      if (!vis.has(a.id)) continue
-      for (let j = i + 1; j < sim.length; j++) {
-        const b = sim[j]
-        if (!vis.has(b.id)) continue
+    // T-63 性能：可见清单每帧取一次，两两斥力只在可见节点间配对——
+    // 隐藏节点（筛选/时间窗）不再进内层循环（旧写法每个可见节点要陪全部节点跑一遍 Set 探测）
+    const visArr = sim.filter(visible)
+    const vis = new Set(visArr.map(n => n.id))
+    for (let i = 0; i < visArr.length; i++) {
+      const a = visArr[i]
+      for (let j = i + 1; j < visArr.length; j++) {
+        const b = visArr[j]
         let dx = a.x - b.x, dy = a.y - b.y
         let d2 = dx * dx + dy * dy
         if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = 1 }
@@ -200,16 +215,14 @@ export function createGraphEngine(host: HTMLElement, opts: GraphEngineOptions): 
       }
     }
     edges.forEach(e => {
-      const a = byId.get(e.src)!, b = byId.get(e.dst)!
-      if (!vis.has(e.src) || !vis.has(e.dst)) return
-      const dx = b.x - a.x, dy = b.y - a.y
+      if (!vis.has(e.a.id) || !vis.has(e.b.id)) return
+      const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y
       const d = Math.hypot(dx, dy) || 0.01
       const f = (d - 130) * 0.015 * alpha
-      a.vx += (dx / d) * f; a.vy += (dy / d) * f
-      b.vx -= (dx / d) * f; b.vy -= (dy / d) * f
+      e.a.vx += (dx / d) * f; e.a.vy += (dy / d) * f
+      e.b.vx -= (dx / d) * f; e.b.vy -= (dy / d) * f
     })
-    sim.forEach(n => {
-      if (!vis.has(n.id)) return
+    visArr.forEach(n => {
       n.vx -= n.x * 0.0006 * alpha; n.vy -= n.y * 0.0006 * alpha
       if (n === focus) return // 聚焦节点钉在画面中心
       if (n.fixed) { n.vx = 0; n.vy = 0; return }
@@ -222,28 +235,35 @@ export function createGraphEngine(host: HTMLElement, opts: GraphEngineOptions): 
     const t = tokens
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.clearRect(0, 0, w, h)
-    const vis = new Set(sim.filter(n => visible(n) && n.appear > 0.03).map(n => n.id))
+    // T-63 LOD：远景只画节点（无标签无光晕）；视口外的节点/两端出界边不渲染
+    const lod = lodLevel(k)
+    const axis = opts.timeline?.() ?? null
+    const shade = (n: EngineNode) => (axis ? recencyAlpha(n.mtime, axis.min, axis.max) : 1)
+    const visArr = sim.filter(n => visible(n) && n.appear > 0.03)
+    const vis = new Set(visArr.map(n => n.id))
 
     g.save()
     g.translate(tx, ty)
     g.scale(k, k)
     edges.forEach(e => {
-      const A = byId.get(e.src)!, B = byId.get(e.dst)!
-      if (!vis.has(e.src) || !vis.has(e.dst)) return
+      if (!vis.has(e.a.id) || !vis.has(e.b.id)) return
+      const A = e.a, B = e.b
+      const ax = tx + A.x * k, ay = ty + A.y * k, bx = tx + B.x * k, by = ty + B.y * k
+      if (!inViewport(ax, ay, w, h, CULL_PAD) && !inViewport(bx, by, w, h, CULL_PAD)) return
       const on = Math.min(A.appear, B.appear)
-      const hi = hover && (hover.id === e.src || hover.id === e.dst)
+      const hi = hover && (hover === A || hover === B)
       const dim = hover && !hi && (faded(A) || faded(B))
-      g.globalAlpha = EDGE_ALPHA * on * (hi ? 2.6 : dim ? DIM_ALPHA : 1)
+      g.globalAlpha = EDGE_ALPHA * on * (hi ? 2.6 : dim ? DIM_ALPHA : 1) * Math.min(shade(A), shade(B))
       g.strokeStyle = hi ? t.active : t.edge
       g.lineWidth = (hi ? 1.5 : 1) / k
       g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke()
     })
 
-    sim.forEach(n => {
-      if (!vis.has(n.id)) return
+    visArr.forEach(n => {
+      if (!inViewport(tx + n.x * k, ty + n.y * k, w, h, CULL_PAD)) return
       const color = n.degree === 0 ? t.orphan : t.clusters[n.cluster]
       const r = nodeRadius(n.degree) * (0.4 + 0.6 * (n.appear)) * (hover === n ? 1.15 : 1)
-      g.globalAlpha = faded(n) ? DIM_ALPHA : 1
+      g.globalAlpha = (faded(n) ? DIM_ALPHA : 1) * shade(n)
       g.beginPath(); g.arc(n.x, n.y, r, 0, Math.PI * 2)
       if (n.dangling) {
         // 悬空链接的假节点：虚线空心（F4），与实心笔记和普通孤岛都区分
@@ -258,9 +278,11 @@ export function createGraphEngine(host: HTMLElement, opts: GraphEngineOptions): 
         g.strokeStyle = color
         g.stroke()
       } else {
-        // 柔和光晕：阴影即光晕，hub 更亮；中心不再叠高光点
-        g.shadowColor = color
-        g.shadowBlur = n.degree >= 4 ? 18 : 10
+        // 柔和光晕：阴影即光晕，hub 更亮；远景档关光晕——阴影是画布上最贵的调用
+        if (lod > 0) {
+          g.shadowColor = color
+          g.shadowBlur = n.degree >= 4 ? 18 : 10
+        }
         g.fillStyle = color
         g.fill()
         g.shadowBlur = 0
@@ -276,12 +298,12 @@ export function createGraphEngine(host: HTMLElement, opts: GraphEngineOptions): 
     g.restore()
     g.globalAlpha = 1
 
-    // 标签在屏幕坐标里画：字号不随缩放变。<0.5 不显示；0.5–1.2 只显示 hub；更大时全部候选，碰撞剔除
-    if (k < 0.5) return
-    const labeled = sim.filter(n => vis.has(n.id) && (n.appear) > 0.5)
+    // 标签在屏幕坐标里画：字号不随缩放变。lod 0 不显示；lod 1 只显示 hub；lod 2 全部候选，碰撞剔除
+    if (lod === 0) return
+    const labeled = visArr.filter(n => n.appear > 0.5)
     const sorted = labeled.map(n => n.degree).sort((a, b) => a - b)
     const hubDegree = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))] ?? 0
-    const candidates = labeled.filter(n => k > 1.2 || n.degree >= hubDegree).sort((a, b) => b.degree - a.degree)
+    const candidates = labeled.filter(n => lod === 2 || n.degree >= hubDegree).sort((a, b) => b.degree - a.degree)
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.font = `11px ${t.font}`
     g.textAlign = 'center'
@@ -291,7 +313,7 @@ export function createGraphEngine(host: HTMLElement, opts: GraphEngineOptions): 
       return labelBox(g, n.title, sx, sy + nodeRadius(n.degree) * k + 12)
     }, LABEL_LIMIT)
     picked.forEach(n => {
-      g.globalAlpha = faded(n) ? DIM_ALPHA : 1
+      g.globalAlpha = (faded(n) ? DIM_ALPHA : 1) * shade(n)
       drawLabel(g, n.title, tx + n.x * k, ty + n.y * k + nodeRadius(n.degree) * k + 12, hover === n || n === focus || n.degree >= hubDegree ? t.labelHub : t.label, t.labelBg)
     })
     g.globalAlpha = 1

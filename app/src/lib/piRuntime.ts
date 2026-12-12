@@ -286,7 +286,7 @@ function resultText(result: unknown): string {
 // ---------- 一轮对话（Agent Loop 归 Pi） ----------
 
 export interface ChatTurnDeps {
-  prepare(root: string, question: string, citeContext: string | null, skillId: string | null, citeTitles: string[]): Promise<ChatPrepare>
+  prepare(root: string, question: string, citeContext: string | null, skillId: string | null, skillParams: Record<string, string> | null, citeTitles: string[]): Promise<ChatPrepare>
   invokeTool(server: string, tool: string, args: object): Promise<string>
   save(payload: ChatSavePayload): Promise<number | null>
   model: Model<RelayApiName>
@@ -304,6 +304,8 @@ export interface ChatTurnInput {
   conversationId: number | null
   citeContext: string | null
   skillId: string | null
+  /** 技能参数（T-61）：表单提交的键值对，进技能提示词模板变量（仅 manifest inputs 声明的生效） */
+  skillParams?: Record<string, string> | null
   citeTitles: string[]
   /** 本轮追加的 system 提示（Learning Center 讲解会话的苏格拉底锁定提示；普通对话不传） */
   systemExtra?: string | null
@@ -326,7 +328,7 @@ export async function runChatTurn(input: ChatTurnInput, deps: ChatTurnDeps): Pro
   const state = { error: null as string | null }
   let prep: ChatPrepare
   try {
-    prep = await deps.prepare(input.root, input.question, input.citeContext, input.skillId, input.citeTitles)
+    prep = await deps.prepare(input.root, input.question, input.citeContext, input.skillId, input.skillParams ?? null, input.citeTitles)
   } catch (e) {
     onEvent({ type: 'error', message: e instanceof Error ? e.message : String(e) })
     return null
@@ -505,8 +507,8 @@ export async function chat(input: ChatTurnInput & { runKey: number; chatModel: s
   const runtime = relayRuntime(input.chatModel, input.baseUrl, input.protocol, state, input.thinking ?? 'off', input.profileId)
   try {
     return await runChatTurn(input, {
-      prepare: (root, question, citeContext, skillId, citeTitles) =>
-        invoke('ai_chat_prepare_authed', { root, question, citeContext, skillId, citeTitles }),
+      prepare: (root, question, citeContext, skillId, skillParams, citeTitles) =>
+        invoke('ai_chat_prepare_authed', { root, question, citeContext, skillId, skillParams: skillParams ?? null, citeTitles }),
       invokeTool: (server, tool, args) =>
         server === 'nova' && tool === 'search_notes'
           ? invoke('ai_search_notes_authed', { root: input.root, query: String((args as { query?: unknown }).query ?? '') })

@@ -16,6 +16,7 @@ const ENTRY_LABEL: Record<string, string> = {
 const ORIGIN_LABEL: Record<string, string> = {
   vault_pi: '库级 .pi/skills',
   vault_agent: '库级 .agent/skills',
+  vault_nova: '库级 .nova/skills',
   global_pi: '全局 .pi/skills',
   global_agent: '全局 .agent/skills',
 }
@@ -152,6 +153,8 @@ export function SkillsSection({ root }: { root: string | null }) {
               {s.shadowed ? '被同名覆盖：生效的是更高优先级来源那份。' : ''}
               {s.description}
               {s.triggers.length > 0 && `（触发词：${s.triggers.join('、')}）`}
+              {s.pinyin.length > 0 && `（拼音别名：${s.pinyin.join('、')}）`}
+              {s.inputs.length > 0 && `（参数：${s.inputs.map(i => i.label || i.name).join('、')}）`}
             </p>
           </div>
         ))}

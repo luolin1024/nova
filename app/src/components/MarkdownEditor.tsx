@@ -15,6 +15,7 @@ import { novaFormat, novaFormatCss, novaFormatConfig, COLOR_PRESETS, HIGHLIGHT_P
 import { splitFrontmatter } from '../lib/frontmatter'
 import { aiProgressText } from '../lib/aiPanel'
 import { findHeadingPos } from '../lib/jumpHeading'
+import { findMatches } from '../lib/findMatch'
 import { findFullwidthDouble, wikiInsertRange } from '../lib/editorInput'
 import { rankNotes, type NoteRef } from '../lib/noteMatch'
 import { formatLinkInsert, type LinkFormat } from '../lib/links'
@@ -73,6 +74,14 @@ function findText(view: EditorView, text: string): { from: number; to: number } 
     return !found
   })
   return found
+}
+
+/** 搜索命中定位意图（SRCH-FULL-02）：先登记、编辑器就绪即消费——openPath 的 Promise 链
+ *  快不过新编辑器的异步创建，纯事件会丢；同笔记已开（不重建）时经 `nova:goto-term` 直达 */
+let pendingGoto: { path: string; term: string } | null = null
+/** 登记一次「打开笔记后定位到命中词」的意图（App 的 SearchDialog onOpen 调用） */
+export function queueSearchGoto(path: string, term: string): void {
+  pendingGoto = path && term ? { path, term } : null
 }
 
 export interface MarkdownEditorHandle {
@@ -144,6 +153,9 @@ interface EditorApi {
   syncBaseline: (markdown: string) => void
   gotoHeading: (text: string) => void
   gotoTag: (needle: string) => void
+  /** 搜索命中定位：选中该词的首处命中并滚到居中（SRCH-FULL-02）。
+   *  返回是否真的尝试过（编辑器就绪）——没就绪时调用方要留着 pendingGoto 稍后再试 */
+  gotoTerm: (term: string) => boolean
 }
 
 /** 变更上报节流：最多每 300ms 序列化一次 */
@@ -351,11 +363,19 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   useEffect(() => {
     const onGoto = (e: Event) => apiRef.current?.gotoHeading((e as CustomEvent<string>).detail)
     const onGotoTag = (e: Event) => apiRef.current?.gotoTag((e as CustomEvent<string>).detail)
+    const onGotoTerm = (e: Event) => {
+      const d = (e as CustomEvent<{ path: string; term: string }>).detail
+      if (d.path !== docPathRef.current) return
+      // gotoTerm 返回是否真的尝试过：没就绪（正在创建）时留着 pendingGoto 给 create() 完成回调消费
+      if (apiRef.current?.gotoTerm(d.term)) pendingGoto = null
+    }
     window.addEventListener('nova:goto-heading', onGoto)
     window.addEventListener('nova:goto-tag', onGotoTag)
+    window.addEventListener('nova:goto-term', onGotoTerm)
     return () => {
       window.removeEventListener('nova:goto-heading', onGoto)
       window.removeEventListener('nova:goto-tag', onGotoTag)
+      window.removeEventListener('nova:goto-term', onGotoTerm)
     }
   }, [])
 
@@ -877,7 +897,34 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       }
     }
 
-    apiRef.current = { flush, syncBaseline: md => { last = md }, gotoHeading, gotoTag }
+    /** 搜索命中定位（SRCH-FULL-02）：文档文本节点里找该词的首处（大小写不敏感），
+     *  选中命中区间并滚到居中（滚动/闪烁口径与 gotoTag 一致；滚动显式走 DOM，同 gotoHeading 的注） */
+    const gotoTerm = (term: string): boolean => {
+      if (!ready || destroyed || !term) return false
+      const view = crepe.editor.action(ctx => ctx.get(editorViewCtx))
+      // 闭包内赋值 TS 追踪不到，包一层 IIFE 在返回值处拿真实类型
+      const found = ((): { from: number; to: number } | null => {
+        let out: { from: number; to: number } | null = null
+        view.state.doc.descendants((node, pos) => {
+          if (out || !node.isText || !node.text) return
+          out = findMatches(node.text, term, pos)[0] ?? null
+        })
+        return out
+      })()
+      if (!found) return true // 已尝试（文档里没有该词，比如只在 frontmatter/标题命中）：不再重试
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, found.from, found.to)))
+      const dom = view.domAtPos(found.from)
+      const el = (dom.node instanceof Element ? dom.node : dom.node.parentElement) as HTMLElement | null
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      if (el?.animate) {
+        const color = getComputedStyle(document.documentElement).getPropertyValue('--nova-color-editor-selection').trim() || '#4c66c9'
+        const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        el.animate([{ backgroundColor: color }, { backgroundColor: 'transparent' }], { duration: reduce ? 1 : 1200, easing: 'ease-out' })
+      }
+      return true
+    }
+
+    apiRef.current = { flush, syncBaseline: md => { last = md }, gotoHeading, gotoTag, gotoTerm }
     crepe
       .create()
       .then(() => {
@@ -899,6 +946,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
         // ADR-058：装载即归一一次（既有 `![](img.png)` 老文档打开就渲染，不等首次编辑）
         viewRef.current.dispatch(viewRef.current.state.tr.setMeta(ASSET_KEY, 'init'))
         if (autoFocusRef.current) viewRef.current.focus()
+        // 搜索跳转（SRCH-FULL-02）：openPath 先于本回调落定的意图在这里消费
+        if (pendingGoto && pendingGoto.path === path) {
+          const hit = pendingGoto
+          pendingGoto = null
+          gotoTerm(hit.term)
+        console.log('[t62-debug] gotoTerm called', hit.term, gotoTerm(hit.term))
+        }
       })
       .catch(err => console.error('Crepe 初始化失败', err))
 
