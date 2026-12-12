@@ -11,6 +11,7 @@ import { startLoopback } from './loopback'
 import { startAutomationWebhook } from './automationWebhook'
 import { applyUpdateSource } from './updater'
 import { readSourceFrom } from './updateSource'
+import { resolveDistFile } from './appDist'
 
 // 窗口规格与 app/src-tauri/tauri.conf.json 一致（1280×800 / min 960×600 / decorations:false 自绘 chrome）
 const WINDOW = { width: 1280, height: 800, minWidth: 960, minHeight: 600 }
@@ -134,12 +135,9 @@ ipcMain.handle('nova:invoke', async (_event, cmd: string, paramsJson: string) =>
 
 app.whenReady().then(async () => {
   protocol.handle('nova', (request) => {
-    // renderer 传入的 URL 是信任边界：归一后必须仍落在 app/dist 内，防目录穿越
-    const rel = decodeURIComponent(new URL(request.url).pathname).replace(/^\/+/, '')
-    const target = rel === '' || rel.endsWith('/') ? path.join(rel, 'index.html') : rel
-    const file = path.normalize(path.join(appDist, target))
-    // 以分隔符接界才算墙内：`appDistSamePrefixDir/` 这类同前缀目录不算（终验非阻断 CR）
-    if (!file.startsWith(appDist + path.sep)) return new Response('forbidden', { status: 403 })
+    // renderer 传入的 URL 是信任边界：归一后必须仍落在 app/dist 内，防目录穿越（纯函数在 appDist.ts，越界单测直测）
+    const file = resolveDistFile(appDist, request.url)
+    if (file === null) return new Response('forbidden', { status: 403 })
     return net.fetch(pathToFileURL(file).toString())
   })
   Menu.setApplicationMenu(null)

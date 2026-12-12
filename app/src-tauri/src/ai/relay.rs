@@ -564,10 +564,27 @@ fn decode_entities(text: &str) -> String {
     out
 }
 
-/// PDF → 正文（最简提取）：逐个 stream 块尝试 zlib 解压，收集内容流里 `(字面串)`。
-/// ponytail: 不解析字体编码——CID/Type0 字体（部分中文 PDF）提不出正文，返回 None 由调用方
-/// 按单来源失败跳过；要全量支持时换 pdf-extract 之类专用 crate
+/// PDF → 正文（研究抓取的统一文本出口）。深度优先：pdf-extract 解析字体编码与
+/// ToUnicode CMap，覆盖 CID/Type0 中文字体（T-35）；结构残缺的裸流 PDF（旧最小样本）
+/// 深度路径解析失败时回落最简字面串提取，老行为不变。
+/// ponytail: 深度失败且字面串非空的极角落（混排字体残篇）不再叠启发式，遇到再加。
 pub fn pdf_text(bytes: &[u8]) -> Option<String> {
+    pdf_text_deep(bytes).or_else(|| pdf_text_simple(bytes))
+}
+
+/// 深度提取（pdf-extract）：字体/CMap 级解析。网络来的字节不可信，畸形文件可能在
+/// crate 内部 panic——按「单来源失败跳过」语义吞掉，不放大成抓取失败。
+fn pdf_text_deep(bytes: &[u8]) -> Option<String> {
+    std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(bytes).ok())
+        .ok()
+        .flatten()
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+}
+
+/// 最简提取：逐个 stream 块尝试 zlib 解压，收集内容流里 `(字面串)`（CID 十六进制
+/// 正文提不出——中文 PDF 由深度路径承接）。
+fn pdf_text_simple(bytes: &[u8]) -> Option<String> {
     let mut out = String::new();
     let mut pos = 0usize;
     while let Some(at) = find_sub(bytes, b"stream", pos) {
@@ -1155,5 +1172,79 @@ mod research_tests {
         assert!(text.contains("First") && text.contains("Second line"), "{text}");
         // 没有可提取正文 → None（调用方按单来源失败跳过）
         assert!(pdf_text(b"%PDF-1.4 no streams").is_none());
+    }
+
+    /// 合成一份合法 CID/Type0 PDF（Identity-H + ToUnicode CMap，CID=码位的恒等映射，
+    /// 正文全是十六进制串）：中文 PDF 的最小忠实样本，无需内嵌字体文件（提取只看 CMap）。
+    fn cid_type0_pdf(content: &str, to_unicode: &str) -> Vec<u8> {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>".to_string(),
+            "<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>".to_string(),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 8 0 R /DW 1000 >>".to_string(),
+            format!("<< /Length {} >>\nstream\n{to_unicode}\nendstream", to_unicode.len()),
+            "<< /Type /FontDescriptor /FontName /STSong-Light /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 80 >>".to_string(),
+        ];
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, obj) in objects.iter().enumerate() {
+            offsets.push(out.len() as u32);
+            out.extend_from_slice(format!("{} 0 obj\n{obj}\nendobj\n", i + 1).as_bytes());
+        }
+        let xref_at = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+        for off in &offsets {
+            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n", objects.len() + 1).as_bytes(),
+        );
+        out
+    }
+
+    /// T-35：CID/Type0 中文（十六进制 Tj + ToUnicode）——旧最简路径提不出（按旧口径
+    /// 整单跳过的就是这一类），深度路径经 CMap 还原中文。
+    #[test]
+    fn pdf_text_recovers_chinese_from_cid_type0_fonts() {
+        let to_unicode = "\
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CMapName /Identity def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+4 beginbfchar
+<4E2D> <4E2D>
+<6587> <6587>
+<6D4B> <6D4B>
+<8BD5> <8BD5>
+endbfchar
+endcmap
+end
+end";
+        let content = "BT /F1 24 Tf 72 720 Td <4E2D6587> Tj 0 -24 Td <6D4B8BD5> Tj ET";
+        let bytes = cid_type0_pdf(content, to_unicode);
+        assert!(pdf_text_simple(&bytes).is_none(), "旧口径对 CID 十六进制正文返回 None（跳过类实证）");
+        let text = pdf_text(&bytes).expect("深度路径必须还原中文");
+        let flat: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(flat.contains("中文"), "{flat}");
+        assert!(flat.contains("测试"), "{flat}");
+    }
+
+    /// T-35 真实样本回归：Chromium 打印产出的中文 PDF（Type0/CIDFontType2 内嵌子集
+    /// 字体 + ToUnicode CMap），锁定真实世界提取质量。fixture 由 chrome-headless-shell
+    /// --print-to-pdf 生成（SimSun 排版单页）。
+    #[test]
+    fn pdf_text_extracts_real_chromium_chinese_pdf() {
+        let bytes = include_bytes!("fixtures/zh-sample.pdf");
+        let text = pdf_text(bytes).expect("中文 PDF 必须提取出正文");
+        let flat: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(flat.contains("知识管理本地优先"), "{flat}");
+        assert!(flat.contains("深度提取验证样本"), "{flat}");
+        assert!(flat.contains("Novaknowledgeextractionsample2026"), "{flat}")
     }
 }

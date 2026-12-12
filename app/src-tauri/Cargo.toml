@@ -57,6 +57,9 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 keyring = "4"
 # W1 Research：webfetch 通道 PDF 正文的 deflate 流解压（只解不压）
 flate2 = "1"
+# T-35 PDF 深度提取：CID/Type0 中文字体（ToUnicode CMap 还原）——pdf_text 深度路径，
+# 纯 Rust 无外部二进制；深度失败回落最简字面串提取
+pdf-extract = "0.7"
 # 内置向量模型（ADR-048）：本地 ONNX 推理 + 分词器；模型文件按需下载，不进安装包。
 # ort 用 load-dynamic：运行期加载仓库内的 onnxruntime.dll（build.rs 负责拷到 target 目录），
 # 不在链接期拉 ONNX Runtime——pyke 的预编译静态库需要 VS2022 工具链与更新的 Windows SDK，本机链不过。
