@@ -37,6 +37,8 @@
 
 ### P2（近期批次候选）
 
+> 第三波（2026-12-12 夜间）进行中：T-98 九条需修收口（W9）/T-60 编辑器四件（W10）/T-59 学习两件（W11）/T-52 Bots 最小版（W12）/T-89 签名策略（W13）——五路隔离并行，账号域照旧搁置。
+
 | ID | 状态 | 事项 | 来源 | 缘由/优先级 |
 |---|---|---|---|---|
 | T-08 | 待办 | 设备超限面板按钮接线免登录解绑端点（客户端小批） | HANDOFF 0q | 端点已上线（迁移 0006），仅剩 UI 接线 |
@@ -66,7 +68,7 @@
 | T-94 | 待办 | 对接批复验尾巴：409 解绑面板 UI 判定（2b-2f）/分享入口端到端（5）/双实例同步（6）+规则 11 UIUX 独立检查——FuncTest 复验被机器过夜劣化阻断（T-07 前科），D1 修复源码在位、服务端链 curl 全证；重启机器后新会话跑 verify/run-functest-1211/ 现成套件（实测约 7 分钟全套）+UIUX 检查 subagent | FuncTest 复验裁定 2026-12-12 | 【条件性】机器重启后执行；REPORT.md ④ 清单在案 |
 | T-95 | 待办 | **官网波（同进程静态托管）**：server 加静态文件服务能力（现无 / 路由与 ServeDir）＋营销单页（含云同步卖点）＋下载页（GitHub Releases 直链）；前置=nova-market 商业话术口径修订（功能现状与话术-v1.md＋02 商业摘录 §6「首发不说·免费同步 M3 未交付」行——同步服务端已交付） | 负责人 Round 1 裁定 2026-12-12 | 公网公开前置=域名真值（T-16）+部署（本期 local_only 后置）；飞书运营通知拆 T-97 |
 | T-96 | 待办 | **生产化全量波（Round 1 all_in 裁定）**：S3/MinIO/R2 BlobStore（trait 已留，MinIO docker 本地可测）＋4MiB 分片上传会话（16 号 §5.3）＋注销时 blob 对象删除＋每设备 60req/min 限流＋反代真实 IP 透传开关（【条件性】有反代环境才可真验）＋OpenAiCompatProvider 真实接线+SSE 流式+hold 残留对账（【条件性】NOVA_AI_UPSTREAM_* 真值，T-68）＋manual_grant 管理脚本＋客户端配套（托管 AI 调用接线、blob 100MiB 预检、api_base 设置 UI 随 T-16） | 负责人 Round 1 裁定 2026-12-12 | 全量排上；部署后置（local_only）不阻塞本波开发 |
-| T-98 | 待办 | FinalUiux 九面审查需修清单：①T-77 气泡 effect 互抵（[activePath] 清 [kind]）+清单卡盖搜索弹窗 ②Webhook 成功回 503（dispatch 裸数组 vs 壳期待 {started}）③T-57 到期日无 UI 入口+看板第 4 列 704px 裁切+拖拽无指示线 ④T-64 重命名合并/智能集合 UI 入口复核（疑在 DocPanel 需开笔记， discoverability 差）⑤运行坞盖 AI 发送钮 ⑥图谱 Esc 先关浮层再退视图 ⑦孤岛 chip 裁切/滑杆自适应 | FinalUiux 九面审查 | 需修 3 件 P1+若干 nit | 错误处理加固批（负责人「治一类病而非逐个修」裁定）：静默失败全仓排查落规范 `docs/error-handling.md` + 报告 `docs/review/2026-12-12-静默失败排查.md`（11 高危/9 中危/低危留档）；病类 B 危险默认值 4 处改失败即中止、病类 C 无容错聚合 3 处统一 FileTree 口径、病类 D 用户决定持久化 3 处改 Res+error（account.rs:392 随 T-86 验证批）、research.ts mapPool 注释兑现 + 中风险 2 处可见错误 | 负责人指令 | 依赖切片 1/2/3 合并（同文件面），随批收官 |
+| T-98 | 进行中 | FinalUiux 九面审查需修清单：①T-77 气泡 effect 互抵（[activePath] 清 [kind]）+清单卡盖搜索弹窗 ②Webhook 成功回 503（dispatch 裸数组 vs 壳期待 {started}）③T-57 到期日无 UI 入口+看板第 4 列 704px 裁切+拖拽无指示线 ④T-64 重命名合并/智能集合 UI 入口复核（疑在 DocPanel 需开笔记， discoverability 差）⑤运行坞盖 AI 发送钮 ⑥图谱 Esc 先关浮层再退视图 ⑦孤岛 chip 裁切/滑杆自适应 | FinalUiux 九面审查 | 需修 3 件 P1+若干 nit | 错误处理加固批（负责人「治一类病而非逐个修」裁定）：静默失败全仓排查落规范 `docs/error-handling.md` + 报告 `docs/review/2026-12-12-静默失败排查.md`（11 高危/9 中危/低危留档）；病类 B 危险默认值 4 处改失败即中止、病类 C 无容错聚合 3 处统一 FileTree 口径、病类 D 用户决定持久化 3 处改 Res+error（account.rs:392 随 T-86 验证批）、research.ts mapPool 注释兑现 + 中风险 2 处可见错误 | 负责人指令 | 依赖切片 1/2/3 合并（同文件面），随批收官 |
 
 ### P3（远期/条件性/低优）
 
@@ -93,15 +95,15 @@
 | T-49 | 待办 | TOC / 脚注 | HANDOFF 0y、编辑增强 PRD Non-goals | backlog |
 | T-50 | 待办 | nova-asset SVG 策略备忘（安全口径成文） | HANDOFF 0y | SVG 已在协议白名单，策略待成文 |
 | T-51 | 待办 | 未复现「后端 CPU 风暴」若再现：按 watch.rs/vault.rs 自写标记链路排查（命令级无日志=观测缺口） | HANDOFF 0ae | 【条件性】 |
-| T-52 | 待办 | Bots 最小版（SOUL.md 自维护记忆＋常驻会话） | HANDOFF 0aa 路线排序 | 路线 2，排序在文内批注后 |
+| T-52 | 进行中 | Bots 最小版（SOUL.md 自维护记忆＋常驻会话） | HANDOFF 0aa 路线排序 | 路线 2，排序在文内批注后 |
 | T-53 | 已办 | 文内批注（批注架＋一键发回，与 DiffView 行级批注并存） | HANDOFF 0aa 路线排序 | 路线 1 |
 | T-54 | 已办 | Parallel UI（子 agent 活状态块＋全局运行坞） | HANDOFF 0aa 路线排序 | 路线 3 |
 | T-55 | 待办 | Plugins 贡献点全量对齐（orca 式；manifest 视图贡献 v0 已落） | HANDOFF 0aa 路线 4、工作模式重构 修订一 3 | 路线 4 |
 | T-56 | 已办 | Codex 适配器（AgentGateway trait 留位未实现） | AgentGateway PRD Non-goals | 外部适配器第二例 |
 | T-57 | 已办 | Projects/Tasks backlog：工作流联动（P7 已落地未接）/ Agent 执行联动（agent_status 预留）/ 甘特图 / 日历周·年视图 / 任务提醒通知 / 项目模板 / 团队协作 UI（members 字段预留）/ 子任务多层 / 看板列内排序 | Projects-Tasks PRD Non-goals | 合并登记；前两项前置已落地可提前 |
 | T-58 | 已办 | Automation backlog：循环/并行节点 / 画布编辑器（后置官方插件）/ 跨库工作流 / 通知推送 / 模板市场与导入导出 / 事件重放与补偿事务 / Webhook 外部事件源 | Automation PRD Non-goals | 前半四件（循环并行节点 / Webhook 外部事件源 / 通知推送 / 事件重放）T-58 前半批已交付待合并；余项（画布编辑器 / 跨库工作流 / 模板市场 / 补偿事务）后置 |
-| T-59 | 待办 | Learning Center backlog：EPUB/视频/音频资料 / 间隔重复算法 / 选择题测验 / 学习统计报表 / 多资料混合计划 | LearningCenter PRD Non-goals | 合并登记 |
-| T-60 | 待办 | 编辑器 backlog：块引用 / Callout / Mermaid / pptx 预览与 `![[嵌入]]` 语法 / FilePreview 切 nova-asset 通道 / 图片压缩与缩略图 / 表格重做 / 双链格式批量互转 | 编辑增强 PRD Non-goals、HANDOFF 0t② | 合并登记 |
+| T-59 | 进行中 | Learning Center backlog：EPUB/视频/音频资料 / 间隔重复算法 / 选择题测验 / 学习统计报表 / 多资料混合计划 | LearningCenter PRD Non-goals | 合并登记 |
+| T-60 | 进行中 | 编辑器 backlog：块引用 / Callout / Mermaid / pptx 预览与 `![[嵌入]]` 语法 / FilePreview 切 nova-asset 通道 / 图片压缩与缩略图 / 表格重做 / 双链格式批量互转 | 编辑增强 PRD Non-goals、HANDOFF 0t② | 合并登记 |
 | T-61 | 已办 | skills backlog：技能参数配置 UI / `/` 拼音过滤 / 跨库技能同步 / workflow 引擎执行 / 技能市场 / 技能签名 / 远程安装（ADR-052 后置） | skills 重做 PRD Non-goals | 合并登记；后三件 2026-12-11 对齐审计补收 |
 | T-62 | 已办 | 检索 backlog：结构化查询语法（SRCH-KW-01）/ 字符区间定位（SRCH-FULL-02）/ 完整多条件面板（SRCH-FILTER-01）/ 最近打开（SRCH-HIST-01） | FEATURES §3 | 合并登记 |
 | T-63 | 已办 | 图谱 backlog：筛选（GRAPH-VIEW-01）/ LOD 与视口裁剪（-02）/ 时间轴生长 / 聚类孤岛 / 三跳关系查询 | FEATURES §4 | 合并登记 |
@@ -122,7 +124,7 @@
 | T-83 | 待办 | s23b 批跑恒挂 AC5、单跑恒绿、基线批跑绿——playwright 批间干扰归因（与改动面无交集）| TreeBatch CR① | 复跑批跑定夺；红不计入回归基线 |
 | T-84 | 已办 | DocBar 分享入口 UI 回归（账号功能上线时一并恢复；后端 /v1/shares 与命令保留未删） | HANDOFF 0ab④ | 入口+SharePanel 随 T-86 对接批落地（cb83aef）；端到端功能判定归 T-94 复验尾巴；原编号 T-76 与 P1 行撞号，2026-12-11 审计改号 |
 | T-88 | 待办 | 跨文档块拖动（平台化 PRD P1-5「跨文档后置」） | 平台化与体验升级 PRD | 2026-12-11 对齐审计补收 |
-| T-89 | 待办 | 插件签名策略（平台化 PRD Non-goal「14 号 D14-3 留白」） | 平台化与体验升级 PRD | 2026-12-11 对齐审计补收；放第三方插件前必决，与 T-17 同面 |
+| T-89 | 进行中 | 插件签名策略（平台化 PRD Non-goal「14 号 D14-3 留白」） | 平台化与体验升级 PRD | 2026-12-11 对齐审计补收；放第三方插件前必决，与 T-17 同面 |
 | T-90 | 待办 | Reranker（「实测再上」，ADR-016） | AI-Research-MVP PRD Non-goals | 2026-12-11 对齐审计补收 |
 | T-91 | 待办 | ChatReview backlog：Orca rail / 队列卡片 / Rewind（后置版本评估） | ChatReview PRD Non-goals | 2026-12-11 对齐审计补收 |
 | T-92 | 待办 | 内嵌网页标签（单独立项：安全评审＋ADR＋低内存评估） | 对话交互骨架 PRD 缓做、工作模式重构 | 2026-12-11 对齐审计补收；CONTEXT.md 链接路由词条已留位 |
