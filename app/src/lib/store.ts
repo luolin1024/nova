@@ -249,6 +249,7 @@ const NO_SETTINGS: AppSettings = {
   editor_font_size: 17,
   editor_line_height: 1.85,
   editor_font_family: '',
+  editor_dialog_preview: false,
   auto_update: true,
 }
 

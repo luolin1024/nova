@@ -116,6 +116,10 @@ ai_profiles: Array<AiProfile>, active_profile_id: string,
  */
 editor_font_size: number, editor_line_height: number, editor_font_family: string, 
 /**
+ * 编辑器偏好（T-42）：插入链接 / 图片对话框内输入地址时下方实时渲染预览。默认关
+ */
+editor_dialog_preview: boolean, 
+/**
  * 自动更新（条 17/18）：启动静默检查 + 设置「关于」手动检查；下载安装走 tauri-plugin-updater。
  * 默认开；检查失败（无发布产物 404 / 网络不通）按「已是最新」静默，零弹错
  */

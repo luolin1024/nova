@@ -15,7 +15,9 @@ interface Props {
   /** 双链书写格式（ADR-058）与图片管线设置：与主编辑区同一份设置 */
   linkFormat?: 'wiki' | 'md'
   pastePolicy?: 'local' | 'picgo'
+  /** 删除方式（工具条删除按它落盘：trash / permanent） */
   deleteMode?: 'trash' | 'permanent'
+  dialogPreview?: boolean
   /** 关右列一个标签（统一标签条关闭钮 / 中键 / 文档已不在库里）：先走这里落盘未保存输入 */
   onCloseTab(path: string): void
   /** 右列里的双链、[[ 补全新建都在主编辑区打开 */
@@ -33,7 +35,7 @@ const AUTOSAVE_IDLE_MS = 500
  * 横幅给「重新加载 / 覆盖磁盘」。右列没有自己的标题栏与标签条——所有标签统一住在顶部标题栏
  * （统一标签条 2026-12-04），未保存标记经 setPaneDirty 画在标题栏的右列活动标签上。
  */
-export function SplitPane({ root, path, titleOf, metas, focusSeq, linkFormat, pastePolicy, deleteMode, onCloseTab, onOpenNote, onOpenByTitle }: Props) {
+export function SplitPane({ root, path, titleOf, metas, focusSeq, linkFormat, pastePolicy, deleteMode, dialogPreview, onCloseTab, onOpenNote, onOpenByTitle }: Props) {
   const [markdown, setMarkdown] = useState<string | null>(null) // null = 还在装载
   const [loadFailed, setLoadFailed] = useState(false)
   const [conflict, setConflict] = useState<{ current: string | null; hash: string } | null>(null)
@@ -179,6 +181,7 @@ export function SplitPane({ root, path, titleOf, metas, focusSeq, linkFormat, pa
               linkFormat={linkFormat}
               pastePolicy={pastePolicy}
               deleteMode={deleteMode}
+              dialogPreview={dialogPreview}
               onChange={onEdit}
               onOpenNote={onOpenNote}
               onOpenByTitle={onOpenByTitle}

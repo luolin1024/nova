@@ -12,6 +12,9 @@ import { $prose } from '@milkdown/kit/utils'
 import { forgetWikiView, setWikiOpenHandler, setWikiTitles, wikiDecorations } from './editorWiki'
 import { calloutDecorations } from './editorCallout'
 import { mermaidDecorations } from './editorMermaid'
+import { tocDecorations } from './editorToc'
+import { footnoteJumpDecorations } from './editorFootnote'
+import { attachDialogPreview } from './editorDialogPreview'
 import { clearFind, findDecorations, forgetFindView } from './editorFind'
 import { novaFormat, novaFormatCss, novaFormatConfig, COLOR_PRESETS, HIGHLIGHT_PRESETS } from '../lib/formatExt'
 import { splitFrontmatter } from '../lib/frontmatter'
@@ -120,6 +123,8 @@ interface Props {
   deleteMode?: 'trash' | 'permanent'
   /** 双链书写格式（设置 link_format）：[[ 补全的插入产出 */
   linkFormat?: LinkFormat
+  /** 对话框内实时预览（T-42，设置 editor_dialog_preview）：插入链接/图片对话框输入地址时下方实时渲染 */
+  dialogPreview?: boolean
   /** 装载完成后把焦点交给正文（用户主动导航过来时），接着就能直接输入 */
   autoFocus?: boolean
   /** 仅在文档真的变化后调用；未编辑的编辑器绝不调用 */
@@ -253,7 +258,7 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
  * 那一刻 App 可能已经换了活动路径，迟到的正文会被写进另一篇笔记。
  */
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor(
-  { path, rebuildKey, markdown, notes, root, pastePolicy, deleteMode, linkFormat, autoFocus, onChange, onSerializeError, onSerializeOk, onCreateNote, onOpenNote, onOpenByTitle, onAiWrite, onToast },
+  { path, rebuildKey, markdown, notes, root, pastePolicy, deleteMode, linkFormat, dialogPreview, autoFocus, onChange, onSerializeError, onSerializeOk, onCreateNote, onOpenNote, onOpenByTitle, onAiWrite, onToast },
   ref,
 ) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -389,6 +394,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   const linkFormatRef = useRef<LinkFormat>(linkFormat ?? 'wiki')
   linkFormatRef.current = linkFormat ?? 'wiki'
   const pastePolicyRef = useRef(pastePolicy ?? 'local')
+  /** 对话框内实时预览开关：预览注入器经回调实时读，开关切换不需要重建编辑器 */
+  const dialogPreviewRef = useRef(dialogPreview ?? false)
+  dialogPreviewRef.current = dialogPreview ?? false
   pastePolicyRef.current = pastePolicy ?? 'local'
   const deleteModeRef = useRef(deleteMode ?? 'trash')
   deleteModeRef.current = deleteMode ?? 'trash'
@@ -984,8 +992,17 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     // ADR-058：Milkdown 自带 upload 插件会把粘贴的图片文件用 blob URL 直插文档（落盘不可复现），
     // 置空它的 uploader——粘贴图片统一走 Nova 的管线（落盘 attachments/ 后按相对路径插入）
     crepe.editor.config(ctx => ctx.update(uploadConfig.key, prev => ({ ...prev, uploader: async () => [] })))
-    crepe.editor.config(novaFormatConfig).use(novaHtmlImg).use(wikiDecorations).use(calloutDecorations).use(mermaidDecorations).use(findDecorations).use(changeTracker).use(normalizeImages).use(novaFormat).use(dropCursorPlugin).use(blockDropGate)
+    crepe.editor.config(novaFormatConfig).use(novaHtmlImg).use(wikiDecorations).use(calloutDecorations).use(tocDecorations).use(footnoteJumpDecorations).use(mermaidDecorations).use(findDecorations).use(changeTracker).use(normalizeImages).use(novaFormat).use(dropCursorPlugin).use(blockDropGate)
     root.appendChild(Object.assign(document.createElement('style'), { textContent: novaFormatCss }))
+    // T-42 对话框内实时预览：对话框是 Crepe 的 Vue 组件（悬浮层 / node view），装饰机制够不到，
+    // DOM 级注入随开关实时生效；换文档重建时随本 effect 一并摘除
+    const detachDialogPreview = attachDialogPreview(root, {
+      enabled: () => {
+        return dialogPreviewRef.current
+      },
+      // 库内相对图 → nova-asset URL（与正文渲染同一管线），其余原样
+      resolveSrc: src => (isRelativeImageSrc(src) ? toAssetUrl(src) : src),
+    })
 
     const gotoHeading = (text: string) => {
       if (!ready || destroyed) return
@@ -1084,7 +1101,6 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           const hit = pendingGoto
           pendingGoto = null
           gotoTerm(hit.term)
-        console.log('[t62-debug] gotoTerm called', hit.term, gotoTerm(hit.term))
         }
       })
       .catch(err => console.error('Crepe 初始化失败', err))
@@ -1102,7 +1118,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       window.clearTimeout(timer)
       // 换文档重建时清掉上一篇的查找高亮
       clearFind()
-      // destroy 是异步的：先把视图从双链装饰与文内查找的登记里摘掉，免得事务派发给正在拆除的视图
+      detachDialogPreview()
       if (ready) forgetWikiView(crepe.editor.action(ctx => ctx.get(editorViewCtx)))
       if (view) forgetFindView(view)
       crepe.destroy().catch(() => {})

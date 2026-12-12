@@ -202,6 +202,8 @@ export interface AppSettings {
   editor_font_size: number
   editor_line_height: number
   editor_font_family: string
+  /** 对话框内实时预览（T-42）：插入链接/图片对话框输入地址时下方实时渲染。默认关 */
+  editor_dialog_preview: boolean
   crash_report?: boolean
   /** 自动更新（条 18）：默认开；检查失败（404/网络）按「已是最新」静默 */
   auto_update: boolean
@@ -913,6 +915,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   editor_font_size: 17,
   editor_line_height: 1.85,
   editor_font_family: '',
+  editor_dialog_preview: false,
   crash_report: false,
   auto_update: true,
 }

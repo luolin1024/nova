@@ -93,6 +93,8 @@ pub struct AppSettings {
     pub editor_font_size: f64,
     pub editor_line_height: f64,
     pub editor_font_family: String,
+    /// 编辑器偏好（T-42）：插入链接 / 图片对话框内输入地址时下方实时渲染预览。默认关
+    pub editor_dialog_preview: bool,
     /// 自动更新（条 17/18）：启动静默检查 + 设置「关于」手动检查；下载安装走 tauri-plugin-updater。
     /// 默认开；检查失败（无发布产物 404 / 网络不通）按「已是最新」静默，零弹错
     pub auto_update: bool,
@@ -209,6 +211,7 @@ impl Default for AppSettings {
             editor_font_size: 17.0,
             editor_line_height: 1.85,
             editor_font_family: String::new(),
+            editor_dialog_preview: false,
             auto_update: true,
             update_source: "github".to_string(),
             graph_prewarm: true,
@@ -777,6 +780,16 @@ mod tests {
         assert!(s.show_props_top);
         let text = serde_json::to_string(&AppSettings::default()).unwrap();
         assert!(text.contains("\"show_props_top\":false"), "字段随整对象读写序列化");
+    }
+
+    #[test]
+    fn dialog_preview_defaults_off_and_round_trips() {
+        // T-42：默认关；开启后随设置落盘
+        assert!(!parse(serde_json::json!({})).editor_dialog_preview);
+        let s = parse(serde_json::json!({ "editor_dialog_preview": true }));
+        assert!(s.editor_dialog_preview);
+        let text = serde_json::to_string(&AppSettings::default()).unwrap();
+        assert!(text.contains("\"editor_dialog_preview\":false"), "字段随整对象读写序列化");
     }
 
     /// 对话交互骨架 PRD 2026-12-08：标签组布局随设置落盘（会话标签存 convid/<id>，Rust 原样存取、

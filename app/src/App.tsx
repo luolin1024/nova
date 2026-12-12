@@ -1307,6 +1307,7 @@ function Shell() {
                     pastePolicy={s.settings.paste_image_policy}
                     deleteMode={s.settings.delete_mode}
                     linkFormat={s.settings.link_format}
+                    dialogPreview={s.settings.editor_dialog_preview}
                     onToast={toast}
                     onChange={md => onEdit(s.loadSeq, md)}
                     onSerializeError={onSerializeError}
@@ -1383,6 +1384,7 @@ function Shell() {
                   linkFormat={s.settings.link_format}
                   pastePolicy={s.settings.paste_image_policy}
                   deleteMode={s.settings.delete_mode}
+                  dialogPreview={s.settings.editor_dialog_preview}
                   onCloseTab={p => void closeRightTab(p)}
                   onOpenNote={q => void openPath(q, false)}
                   onOpenByTitle={openBesideByTitle}

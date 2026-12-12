@@ -388,6 +388,8 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                 base={base}
                 showPropsTop={settings.show_props_top}
                 onShowPropsTop={checked => void onSave({ show_props_top: checked })}
+                dialogPreview={settings.editor_dialog_preview}
+                onDialogPreview={checked => void onSave({ editor_dialog_preview: checked })}
                 fontSize={settings.editor_font_size}
                 onFontSize={px => void onSave({ editor_font_size: px })}
                 lineHeight={settings.editor_line_height}

@@ -5,6 +5,9 @@ interface Props {
   /** 直接写回设置（这些开关不进主对话框的草稿，与既有行为一致） */
   showPropsTop: boolean
   onShowPropsTop(checked: boolean): void
+  /** 对话框内实时预览（T-42，设置 editor_dialog_preview） */
+  dialogPreview: boolean
+  onDialogPreview(checked: boolean): void
   fontSize: number
   onFontSize(px: number): void
   lineHeight: number
@@ -22,7 +25,7 @@ const FONT_PRESETS = [
 
 /** 编辑器分组（设置中心批 2026-12-09）：属性呈现位置 + 字号 / 行高 / 字体族，改动即存即生效。
  *  「保存时格式化」已删（条 12）；「编辑器偏好后续提供」的 Later 占位由本组真设置接替 */
-export function EditorSection({ base, showPropsTop, onShowPropsTop, fontSize, onFontSize, lineHeight, onLineHeight, fontFamily, onFontFamily }: Props) {
+export function EditorSection({ base, showPropsTop, onShowPropsTop, dialogPreview, onDialogPreview, fontSize, onFontSize, lineHeight, onLineHeight, fontFamily, onFontFamily }: Props) {
   return (
     <>
       <Row
@@ -35,6 +38,19 @@ export function EditorSection({ base, showPropsTop, onShowPropsTop, fontSize, on
           type="checkbox"
           checked={showPropsTop}
           onChange={e => onShowPropsTop(e.target.checked)}
+          className="accent-(--nova-color-accent-default)"
+        />
+      </Row>
+      <Row
+        label="对话框内实时预览"
+        labelledBy={`${base}-dialog-preview`}
+        hint="开启后，插入链接 / 图片的对话框里输入地址时，下方实时渲染预览效果（防抖 300ms）。默认关闭。"
+      >
+        <input
+          id={`${base}-dialog-preview`}
+          type="checkbox"
+          checked={dialogPreview}
+          onChange={e => onDialogPreview(e.target.checked)}
           className="accent-(--nova-color-accent-default)"
         />
       </Row>
