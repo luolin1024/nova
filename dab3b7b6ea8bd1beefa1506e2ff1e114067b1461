@@ -1,0 +1,47 @@
+app/package.json
+  e3cb88493d4ab206 21
+app/pnpm-lock.yaml
+  e3cb88493d4ab206 35-37,87-89,200-217,358-363,434-437,962-1054,1058-1060,1099-1101,1189-1192,1208-1211,1219-1224,1236-1391,1396-1398,1411-1413,1437-1439,1448-1450,1506-1509,1513-1515,1528-1531,1535-1537,1541-1544,1576-1579,1584-1592,1696-1700,1745-1748,1898-1900,1907-1909,1931-1936,2055-2057,2066-2071,2078-2080,2107-2109,2117-2120,2131-2134,2268-2272,2475-2491,2838-2845,2960-2963,3574-3690,3695-3696,3734-3738,3829-3836,3853-3854,3859-3866,3873-4055,4058-4059,4068-4071,4094-4095,4103-4104,4142,4160-4161,4164-4165,4191-4194,4197-4198,4201-4202,4240-4243,4248-4253,4340-4341,4468-4492,4730-4731,4736-4737,4752-4758,4946-4947,4972-4980,4985-4986,5011-5012,5017-5018,5028-5029
+app/src/App.tsx
+  e3cb88493d4ab206 45-46,834-838
+app/src/components/editorCallout.ts
+  e3cb88493d4ab206 1-130
+app/src/components/editorMermaid.ts
+  e3cb88493d4ab206 1-104
+app/src/components/MarkdownEditor.tsx
+  e3cb88493d4ab206 13-14,928
+app/src/lib/linkConvert.test.ts
+  e3cb88493d4ab206 1-64
+app/src/lib/linkConvert.ts
+  e3cb88493d4ab206 1-114
+app/src/lib/links.ts
+  e3cb88493d4ab206 26
+app/src/lib/store.ts
+  e3cb88493d4ab206 16-17,627-709
+app/src/styles/editor.css
+  e3cb88493d4ab206 138-208,275-297
+app/vite.config.ts
+  e3cb88493d4ab206 9-13
+verify/t60-render-check.mjs
+  e3cb88493d4ab206 1-271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "dab3b7b6ea8bd1beefa1506e2ff1e114067b1461",
+  "prompts": {
+    "e3cb88493d4ab206": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1718,
+      "total_deletions": 0,
+      "accepted_lines": 1718,
+      "overriden_lines": 0
+    }
+  }
+}
