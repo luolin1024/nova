@@ -58,12 +58,16 @@ export function Onboarding() {
     setBubble(kind)
     setOb(v => markSeen(v, kind))
   }, [kind])
-  // 切走主视图即收起，不挡操作
+  // 切走主视图即收起，不挡操作。T-98①：有当前气泡时不清——原实现挂载/切视图都会清，
+  // 与上面 [kind] effect 互抵，气泡从未真正出现过（闭环 effect 顺序：kind 先 set，这里后清）
   useEffect(() => {
+    if (kind) return
     setBubble(null)
   }, [activePath])
 
-  const showCard = shouldShowChecklist(arm, s.root, ob) && !s.focus
+  // 搜索弹窗/命令面板/设置都是 z-modal 全屏浮层：开着时清单卡与气泡让位，不盖在上面（T-98①）
+  const modalOpen = s.searchOpen || s.paletteOpen || s.settingsOpen
+  const showCard = shouldShowChecklist(arm, s.root, ob) && !s.focus && !modalOpen
   return createPortal(
     <>
       {showCard && (
@@ -107,8 +111,8 @@ export function Onboarding() {
           </section>
         </div>
       )}
-      {bubble !== null && !s.focus && BUBBLES[bubble] && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-10 z-(--nova-z-modal) flex justify-center px-5">
+      {bubble !== null && !s.focus && !modalOpen && BUBBLES[bubble] && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-(--nova-z-modal) flex justify-center px-5">
           <section
             aria-label={BUBBLES[bubble].title}
             className="nova-fade-in pointer-events-auto flex max-w-90 items-center gap-3 rounded-lg border border-line bg-panel px-4 py-3 shadow-overlay"

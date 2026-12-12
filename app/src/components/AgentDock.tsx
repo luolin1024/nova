@@ -8,7 +8,7 @@ import { reduceAgentEvent } from '../lib/agentTasks'
 /** 秒 → m:ss（已运行时长走字） */
 const fmtElapsed = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
-export function AgentDock({ onFocus }: { onFocus(id: string): void }) {
+export function AgentDock({ onFocus, lift = false }: { onFocus(id: string): void; /** AI 页/AI 坞 composer 在右下时让位（T-98⑧）：坞整体上移到输入区上方 */ lift?: boolean }) {
   const [tasks, setTasks] = useState<AgentTaskView[]>([])
   const [roots, setRoots] = useState<Record<string, string>>({})
   const [, setTick] = useState(0)
@@ -46,7 +46,10 @@ export function AgentDock({ onFocus }: { onFocus(id: string): void }) {
 
   if (running.length === 0) return null
   return (
-    <div aria-label="Agent 运行坞" className="nova-fade-in fixed bottom-10 right-4 z-(--nova-z-overlay) flex w-72 flex-col gap-2">
+    <div
+      aria-label="Agent 运行坞"
+      className={`nova-fade-in fixed right-4 ${lift ? 'bottom-44' : 'bottom-10'} z-(--nova-z-overlay) flex w-72 flex-col gap-2`}
+    >
       {running.map(t => {
         const last = t.steps.at(-1)
         const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - t.created_at)

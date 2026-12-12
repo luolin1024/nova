@@ -76,6 +76,17 @@ test('token 不命中（sidecar null）401；JSON 解析失败 400；sidecar 异
   assert.equal(err.status, 503)
 })
 
+test('裸数组兜底：旧版 sidecar 返回数组也 202（T-98② 契约 = {started:[...]}，数组是兼容形状）', async () => {
+  const legacy = await start(async () => ['r9'])
+  const res = await fetch(`http://127.0.0.1:${legacy.port}${WEBHOOK_PATH}`, {
+    method: 'POST',
+    headers: { 'x-nova-token': 't' },
+    body: '{}',
+  })
+  assert.equal(res.status, 202)
+  assert.deepEqual(await res.json(), { started: 1 })
+})
+
 test('载荷超过 1MB 上限 413，不进 sidecar', async () => {
   let called = 0
   const w = await start(async () => {

@@ -1472,7 +1472,12 @@ fn automation_webhook(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcEr
     if body.to_string().len() > WEBHOOK_BODY_MAX {
         return Err(RpcError::business(format!("请求体超过上限（{WEBHOOK_BODY_MAX} 字节）")));
     }
-    to_value(automation::webhook_trigger(app, &root, &token, body))
+    // 壳契约（automationWebhook.ts）= {started:[run_id...]} 对象 → 202；null = token 不命中 → 401。
+    // T-98②：lib 返回裸 Vec<String>，曾直接序列化成数组导致壳判形失败回 503——这里统一包一层
+    match automation::webhook_trigger(app, &root, &token, body)? {
+        None => Ok(Value::Null),
+        Some(runs) => Ok(json!({ "started": runs })),
+    }
 }
 
 /// automation_event_replay → automation::replay_event（T-58：触发历史一条事件以相同载荷再触发一次）
@@ -2320,6 +2325,33 @@ mod tests {
         let sub = response["result"].as_object().unwrap();
         assert!(sub.get("nodes").is_some(), "已索引的笔记返回子图");
     }
+
+    /// T-98② Webhook 分发契约：命中 = {started:[...]} 对象（壳据此 202），token 不命中 = null（壳 401）
+    #[test]
+    fn automation_webhook_returns_started_object_contract() {
+        let dir = temp_dir("auto-webhook-dispatch");
+        let app = build_vault(&dir);
+        let home = temp_dir("auto-webhook-dispatch-home");
+        let root = root_of(&dir);
+        let def = json!({
+            "trigger": { "type": "webhook" },
+            "nodes": [ { "id": "n1", "type": "webhook_trigger" } ]
+        });
+        let wf = app.db().with(&root, |c| automation::create_workflow(c, &root, "契约工作流", def)).unwrap();
+        let raw: String = app.db().with_read(&root, |c| {
+            c.query_row("SELECT definition_json FROM workflows WHERE id = ?1", [&wf.id], |r| r.get(0)).map_err(|e| e.to_string())
+        }).unwrap();
+        let token = serde_json::from_str::<automation::WorkflowDef>(&raw).unwrap().trigger.token;
+        assert!(!token.is_empty(), "保存时自动生成 token");
+
+        let miss = call(&app, &home, "automation_webhook", json!({ "root": root, "token": "wrong", "body": {} }));
+        assert_eq!(miss["result"], Value::Null, "token 不命中 = null（壳 401）");
+        let hit = call(&app, &home, "automation_webhook", json!({ "root": root, "token": token, "body": { "a": 1 } }));
+        let r = &hit["result"];
+        assert!(r.is_object(), "命中必须是 {{started:[...]}} 对象，不能是裸数组（T-98②）");
+        assert_eq!(r["started"].as_array().map(Vec::len), Some(1));
+    }
+
 
     #[test]
     fn get_tree_lists_one_level_at_a_time() {

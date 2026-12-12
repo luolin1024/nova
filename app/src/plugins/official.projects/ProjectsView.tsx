@@ -123,6 +123,60 @@ function PriorityChip({ priority }: { priority: Priority }) {
   )
 }
 
+/** T-98③（T-57 补 UI 入口）：到期日行内编辑。有日期 = 文本（点改，逾期红沿用 isOverdue）；
+ * 无日期 = 悬停「＋到期」。原生 date input，选定即存（选空 = 清除）；通知链路 useDueReminders 不动。 */
+function DueDateEdit({ root, task, onChanged, overdue = false }: { root: string; task: TaskView; onChanged(): void; overdue?: boolean }) {
+  const [editing, setEditing] = useState(false)
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (editing) ref.current?.showPicker?.()
+  }, [editing])
+  const commit = (v: string) => {
+    setEditing(false)
+    if (v === task.due_date) return
+    void backend.taskPatch(root, task.id, { due_date: v }).then(onChanged).catch(e => toast(e instanceof Error ? e.message : String(e)))
+  }
+  if (editing) {
+    return (
+      <input
+        ref={ref}
+        type="date"
+        autoFocus
+        defaultValue={task.due_date}
+        aria-label={`到期日：${task.title}`}
+        onChange={e => commit(e.target.value)}
+        onBlur={() => setEditing(false)}
+        className="flex-none rounded-sm border border-line bg-panel px-1 text-caption text-ink outline-none focus:border-accent"
+      />
+    )
+  }
+  if (task.due_date) {
+    return (
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        title="点击修改到期日"
+        className={cls(
+          'flex-none text-caption transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink',
+          overdue ? 'font-medium text-danger' : 'text-faint',
+        )}
+      >
+        {task.due_date}
+      </button>
+    )
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => setEditing(true)}
+      aria-label={`设置到期日：${task.title}`}
+      className="flex-none text-caption text-faint opacity-0 transition-opacity duration-(--nova-duration-fast) ease-standard group-hover:opacity-100 hover:text-accent-ink"
+    >
+      ＋到期
+    </button>
+  )
+}
+
 /** PRD §3 状态流转：给定当前状态，列出允许去的下一步（详情页的一排小按钮） */
 function nextProjectStatuses(status: string): string[] {
   switch (status) {
@@ -345,7 +399,7 @@ function MyTasks({ root, tasks, onChanged }: { root: string; tasks: TaskView[]; 
     return (
       <Fragment key={t.id}>
         <li
-          className={cls('flex items-center gap-2 border-b border-line-soft py-1.5', overdue && 'rounded-sm bg-danger-soft/40 pr-1.5')}
+          className={cls('group flex items-center gap-2 border-b border-line-soft py-1.5', overdue && 'rounded-sm bg-danger-soft/40 pr-1.5')}
           style={{ marginLeft: depth * 16 }}
         >
           {node.children.length > 0 ? (
@@ -381,7 +435,7 @@ function MyTasks({ root, tasks, onChanged }: { root: string; tasks: TaskView[]; 
             )}
           </button>
           <span className={cls('min-w-0 flex-1 truncate text-small text-ink', t.status === 'done' && 'text-faint line-through')}>{t.title}</span>
-          {t.due_date && <span className={cls('flex-none text-caption', overdue ? 'font-medium text-danger' : 'text-faint')}>{t.due_date}</span>}
+          <DueDateEdit root={root} task={t} onChanged={onChanged} overdue={overdue} />
           <button
             type="button"
             aria-label={`删除任务 ${t.title}`}
@@ -474,7 +528,7 @@ function ProjectDetail({
   }
 
   return (
-    <div className="mx-auto max-w-measure px-7.5 pb-30 pt-8.5" aria-label="项目详情">
+    <div className="mx-auto max-w-measure-focus px-7.5 pb-30 pt-8.5" aria-label="项目详情">
       <div className="mb-1 flex items-center gap-2">
         <button
           type="button"
@@ -605,6 +659,9 @@ const TASK_MIME = 'application/x-nova-task'
 
 function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; project: ProjectView; tasks: TaskView[]; onChanged(): void; onRun(taskId: string): void }) {
   const [dragOver, setDragOver] = useState<TaskStatus | null>(null)
+  /** T-98⑤ 拖拽插入指示线（仅视觉提示，不改落点语义）：dragId = 手里这张；overCard = 正压着的目标卡 */
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [overCard, setOverCard] = useState<string | null>(null)
   /** 折叠的父任务（T-57 子任务两层：子卡缩进嵌在父卡下） */
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const err = (e: unknown) => toast(e instanceof Error ? e.message : String(e))
@@ -620,6 +677,8 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
   const dropColumn = (to: TaskStatus) => (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setDragOver(null)
+    setOverCard(null)
+    setDragId(null)
     const id = e.dataTransfer.getData(TASK_MIME)
     if (!id) return
     const from = tasks.find(t => t.id === id)?.status
@@ -632,6 +691,8 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
     e.preventDefault()
     e.stopPropagation()
     setDragOver(null)
+    setOverCard(null)
+    setDragId(null)
     const id = e.dataTransfer.getData(TASK_MIME)
     if (!id || id === target.id) return
     if (tasks.find(t => t.id === id)?.status === target.status) void backend.taskReorder(root, id, target.id).then(onChanged).catch(err)
@@ -647,6 +708,16 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
     }
   }
 
+  /** 手里这张的来源列：插入线只在同列画（跨列 drop 语义 = 落列尾，画线会撒谎） */
+  const dragFrom = dragId ? tasks.find(t => t.id === dragId)?.status ?? null : null
+  const dragCard = (phase: 'start' | 'over' | 'end', t: TaskView) => {
+    if (phase === 'start') setDragId(t.id)
+    else if (phase === 'over') setOverCard(t.id === dragId ? null : t.id)
+    else {
+      setDragId(null)
+      setOverCard(null)
+    }
+  }
   return (
     <div className="mt-4 flex gap-3 overflow-x-auto pb-4" aria-label="看板">
       {KANBAN_COLS.map(status => {
@@ -663,11 +734,14 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
               setDragOver(status)
             }}
             onDragLeave={e => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(null)
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDragOver(null)
+                setOverCard(null)
+              }
             }}
             onDrop={dropColumn(status)}
             className={cls(
-              'flex w-52 flex-none flex-col rounded-md border bg-paper-soft p-2 transition-colors duration-(--nova-duration-fast) ease-standard',
+              'flex w-44 flex-none flex-col rounded-md border bg-paper-soft p-2 transition-colors duration-(--nova-duration-fast) ease-standard',
               dragOver === status ? 'border-accent bg-accent-soft/40' : 'border-line',
             )}
           >
@@ -678,6 +752,7 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
             <div className="flex flex-col gap-1.5">
               {tree.map(n => (
                 <div key={n.task.id}>
+                  {dragFrom === status && overCard === n.task.id && <div aria-hidden className="h-0.5 flex-none rounded-full bg-accent" />}
                   <TaskCard
                     root={root}
                     task={n.task}
@@ -685,6 +760,7 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
                     onChanged={onChanged}
                     err={err}
                     onDropCard={dropCard}
+                    onCardDrag={dragCard}
                     toggle={n.children.length > 0 ? () => toggle(n.task.id) : undefined}
                     open={!collapsed.has(n.task.id)}
                     childCount={n.children.length}
@@ -692,7 +768,10 @@ function Kanban({ root, project, tasks, onChanged, onRun }: { root: string; proj
                   {!collapsed.has(n.task.id) && n.children.length > 0 && (
                     <div className="ml-4 mt-1.5 flex flex-col gap-1.5">
                       {n.children.map(c => (
-                        <TaskCard key={c.id} root={root} task={c} onRun={onRun} onChanged={onChanged} err={err} onDropCard={dropCard} nested />
+                        <Fragment key={c.id}>
+                          {dragFrom === status && overCard === c.id && <div aria-hidden className="h-0.5 flex-none rounded-full bg-accent" />}
+                          <TaskCard root={root} task={c} onRun={onRun} onChanged={onChanged} err={err} onDropCard={dropCard} onCardDrag={dragCard} nested />
+                        </Fragment>
                       ))}
                     </div>
                   )}
@@ -716,6 +795,7 @@ function TaskCard({
   onChanged,
   err,
   onDropCard,
+  onCardDrag,
   toggle,
   open = true,
   childCount = 0,
@@ -727,6 +807,8 @@ function TaskCard({
   onChanged(): void
   err(e: unknown): void
   onDropCard(target: TaskView): (e: DragEvent<HTMLDivElement>) => void
+  /** 拖拽相位上报：start=拿起、over=压到这张卡上、end=松手/取消（驱动插入线，T-98⑤） */
+  onCardDrag?(phase: 'start' | 'over' | 'end', task: TaskView): void
   toggle?(): void
   open?: boolean
   childCount?: number
@@ -738,13 +820,16 @@ function TaskCard({
       onDragStart={e => {
         e.dataTransfer.setData(TASK_MIME, task.id)
         e.dataTransfer.effectAllowed = 'move'
+        onCardDrag?.('start', task)
       }}
       onDragOver={e => {
         if (!e.dataTransfer.types.includes(TASK_MIME)) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'move'
+        onCardDrag?.('over', task)
       }}
       onDrop={onDropCard(task)}
+      onDragEnd={() => onCardDrag?.('end', task)}
       className={cls(
         'group rounded-sm border border-line bg-panel px-2.5 py-2 shadow-card transition-opacity duration-(--nova-duration-fast) ease-standard active:opacity-70',
         (nested || task.parent_id) && 'border-dashed',
@@ -763,6 +848,7 @@ function TaskCard({
           </button>
         )}
         <span className="min-w-0 flex-1 text-small text-ink">{task.title}</span>
+        {!task.due_date && <DueDateEdit root={root} task={task} onChanged={onChanged} />}
         <button
           type="button"
           onClick={() => onRun(task.id)}
@@ -781,7 +867,7 @@ function TaskCard({
       </div>
       {(task.due_date || task.priority !== 'medium') && (
         <div className="mt-1 flex items-center gap-2 text-caption text-faint">
-          {task.due_date && <span className={cls(isOverdue(task, today()) && 'font-medium text-danger')}>{task.due_date}</span>}
+          {task.due_date && <DueDateEdit root={root} task={task} onChanged={onChanged} overdue={isOverdue(task, today())} />}
           <PriorityChip priority={task.priority} />
         </div>
       )}

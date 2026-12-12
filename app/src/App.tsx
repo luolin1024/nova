@@ -1702,11 +1702,15 @@ function Shell() {
       <SettingsDialog open={s.settingsOpen} settings={s.settings} initialGroup={settingsGroup} onClose={() => toggle('settingsOpen')} onSave={saveSettings} root={root} />
 
       {/* T-54 全局运行坞：运行中 agent 任务右下角悬浮（任意界面可见，不遮挡正文）；
-          点状态块 → 打开 AI 标签页并聚焦对应运行卡 */}
-      <AgentDock onFocus={id => {
-        openToolTab('ai')
-        requestAgentFocus(id)
-      }} />
+          点状态块 → 打开 AI 标签页并聚焦对应运行卡。
+          T-98⑧：AI 页 / 右坞 AI 的 composer 住右下角，坞让位上移到输入区上方 */}
+      <AgentDock
+        lift={tool === 'ai' || (s.rightSlotOpen && s.rightSlot === 'dock' && (tool === null || tool === 'learning'))}
+        onFocus={id => {
+          openToolTab('ai')
+          requestAgentFocus(id)
+        }}
+      />
 
       {/* 内置向量模型的一次性下载确认（情境触发，永不自动，ADR-048） */}
       {s.embedPrompt && <EmbedPrompt />}

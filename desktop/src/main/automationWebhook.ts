@@ -101,21 +101,23 @@ async function serve(sidecar: WebhookSidecar, novaHome: string, req: http.Incomi
     }
     // root 与 asset 回源同源：设置里的 last_vault（只由 remember_vault 写入、必在授权历史名单）
     const root = readLastVault(novaHome)
-    // Ok(None) 在 dispatch 序列化为 null = token 不命中 → 401；形状不对 / 抛错 = sidecar 侧异常 → 503
-    const r = (await sidecar.invoke('automation_webhook', { root, token: String(req.headers['x-nova-token']), body: parsed })) as { started?: unknown } | null
-    if (r === null) {
+    // Ok(None) 在 dispatch 序列化为 null = token 不命中 → 401；形状不对 / 抛错 = sidecar 侧异常 → 503。
+    // 契约 = {started:[...]}；裸数组 = 旧版 sidecar 形状兜底（T-98②：dispatch 曾直接序列化 Vec）
+    const r = (await sidecar.invoke('automation_webhook', { root, token: String(req.headers['x-nova-token']), body: parsed })) as { started?: unknown } | unknown[] | null
+    const started: unknown[] | null = r === null || r === undefined ? null : Array.isArray(r) ? r : Array.isArray(r.started) ? (r.started as unknown[]) : null
+    if (r === null || r === undefined) {
       res.writeHead(401)
       res.end()
       return
     }
-    if (!r || !Array.isArray(r.started)) {
+    if (!started) {
       res.writeHead(503)
       res.end()
       return
     }
     // 202 Accepted：运行已在 Rust 登记并转后台线程，POST 立即返回
     res.writeHead(202, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ started: r.started.length }))
+    res.end(JSON.stringify({ started: started.length }))
   } catch {
     // 越界 / sidecar 不在 / 半途断开：无 UI 文案，HTTP 503（loopback.ts 404 口径的服务化变体）
     if (!res.headersSent) {

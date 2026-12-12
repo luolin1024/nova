@@ -19,8 +19,14 @@ interface Props {
 
 const matches = (haystack: string, needle: string) => haystack.toLowerCase().includes(needle.toLowerCase())
 
+/** T-98⑦ chips 行挤窄时的右缘渐隐遮罩：裁切发生在字中间很难看，渐隐 + 可滚 = 有更多内容的暗示 */
+const CHIP_ROW_FADE = 'linear-gradient(to right, black calc(100% - 28px), transparent)'
+
 /** 度数阈值档位（GRAPH-VIEW-01）：0 = 全部，1 = 隐藏孤岛 */
 const DEGREE_STEPS = [0, 1, 2, 3, 5]
+
+/** T-98⑨ 时间窗步长档位（ms）：从大到小取第一个能给出 ≥8 档的；全不中（窗口 <8s）落到秒级 */
+const TIMELINE_STEPS = [7 * 86_400_000, 86_400_000, 4 * 3_600_000, 3_600_000, 600_000, 60_000, 1_000] as const
 
 /**
  * 全库图谱（`23` §5、`24` §9）：统一标签页架构后挂在「全局图谱」标签的内容区（全屏形态，非覆盖层）。
@@ -170,6 +176,20 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
   }, [menuOpen])
   const toggleMenu = (m: 'dirs' | 'tags') => setMenuOpen(v => (v === m ? null : m))
 
+  // T-98⑦：chips 行被两侧固定件挤窄时，末尾 chip（孤岛）会被裁掉——横向可滚（滚轮/Shift 滚轮），
+  // 右缘渐隐提示还有内容。scrollWidth 变化随 data，宽度变化随窗口（ResizeObserver 兜住）
+  const chipsRef = useRef<HTMLDivElement>(null)
+  const [chipsClipped, setChipsClipped] = useState(false)
+  useEffect(() => {
+    const el = chipsRef.current
+    if (!el) return
+    const check = () => setChipsClipped(el.scrollWidth > el.clientWidth + 1)
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [topChips])
+
   /** chip 点选 = 单成员进出（多选集；空集 = 全部） */
   const toggleSel = (v: '__orphan' | string) =>
     setSel(s => {
@@ -200,13 +220,18 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
       'flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-small transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover',
       on ? 'bg-accent-soft font-medium text-accent-ink' : 'text-ink',
     )
-  /** 滑杆可达的最右刻度：min + n·step（ms 量级下 axis.max 常落在步长之间，取不到就永远到不了「全部」） */
-  const sliderMax = axis ? axis.min + Math.floor((axis.max - axis.min) / 3600) * 3600 : 0
-  /** 滑杆刻度 → 「全部」或 M/D 短日期；mtime 与库内同单位（索引器写 ms，兼容旧秒值） */
+  // T-98⑨：步长自适应 + 最右刻度 = min + n·step（axis.max 常落在步长之间，取不到就永远到不了「全部」）。
+  // 全库同秒的塌缩窗（刚载入的示例库）按 8s 计——滑杆不再单档，最右仍 = 「全部」
+  const spanMs = axis ? Math.max(0, axis.max - axis.min) : 0
+  const sliderStep = TIMELINE_STEPS.find(s => spanMs / s >= 8) ?? 1_000
+  const sliderMax = axis ? axis.min + Math.floor(Math.max(spanMs, 8_000) / sliderStep) * sliderStep : 0
+  /** 滑杆刻度 → 「全部」；短窗口（<2 天）给时刻粒度（M/D 全同天没有信息量），跨天窗口给 M/D；兼容旧秒值 */
   const cutoffLabel = (v: number) => {
     if (axis && v >= sliderMax) return '全部'
     const d = new Date(v > 1e12 ? v : v * 1000)
-    return `${d.getMonth() + 1}/${d.getDate()}`
+    return spanMs < 2 * 86_400_000
+      ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+      : `${d.getMonth() + 1}/${d.getDate()}`
   }
 
   useEffect(() => {
@@ -243,6 +268,11 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation() // 不让这一下 Esc 再冒泡到全局快捷键
+      // T-98⑥ 分层收起：筛选浮层（目录/标签下拉）开着先只关浮层，第二下才退图谱视图
+      if (menuOpen) {
+        setMenuOpen(null)
+        return
+      }
       onClose()
       return
     }
@@ -292,7 +322,11 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
         <span className="flex-none whitespace-nowrap text-caption text-faint tabular-nums">{stats}</span>
         {indexing && <span className="text-caption text-warning">索引中，图谱可能不完整</span>}
 
-        <div className="nova-no-scrollbar mx-auto flex min-w-0 items-center gap-1.5 overflow-x-auto">
+        <div
+          ref={chipsRef}
+          className="nova-no-scrollbar mx-auto flex min-w-0 items-center gap-1.5 overflow-x-auto"
+          style={chipsClipped ? { WebkitMaskImage: CHIP_ROW_FADE, maskImage: CHIP_ROW_FADE } : undefined}
+        >
           <input
             ref={searchRef}
             value={search}
@@ -357,7 +391,7 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
               aria-label="时间轴生长"
               min={axis.min}
               max={sliderMax}
-              step={3600}
+              step={sliderStep}
               value={growth ?? sliderMax}
               onChange={e => {
                 const v = Number(e.target.value)
