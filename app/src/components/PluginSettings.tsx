@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { backend, type MarketEntry } from '../lib/backend'
 import { OFFICIAL_PLUGINS, officialEnabled, toggleOfficialPlugin, type PluginViewKey } from '../lib/pluginRegistry'
 import { permissionLabel, type PluginInfo } from '../lib/plugins/manifest'
-import { cls, closeToolTab, getState, loadPlugins, openPluginPanel, saveSettings, setPluginEnabled, toast, uninstallPlugin, useStore } from '../lib/store'
+import { cls, closePluginPanel, closeToolTab, getState, loadPlugins, openPluginPanel, saveSettings, setPluginEnabled, toast, uninstallPlugin, useStore } from '../lib/store'
 
 /** 授权待确认的插件 + 允许启用的前提（安装=授权 UI 列权限，PRD 状态流转：安装+授权 → 启用） */
 type Pending = PluginInfo | null
@@ -74,11 +74,12 @@ export function PluginSettings() {
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  /** 官方插件启停：停用即摘除视图与导航（数据表不动）；正在看的那个视图切回知识库 */
-  const toggleOfficial = (id: string, view: PluginViewKey, on: boolean) => {
+  /** 官方插件启停：停用即摘除视图与导航（数据表不动）；正在看的那个视图切回知识库；开着的服务面板随停用收掉 */
+  const toggleOfficial = (id: string, view: PluginViewKey | undefined, on: boolean) => {
     void saveSettings({ official_plugins: toggleOfficialPlugin(s.settings.official_plugins, id, on) })
     // 贡献制（PRD §7.3）：停用的插件其贡献视图立即收起（贡献图标随启停摘除由 Ribbon 聚合承担）
-    if (!on) closeToolTab(view)
+    if (!on && view) closeToolTab(view)
+    if (!on && getState().pluginPanel === id) closePluginPanel()
   }
 
   const install = async (zip: boolean) => {
@@ -147,9 +148,19 @@ export function PluginSettings() {
                 />
                 {officialEnabled(s.settings, p.id) ? '已启用' : '已停用'}
               </label>
+              {p.contributes.sidebar && officialEnabled(s.settings, p.id) && (
+                <button
+                  type="button"
+                  onClick={() => openPluginPanel(p.id)}
+                  className="flex-none rounded-sm border border-line bg-paper px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                >
+                  配置
+                </button>
+              )}
             </div>
             <p className="mt-1 text-caption text-faint">
-              {p.description} · 权限：{permissionLabel(p.permission)}
+              {p.description}
+              {p.permission ? ` · 权限：${permissionLabel(p.permission)}` : ''}
             </p>
           </div>
         ))}

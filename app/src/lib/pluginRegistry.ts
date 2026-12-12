@@ -32,8 +32,69 @@ export interface ContributedView {
   order?: number
 }
 
+/** 命令贡献声明（贡献点 v1，T-55）：已启用插件把命令接进命令面板；`id` 插件内唯一，`title` 为面板展示文案 */
+export interface ContributedCommand {
+  id: string
+  title: string
+}
+
+/** 侧栏入口贡献声明（贡献点 v1，T-55）：已启用插件在插件抽屉（侧边栏入口）挂一块面板；`icon` 注册表键可缺省 */
+export interface ContributedSidebarEntry {
+  id: string
+  title: string
+  icon?: string
+}
+
+/** 贡献条目里的字符串字段（条目非对象 / 键缺 / 类型不符 = 空串；调用方决定必填与否） */
+function strField(item: unknown, key: string): string {
+  if (item === null || typeof item !== 'object' || !(key in item)) return ''
+  const rec = item as Record<string, unknown> // 动态键名读取；存在性已由上一行 `in` 检查
+  const value: unknown = rec[key]
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/** views 贡献条目解析（贡献点 v0 原口径抽成函数）：view 必填，label/icon/order 可选 */
+function parseViewList(raw: unknown, name: string): ContributedView[] {
+  if (!Array.isArray(raw)) throw new Error(`清单的 contributes.views 必须是数组：${name}`)
+  return raw.map(item => {
+    const view = strField(item, 'view')
+    if (!view) throw new Error(`contributes.views[] 缺少 view 键：${name}`)
+    const label = strField(item, 'label')
+    const icon = strField(item, 'icon')
+    const order: unknown = item !== null && typeof item === 'object' && 'order' in item ? item.order : undefined
+    return {
+      view,
+      ...(label ? { label } : {}),
+      ...(icon ? { icon } : {}),
+      ...(typeof order === 'number' && Number.isFinite(order) ? { order } : {}),
+    }
+  })
+}
+
+/** commands 贡献条目解析（贡献点 v1，T-55）：id/title 必填，插件内 id 唯一 */
+function parseCommandList(raw: unknown, name: string): ContributedCommand[] {
+  if (!Array.isArray(raw)) throw new Error(`清单的 contributes.commands 必须是数组：${name}`)
+  const parsed = raw.map(item => ({ id: strField(item, 'id'), title: strField(item, 'title') }))
+  if (parsed.some(c => !c.id || !c.title)) throw new Error(`contributes.commands[] 需要 id 与 title：${name}`)
+  if (parsed.some((c, i) => parsed.findIndex(x => x.id === c.id) !== i)) throw new Error(`contributes.commands 的 id 重复：${name}`)
+  return parsed
+}
+
+/** sidebar 贡献条目解析（贡献点 v1，T-55）：id/title 必填，icon 可选，插件内 id 唯一 */
+function parseSidebarList(raw: unknown, name: string): ContributedSidebarEntry[] {
+  if (!Array.isArray(raw)) throw new Error(`清单的 contributes.sidebar 必须是数组：${name}`)
+  const parsed = raw.map(item => {
+    const base = { id: strField(item, 'id'), title: strField(item, 'title') }
+    const icon = strField(item, 'icon')
+    return icon ? { ...base, icon } : base
+  })
+  if (parsed.some(s => !s.id || !s.title)) throw new Error(`contributes.sidebar[] 需要 id 与 title：${name}`)
+  if (parsed.some((s, i) => parsed.findIndex(x => x.id === s.id) !== i)) throw new Error(`contributes.sidebar 的 id 重复：${name}`)
+  return parsed
+}
+
 /** 插件 Manifest v1（33 规范 §3）：official 的 entry 是视图注册名，sandbox 的 entry 是 iframe 入口相对路径。
- *  `contributes.views` 可选（贡献点 v0）：旧 manifest 无该字段 = 不贡献任何图标，不报错（兼容性见 pluginRegistry.test.ts） */
+ * `contributes` 可选（视图贡献 v0 + 命令/侧栏贡献 v1，T-55 对齐）：旧 manifest 无该字段 = 不贡献任何东西，不报错（兼容性见 pluginRegistry.test.ts） */
 export interface PluginManifestV1 {
   id: string
   name: string
@@ -44,7 +105,7 @@ export interface PluginManifestV1 {
   minAppVersion: string
   description: string
   author: string
-  contributes?: { views?: ContributedView[] }
+  contributes?: { views?: ContributedView[]; commands?: ContributedCommand[]; sidebar?: ContributedSidebarEntry[] }
 }
 
 /** 官方插件 id 命名空间：`official.<slug>`（小写字母数字连字符下划线）；第三方用反域名，禁止 official. 前缀 */
@@ -84,10 +145,11 @@ export function validateManifestV1(value: unknown): PluginManifestV1 {
   }
   const entry = v.entry
   if (tier === 'official') {
-    const view = typeof entry === 'object' && entry !== null ? (entry as { view?: unknown }).view : undefined
-    if (typeof view !== 'string' || !view.trim()) {
-      throw new Error(`官方插件清单缺少视图入口（entry.view）：${name}`)
-    }
+    // 官方入口二形（T-48）：视图型 entry.view（挂顶级视图）/ 服务型 entry.service（无视图，如 PicGo）
+    const eo = typeof entry === 'object' && entry !== null ? entry : undefined
+    const okView = eo !== undefined && 'view' in eo && typeof eo.view === 'string' && !!eo.view.trim()
+    const okService = eo !== undefined && 'service' in eo && typeof eo.service === 'string' && !!eo.service.trim()
+    if (!okView && !okService) throw new Error(`官方插件清单缺少入口（entry.view / entry.service）：${name}`)
   } else if (typeof entry !== 'string' || !entry.trim()) {
     throw new Error(`插件清单缺少入口（entry）：${name}`)
   } else if (entry.startsWith('/') || (entry as string).includes('\\') || (entry as string).split('/').some(seg => seg === '..' || seg === '.')) {
@@ -95,28 +157,21 @@ export function validateManifestV1(value: unknown): PluginManifestV1 {
   }
   const minAppVersion = typeof v.minAppVersion === 'string' ? v.minAppVersion.trim() : ''
   if (!minAppVersion) throw new Error(`清单缺少最低应用版本（minAppVersion）：${name}`)
-  // 贡献声明（贡献点 v0）：字段缺席 = 无贡献（旧 manifest 兼容，不报错）；存在但形状非法按无效清单拒绝
-  let contributes: PluginManifestV1['contributes']
+  // 贡献声明（视图 v0 + 命令/侧栏 v1，T-55 对齐）：字段缺席 = 无贡献（旧 manifest 兼容，不报错）；存在但形状非法按无效清单拒绝
+  let contributes: PluginManifestV1['contributes'] | undefined
   if (v.contributes !== undefined) {
     if (typeof v.contributes !== 'object' || v.contributes === null) {
       throw new Error(`清单的 contributes 必须是对象：${name}`)
     }
-    const views = (v.contributes as { views?: unknown }).views
-    if (views !== undefined) {
-      if (!Array.isArray(views)) throw new Error(`清单的 contributes.views 必须是数组：${name}`)
-      const parsed = views.map(item => {
-        const view = typeof (item as { view?: unknown })?.view === 'string' ? ((item as { view: string }).view).trim() : ''
-        if (!view) throw new Error(`contributes.views[] 缺少 view 键：${name}`)
-        const it = item as { label?: unknown; icon?: unknown; order?: unknown }
-        return {
-          view,
-          ...(typeof it.label === 'string' && it.label.trim() ? { label: it.label.trim() } : {}),
-          ...(typeof it.icon === 'string' && it.icon.trim() ? { icon: it.icon.trim() } : {}),
-          ...(typeof it.order === 'number' && Number.isFinite(it.order) ? { order: it.order } : {}),
-        }
-      })
-      if (parsed.length > 0) contributes = { views: parsed }
-    }
+    const c = v.contributes
+    const views: unknown = 'views' in c ? c.views : undefined
+    const commands: unknown = 'commands' in c ? c.commands : undefined
+    const sidebar: unknown = 'sidebar' in c ? c.sidebar : undefined
+    const acc: PluginManifestV1['contributes'] = {}
+    if (views !== undefined) acc.views = parseViewList(views, name)
+    if (commands !== undefined) acc.commands = parseCommandList(commands, name)
+    if (sidebar !== undefined) acc.sidebar = parseSidebarList(sidebar, name)
+    if ((acc.views?.length ?? 0) + (acc.commands?.length ?? 0) + (acc.sidebar?.length ?? 0) > 0) contributes = acc
   }
   return {
     id,
@@ -138,14 +193,14 @@ export interface OfficialPluginEntry {
   name: string
   version: string
   description: string
-  /** 挂载的顶层视图（s.view） */
-  view: PluginViewKey
-  /** 顶级视图权限（与 view 一一对应） */
-  permission: ViewPermission
+  /** 挂载的顶层视图（s.view）；服务型插件（如 PicGo）无视图，不占导航 */
+  view?: PluginViewKey
+  /** 顶级视图权限（与 view 一一对应）；服务型插件无 */
+  permission?: ViewPermission
   /** 导航/命令面板用的中文名（Ribbon/命令面板按注册表生成入口） */
   navLabel: string
-  /** 视图贡献声明（manifest.contributes.views 同形，PRD §7.3） */
-  contributes: { views: ContributedView[] }
+  /** 贡献声明（manifest.contributes 同形）：视图 v0 + 命令/侧栏 v1（T-55） */
+  contributes: { views: ContributedView[]; commands?: ContributedCommand[]; sidebar?: ContributedSidebarEntry[] }
 }
 
 export const OFFICIAL_PLUGINS: OfficialPluginEntry[] = [
@@ -153,6 +208,8 @@ export const OFFICIAL_PLUGINS: OfficialPluginEntry[] = [
   { id: 'official.automation', name: 'Automation', version: '1.0.0', description: '自动化工作流与执行历史', view: 'automation', permission: 'view.automation', navLabel: '自动化', contributes: { views: [] } },
   { id: 'official.learning', name: 'Learning', version: '1.0.0', description: '学习中心：资料、计划与掌握度', view: 'learning', permission: 'view.learning', navLabel: '学习', contributes: { views: [{ view: 'learning', label: '学习', icon: 'learning', order: 12 }] } },
   { id: 'official.hub', name: 'Hub', version: '1.0.0', description: '信息中心：RSS/GitHub 订阅收集入库', view: 'hub', permission: 'view.hub', navLabel: '信息中心', contributes: { views: [{ view: 'hub', label: '信息中心', icon: 'hub', order: 11 }] } },
+  // 服务型官方插件（T-48）：无顶级视图、无权限；贡献命令 + 侧栏面板，粘贴上传器经 lib/picgo 注册槽接线
+  { id: 'official.picgo', name: 'PicGo', version: '1.0.0', description: 'PicGo 图床：粘贴图片经本机 PicGo 上传图床并回链（需本机运行 PicGo 应用或 picgo server）', view: undefined, permission: undefined, navLabel: 'PicGo 图床', contributes: { views: [], commands: [{ id: 'open-panel', title: 'PicGo：打开图床面板' }], sidebar: [{ id: 'panel', title: 'PicGo 图床' }] } },
 ]
 
 /** Work OS 主页（核心能力，非插件）：经同一贡献管线进顶栏（PRD §7.3「官方三插件即此形态」） */
@@ -174,21 +231,58 @@ export function contributedViews(
   }
   return out.sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.view.localeCompare(b.view))
 }
+/**
+ * 命令贡献聚合（贡献点 v1，T-55）：启用插件的 manifest 声明，保声明顺序；停用即摘除。
+ * 运行时实现由装配层（plugins/index.tsx）按 (pluginId, id) 提供，宿主面 = 命令面板。
+ */
+export function contributedCommands(
+  settings: { official_plugins?: Record<string, boolean> },
+  manifests: { id: string; contributes?: { commands?: ContributedCommand[] } }[],
+): (ContributedCommand & { pluginId: string })[] {
+  const out: (ContributedCommand & { pluginId: string })[] = []
+  for (const m of manifests) {
+    if (!officialEnabled(settings, m.id)) continue
+    for (const c of m.contributes?.commands ?? []) out.push({ ...c, pluginId: m.id })
+  }
+  return out
+}
 
-/** 目录条目的完整 Manifest v1（官方档：随包签发） */
+/** 侧栏入口贡献聚合（贡献点 v1，T-55）：启用插件在插件抽屉的面板声明，保声明顺序；宿主面 = 插件抽屉 */
+export function contributedSidebarEntries(
+  settings: { official_plugins?: Record<string, boolean> },
+  manifests: { id: string; contributes?: { sidebar?: ContributedSidebarEntry[] } }[],
+): (ContributedSidebarEntry & { pluginId: string })[] {
+  const out: (ContributedSidebarEntry & { pluginId: string })[] = []
+  for (const m of manifests) {
+    if (!officialEnabled(settings, m.id)) continue
+    for (const s of m.contributes?.sidebar ?? []) out.push({ ...s, pluginId: m.id })
+  }
+  return out
+}
+
+/** 该 id 是否为当前可打开的官方侧栏面板（面板随启停；store 清理面板指针时用） */
+export function officialPanelOpen(settings: { official_plugins?: Record<string, boolean> }, id: string): boolean {
+  return OFFICIAL_PLUGINS.some(e => e.id === id && !!e.contributes.sidebar?.length && officialEnabled(settings, e.id))
+}
+
+/** 目录条目的完整 Manifest v1（官方档：随包签发）；服务型插件（无 view）以 entry.service 声明入口 */
 export function officialManifestOf(entry: OfficialPluginEntry): PluginManifestV1 {
   return validateManifestV1({
     id: entry.id,
     name: entry.name,
     version: entry.version,
     tier: 'official',
-    entry: { view: `${entry.name}View` },
-    // 权限清单取 §3 枚举白名单（六 v0 项 + 三视图项）：官方门面走 authorize_root（§2），不在权限清单里另造字段
-    permissions: [entry.permission],
+    entry: entry.view ? { view: `${entry.name}View` } : { service: entry.id },
+    // 权限清单取 §3 枚举白名单：视图型只声明视图权限（官方门面走 authorize_root，§2）；服务型无权限
+    permissions: entry.permission ? [entry.permission] : [],
     minAppVersion: '0.1.0',
     description: entry.description,
     author: 'Nova Official',
-    contributes: { views: entry.contributes.views },
+    contributes: {
+      views: entry.contributes.views,
+      ...(entry.contributes.commands?.length ? { commands: entry.contributes.commands } : {}),
+      ...(entry.contributes.sidebar?.length ? { sidebar: entry.contributes.sidebar } : {}),
+    },
   })
 }
 

@@ -156,7 +156,8 @@ import { effectiveBindings, matchCommand } from './lib/shortcuts'
 import { Suspense, lazy } from 'react'
 import { officialEnabled } from './lib/pluginRegistry'
 import { OFFICIAL_PLUGIN_VIEWS } from './plugins'
-import { contributedViews, OFFICIAL_PLUGINS } from './lib/pluginRegistry'
+import { contributedCommands, contributedViews, OFFICIAL_PLUGINS } from './lib/pluginRegistry'
+import { officialCommandRun } from './plugins'
 import { AutomationView } from './plugins/official.automation/AutomationView'
 import { getSession } from './lib/plugins/bridge'
 import { normalizeLedger } from './lib/sync/cloud'
@@ -830,6 +831,12 @@ function Shell() {
         label: `打开${c.label ?? c.view}`,
         run: () => openToolTab(c.view),
       })),
+      // 官方插件命令贡献（T-55）：manifest 声明 → 装配层 run 实现 → 命令面板；停用插件即摘除
+      ...contributedCommands(s.settings, OFFICIAL_PLUGINS.map(e => ({ id: e.id, contributes: e.contributes }))).map(c => ({
+        id: `contribution-command:${c.pluginId}:${c.id}`,
+        label: c.title,
+        run: () => officialCommandRun(c.pluginId, c.id)?.(),
+      })),
       ...(officialViews.some(p => p.view === 'projects')
         ? [{ id: 'project-new', label: '新建项目', run: () => openToolTab('projects') }]
         : []),
@@ -848,7 +855,7 @@ function Shell() {
         run: () => getSession(c.pluginId)?.post({ nova: 'event', event: 'command', id: c.command.id }),
       })),
     ],
-    [journal, s.focus, s.pluginCommands, officialViews, contributions],
+    [journal, s.focus, s.pluginCommands, officialViews, contributions, s.settings.official_plugins],
   )
   /** 最近打开：各标签的历史按时间铺开，新的在前 */
   const recent = useMemo(() => [...new Set(s.tabs.flatMap(t => t.history.slice(0, t.index + 1)).reverse())], [s.tabs])
@@ -1218,7 +1225,7 @@ function Shell() {
           ) : tool ? (
             /* 其余贡献视图（projects/learning…）：官方插件视图注册表挂载；停用插件 = 标签随之摘除（store.setPluginEnabled） */
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {officialViews.find(p => p.view === tool)?.render({ root, metas: s.metas, openDoc }) ?? null}
+              {officialViews.find(p => p.view === tool)?.render?.({ root, metas: s.metas, openDoc }) ?? null}
             </div>
           ) : (
             <>

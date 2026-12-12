@@ -548,13 +548,13 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   onChange={key => void onSave({ open_links_in: key as 'system' | 'browser' })}
                 />
               </Row>
-              {/* ADR-058（2026-12-09 修订）：内联档撤除，粘贴一律本地目录引用；PicGo 档位本波禁用置灰 */}
-              <Row label="粘贴图片策略" labelledBy={`${base}-paste`} hint="粘贴/拖入图片一律写入下方图片存储目录（按内容哈希命名去重），正文只保存引用路径；PicGo 图床本版本暂未开放">
+              {/* ADR-058（2026-12-09 修订）+ T-48：内联档撤除；picgo 档经官方 PicGo 插件上传图床并回链（插件停用时粘贴给出启用指引） */}
+              <Row label="粘贴图片策略" labelledBy={`${base}-paste`} hint="粘贴/拖入图片写入下方图片存储目录（按内容哈希命名去重），正文只保存引用路径；选 PicGo 图床则经官方插件上传到你配置的床并回链（需在 设置 → 插件 启用 PicGo，本机 PicGo 服务运行中）">
                 <Segmented
                   labelledBy={`${base}-paste`}
                   options={[
                     { key: 'local', text: '本地目录' },
-                    { key: 'picgo', text: 'PicGo 图床', disabled: true, title: 'PicGo 图床由官方插件提供，本版本暂未开放。' },
+                    { key: 'picgo', text: 'PicGo 图床', title: '需在 设置 → 插件 启用 PicGo，并保持本机 PicGo 服务运行' },
                   ]}
                   value={settings.paste_image_policy ?? 'local'}
                   onChange={key => void onSave({ paste_image_policy: key as 'local' | 'picgo' })}

@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import { attachSession, type PluginDeps } from '../lib/plugins/bridge'
 import type { PluginInfo } from '../lib/plugins/manifest'
+import { officialEnabled } from '../lib/pluginRegistry'
+import { OFFICIAL_PLUGIN_VIEWS } from '../plugins'
 import { webdavSync as runWebdavSync } from '../lib/sync/prodIo'
 import { clearPluginCommands, closePluginPanel, cls, getState, pluginReadNote, pluginWriteNote, registerPluginCommand, toast, useStore } from '../lib/store'
 
@@ -12,47 +14,65 @@ import { clearPluginCommands, closePluginPanel, cls, getState, pluginReadNote, p
 export function PluginPanel() {
   const s = useStore()
   const enabled = s.plugins.filter(p => p.enabled)
-  const active = s.pluginPanel ? enabled.find(p => p.id === s.pluginPanel) ?? null : null
+  // 官方侧栏贡献（T-55）：抽屉复用同一容器，面板组件由插件目录模块提供
+  const officialActive = s.pluginPanel
+    ? OFFICIAL_PLUGIN_VIEWS.find(p => p.id === s.pluginPanel && p.panel && officialEnabled(s.settings, p.id))
+    : undefined
+  const sandboxActive = officialActive ? null : s.pluginPanel ? enabled.find(p => p.id === s.pluginPanel) ?? null : null
+  const active = officialActive ?? sandboxActive
 
   return (
     <>
       {active && <div className="fixed inset-0 z-(--nova-z-drawer)" onClick={closePluginPanel} aria-hidden="true" />}
+      {officialActive?.panel && (
+        <PluginDrawer key={officialActive.id} title={officialActive.name} version={officialActive.version} official visible>
+          {officialActive.panel()}
+        </PluginDrawer>
+      )}
       {enabled.map(p => {
-        const visible = active?.id === p.id && p.permissions.includes('sidebar')
+        const visible = sandboxActive?.id === p.id && p.permissions.includes('sidebar')
         return (
-          <div
-            key={p.id}
-            className={cls(
-              'nova-fade-in fixed inset-y-0 right-rail z-(--nova-z-drawer) flex w-86 flex-col border-l border-line bg-paper shadow-card',
-              !visible && 'hidden',
-            )}
-            role={visible ? 'complementary' : undefined}
-            aria-label={`插件：${p.name}`}
-            aria-hidden={!visible}
-          >
-            <div className="flex flex-none items-center gap-2 border-b border-line-soft px-3 py-2.5">
-              <span className="min-w-0 flex-1 truncate text-body-lg font-medium text-ink">{p.name}</span>
-              <span className="text-caption text-faint">v{p.version}</span>
-              {p.official && (
-                <span className="rounded-full border border-line bg-panel px-1.5 py-0.5 text-caption text-faint">官方</span>
-              )}
-              <button
-                type="button"
-                aria-label="关闭插件面板"
-                title="关闭"
-                onClick={closePluginPanel}
-                className="flex h-6 w-6 items-center justify-center rounded-xs text-muted hover:bg-line-soft hover:text-ink"
-              >
-                <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M4 4l8 8M12 4l-8 8" />
-                </svg>
-              </button>
-            </div>
+          <PluginDrawer key={p.id} title={p.name} version={p.version} official={p.official} visible={visible}>
             <PluginFrame plugin={p} />
-          </div>
+          </PluginDrawer>
         )
       })}
     </>
+  )
+}
+
+/** 插件抽屉容器（侧边栏入口的宿主面）：官方贡献面板与沙箱 iframe 共用同一壳 */
+function PluginDrawer({ title, version, official, visible, children }: { title: string; version: string; official?: boolean; visible: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={cls(
+        'nova-fade-in fixed inset-y-0 right-rail z-(--nova-z-drawer) flex w-86 flex-col border-l border-line bg-paper shadow-card',
+        !visible && 'hidden',
+      )}
+      role={visible ? 'complementary' : undefined}
+      aria-label={`插件：${title}`}
+      aria-hidden={!visible}
+    >
+      <div className="flex flex-none items-center gap-2 border-b border-line-soft px-3 py-2.5">
+        <span className="min-w-0 flex-1 truncate text-body-lg font-medium text-ink">{title}</span>
+        <span className="text-caption text-faint">v{version}</span>
+        {official && (
+          <span className="rounded-full border border-line bg-panel px-1.5 py-0.5 text-caption text-faint">官方</span>
+        )}
+        <button
+          type="button"
+          aria-label="关闭插件面板"
+          title="关闭"
+          onClick={closePluginPanel}
+          className="flex h-6 w-6 items-center justify-center rounded-xs text-muted hover:bg-line-soft hover:text-ink"
+        >
+          <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </button>
+      </div>
+      {children}
+    </div>
   )
 }
 

@@ -23,6 +23,7 @@ import { rankNotes, type NoteRef } from '../lib/noteMatch'
 import { formatLinkInsert, type LinkFormat } from '../lib/links'
 import { decodeBlockDrag, encodeBlockDrag, BLOCK_MIME } from '../lib/blockDnd'
 import { decodeAssetUrl, isRelativeImageSrc, stripAssetUrls, toAssetUrl } from '../lib/assets'
+import { fileToDataUrl, imageUrlMarkdown, picgoUploader } from '../lib/picgo'
 import { backend } from '../lib/backend'
 import { getState } from '../lib/store'
 import { openLink } from '../lib/openLink'
@@ -701,17 +702,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
 
   // ---------- ADR-058 图片管线：粘贴落盘 / 工具条动作 / 宽度拖拽 ----------
 
-  /** 粘贴图片落盘（波 C：内联档撤除，一律写设置的图片存储目录，内容哈希去重；picgo 档本波禁用置灰提示） */
+  /** 粘贴图片落盘（ADR-058 波 C + T-48）：local 档写设置的图片存储目录（内容哈希去重）；picgo 档经官方 PicGo 插件上传图床并回链 */
   useEffect(() => {
     const rootEl = rootRef.current
     if (!rootEl) return
-    const fileToDataUrl = (file: File) =>
-      new Promise<string>((resolve, reject) => {
-        const r = new FileReader()
-        r.onload = () => resolve(String(r.result))
-        r.onerror = () => reject(r.error ?? new Error('读取剪贴板图片失败'))
-        r.readAsDataURL(file)
-      })
     const onPaste = (e: ClipboardEvent) => {
       const vault = vaultRootRef.current
       if (!vault) return
@@ -719,7 +713,15 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       if (!file) return
       e.preventDefault()
       if (pastePolicyRef.current === 'picgo') {
-        onToastRef.current?.('PicGo 图床由官方插件提供，本版本暂未开放。')
+        const upload = picgoUploader()
+        if (!upload) {
+          // 装配层未注册（理论不可达，bundled 常驻）：保持历史行为——提示即止，不落盘
+          onToastRef.current?.('PicGo 图床由官方插件提供，本版本暂未开放。')
+          return
+        }
+        void upload(file)
+          .then(url => insertMarkdownNodes(imageUrlMarkdown(url)))
+          .catch(err => onToastRef.current?.(err instanceof Error ? err.message : String(err)))
         return
       }
       void fileToDataUrl(file)

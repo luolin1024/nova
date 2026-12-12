@@ -20,6 +20,7 @@ import { applyFrontmatter, type Props as FrontmatterProps } from './frontmatter'
 import { armRoot, markTask } from './onboarding'
 import { formatMarkdown } from './prettierFormat'
 import type { PluginInfo } from './plugins/manifest'
+import { officialPanelOpen } from './pluginRegistry'
 import type { RegisteredCommand } from './plugins/bridge'
 import {
   LOGGED_OUT,
@@ -1257,7 +1258,7 @@ async function recheckDoc(): Promise<void> {
   const cur = state
   const tab = activeTab(cur)
   if (!cur.root || !tab) return
-  if (previewKind(tab.path, cur.settings.visible_types)) return
+  if (isToolPath(tab.path)) return // 工具标签（自动化/学习等）不属于 vault 文件：vault-fs-changed 不得关闭
   // 有保存在途：这次变化多半是我们自己写的，以保存返回的 hash 为准
   if (saving > 0) return
   const disk = await readIn(cur.root, tab.path, true)
@@ -2121,8 +2122,8 @@ export async function loadPlugins(): Promise<void> {
   }
   set(cur => ({
     plugins,
-    // 面板或清单里已消失的插件：收掉面板与登记过的命令
-    pluginPanel: cur.pluginPanel && plugins.some(p => p.id === cur.pluginPanel && p.enabled) ? cur.pluginPanel : null,
+    // 面板或清单里已消失的插件：收掉面板与登记过的命令（官方服务型面板不在沙箱清单里，启用中即保留）
+    pluginPanel: cur.pluginPanel && (plugins.some(p => p.id === cur.pluginPanel && p.enabled) || officialPanelOpen(cur.settings, cur.pluginPanel)) ? cur.pluginPanel : null,
     pluginCommands: cur.pluginCommands.filter(c => plugins.some(p => p.id === c.pluginId && p.enabled)),
   }))
 }
