@@ -1,0 +1,72 @@
+app/src-tauri/src/settings.rs
+  07e36ddfb8fe112e 96-97,214,783-792
+app/src/App.tsx
+  07e36ddfb8fe112e 1310,1387
+app/src/components/editorDialogPreview.ts
+  07e36ddfb8fe112e 1-116
+app/src/components/editorFootnote.ts
+  07e36ddfb8fe112e 1-45
+app/src/components/editorToc.ts
+  07e36ddfb8fe112e 1-96
+app/src/components/MarkdownEditor.tsx
+  07e36ddfb8fe112e 15-17,126-127,261,397-399,995,997-1005,1121
+app/src/components/settings/EditorSection.tsx
+  07e36ddfb8fe112e 8-10,28,44-56
+app/src/components/SettingsDialog.tsx
+  07e36ddfb8fe112e 391-392
+app/src/components/SplitPane.tsx
+  07e36ddfb8fe112e 18,20,38,184
+app/src/lib/backend.ts
+  07e36ddfb8fe112e 205-206,918
+app/src/lib/editorFootnote.test.ts
+  07e36ddfb8fe112e 1-67
+app/src/lib/editorFootnote.ts
+  07e36ddfb8fe112e 1-28
+app/src/lib/editorToc.test.ts
+  07e36ddfb8fe112e 1-60
+app/src/lib/editorToc.ts
+  07e36ddfb8fe112e 1-27
+app/src/lib/generated/AppSettings.ts
+  07e36ddfb8fe112e 118-121
+app/src/lib/store.ts
+  07e36ddfb8fe112e 252
+app/src/styles/editor.css
+  07e36ddfb8fe112e 634-759
+verify/archive/t49-list-elec.ps1
+  07e36ddfb8fe112e 1
+verify/t49-editor-check.mjs
+  07e36ddfb8fe112e 1-354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "825a9c9f83733bae67749e0adc2f8d72dd9923cc",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 2,
+      "overriden_lines": 0
+    },
+    "07e36ddfb8fe112e": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 986,
+      "total_deletions": 0,
+      "accepted_lines": 986,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,42 @@
+verify/t52-bots-wake-smoke.mjs
+  5d19844614e24c45 18-35
+  ec6ba28b92bdb7b9 1-17,36-39
+verify/t60-render-check.mjs
+  5d19844614e24c45 35
+  ec6ba28b92bdb7b9 179
+verify/t98-check.mjs
+  ec6ba28b92bdb7b9 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "28823976eaae28d25027da94bee407e935a5530d",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 8,
+      "total_deletions": 11,
+      "accepted_lines": 273,
+      "overriden_lines": 1
+    },
+    "ec6ba28b92bdb7b9": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 23,
+      "total_deletions": 0,
+      "accepted_lines": 23,
+      "overriden_lines": 0
+    }
+  }
+}
