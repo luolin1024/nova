@@ -86,6 +86,11 @@ scraper = "0.26"
 ego-tree = "0.11" # scraper 不再导出 ego_tree：块/行内走树直接用它的 NodeRef（与 scraper 同版零增量编译）
 url = "2"
 
+# 永久删除进系统回收站（负责人 2026-12-11 裁定）：SHFileOperationW + FOF_ALLOWUNDO（Windows only）。
+# target 段必须置于全部平台依赖之后（TOML 表头截断 [dependencies]，mac 会丢 rmcp/tokio/scraper）
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Foundation", "Win32_Security_Cryptography"] }
+
 
 # dev 默认 debuginfo=2 会把 LLVM 内存吃到 OOM（2026-12-07 实测 rustc-LLVM out of memory）；
 # 降到 line-tables-only：panic 栈仍有行号，内存占用约为全量的零头。
