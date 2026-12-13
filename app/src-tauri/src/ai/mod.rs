@@ -668,7 +668,7 @@ fn chat_prepare(
     cite_titles: &[String],
 ) -> Res<ChatPrepare> {
     let hub = handle.try_state::<std::sync::Arc<crate::mcp::Hub>>().map(|h| h.inner().clone());
-    chat_prepare_with(app, hub.as_deref(), &config_dir(handle)?, root, stored_question, cite_context, skill_id, cite_titles)
+    chat_prepare_with(app, hub.as_deref(), &config_dir(handle)?, root, stored_question, cite_context, skill_id, None, cite_titles)
 }
 
 /// dir 形态的本轮组装（nova-core sidecar）：hub = sidecar 持有的全局 MCP Hub（Some 时带
@@ -680,10 +680,11 @@ pub fn chat_prepare_dir(
     stored_question: &str,
     cite_context: Option<&str>,
     skill_id: Option<&str>,
+    skill_params: Option<&std::collections::HashMap<String, String>>,
     cite_titles: &[String],
     hub: Option<&crate::mcp::Hub>,
 ) -> Res<ChatPrepare> {
-    chat_prepare_with(app, hub, dir, root, stored_question, cite_context, skill_id, cite_titles)
+    chat_prepare_with(app, hub, dir, root, stored_question, cite_context, skill_id, skill_params, cite_titles)
 }
 
 fn chat_prepare_with(
@@ -694,6 +695,7 @@ fn chat_prepare_with(
     stored_question: &str,
     cite_context: Option<&str>,
     skill_id: Option<&str>,
+    skill_params: Option<&std::collections::HashMap<String, String>>,
     cite_titles: &[String],
 ) -> Res<ChatPrepare> {
     let (provider, config) = ready_dir(dir)?;
@@ -709,7 +711,7 @@ fn chat_prepare_with(
     let mut skill_prompt = String::new();
     let mut allowlist: Option<Vec<String>> = None;
     if let Some(id) = skill_id.filter(|s| !s.is_empty()) {
-        match crate::skills::active_dir(dir, Some(root), id, stored_question, cite_titles) {
+        match crate::skills::active_dir(dir, Some(root), id, stored_question, cite_titles, skill_params.unwrap_or(&std::collections::HashMap::new())) {
             Ok(Some(active_skill)) => {
                 skill_prompt = active_skill.prompt.unwrap_or_default();
                 allowlist = (!active_skill.allowlist.is_empty()).then_some(active_skill.allowlist);

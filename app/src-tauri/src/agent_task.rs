@@ -92,9 +92,32 @@ impl AgentGateway for ClaudeGateway {
     }
 }
 
+/// codex 网关句柄：`codex exec --sandbox read-only` 只读沙箱（写盘必经 Diff 确认通道，红线同上）
+struct CodexGateway;
+
+impl AgentGateway for CodexGateway {
+    fn name(&self) -> &'static str {
+        "codex"
+    }
+    fn capabilities(&self) -> GatewayCaps {
+        GatewayCaps { streaming: true, cancel: true, cwd_support: true }
+    }
+    fn detect(&self) -> Result<(), String> {
+        crate::agent_gateway::resolve_codex_program().map(|_| ())
+    }
+    fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
+        let program = crate::agent_gateway::resolve_codex_program()?;
+        crate::agent_gateway::run_process(&program, &crate::agent_gateway::codex_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, on_step)
+    }
+    fn cancel(&self, session_id: &str) -> bool {
+        cancel_session(session_id)
+    }
+}
+
 /// 发起任务（生产入口）：授权名单由调用方（dispatch authorize）把守，这里验目录与
-/// claude CLI 可用性（PRD §3 文案），登记 running 后立即返回，执行在后台线程。
-pub fn spawn(_app: &crate::state::App, root: &str, task: &str, timeout_secs: u64) -> Result<TaskView, String> {
+/// 对应 CLI 可用性（PRD §3 文案），登记 running 后立即返回，执行在后台线程。
+/// runtime：claude（缺省）/ codex（T-56）；pi 由前端工具环执行，不走任务面。
+pub fn spawn(_app: &crate::state::App, root: &str, task: &str, runtime: &str, timeout_secs: u64) -> Result<TaskView, String> {
     let task = task.trim();
     if task.is_empty() {
         return Err("任务文本为空".into());
@@ -103,8 +126,19 @@ pub fn spawn(_app: &crate::state::App, root: &str, task: &str, timeout_secs: u64
     if !cwd.is_dir() {
         return Err(format!("仓库路径不可用：{root}（目录不存在或未授权）"));
     }
-    gateway_of("claude")?.detect()?;
-    spawn_hidden(Arc::new(ClaudeGateway), cwd, task.to_string(), timeout_secs)
+    let gateway: GatewayArc = match runtime {
+        "claude" => {
+            gateway_of("claude")?.detect()?;
+            Arc::new(ClaudeGateway)
+        }
+        "codex" => {
+            let g = CodexGateway;
+            g.detect()?;
+            Arc::new(g)
+        }
+        other => return Err(format!("未知运行时：{other}（仅支持 claude / codex）")),
+    };
+    spawn_hidden(gateway, cwd, task.to_string(), timeout_secs)
 }
 
 /// spawn 的芯（测试注入 gateway 直达这里）：登记任务 + 起执行线程，立刻返回快照
@@ -372,10 +406,10 @@ mod tests {
     #[test]
     fn spawn_rejects_empty_task_and_missing_dir() {
         let app = crate::state::App::new();
-        assert_eq!(spawn(&app, " wherever ", "", 600).unwrap_err(), "任务文本为空");
-        assert_eq!(spawn(&app, " wherever ", "  ", 600).unwrap_err(), "任务文本为空", "纯空白任务同样拒绝");
+        assert_eq!(spawn(&app, " wherever ", "", "claude", 600).unwrap_err(), "任务文本为空");
+        assert_eq!(spawn(&app, " wherever ", "  ", "claude", 600).unwrap_err(), "任务文本为空", "纯空白任务同样拒绝");
         let absent = std::env::temp_dir().join(format!("agt-missing-{}", std::process::id()));
-        let err = spawn(&app, &absent.to_string_lossy(), "t", RUN_TIMEOUT_SECS).unwrap_err();
+        let err = spawn(&app, &absent.to_string_lossy(), "t", "claude", RUN_TIMEOUT_SECS).unwrap_err();
         assert!(err.contains("仓库路径不可用"), "{err}");
     }
 

@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow as tauriWindow } from '@tauri-apps/api/window'
 import { backend, isTauri } from '../lib/backend'
+import { isMac } from '../lib/platform'
 import { closeSplit, cls, flush, installReadyUpdate, useStore } from '../lib/store'
 import { requestWindowClose } from '../lib/windowControls'
 import { FeedbackDialog } from './FeedbackDialog'
@@ -36,12 +39,14 @@ function WinButton({ label, danger, pressed, viewBox = '0 0 16 16', filled, disa
   )
 }
 /**
- * 窗口 chrome（PRD §11.7 修订五 + 2026-12-11 增列）：专属盒内嵌单元，嵌在每个模式顶部行右端
- * （知识库=标签条带行；AI 会话=会话头行右端；定时任务/任务清单/贡献视图=各自头行右端）——
- * 结构上永不与任何内容重叠。键序：⛶ 面板开/收（有右槽的宿主才有）→ ⬇ 下载更新（仅在有可用
- * 更新时出现）→ GitHub 仓库（应用内浏览器标签打开）→ 最小化/最大化/关闭。关闭键走既有保存
- * 确认路径（requestWindowClose：flush → closeSplit），不得绕过防丢稿守卫。浏览器预览（非 Tauri）
- * 没有窗口可控制：整组不渲染。
+ * 窗口 chrome（PRD §11.7 修订五 + 2026-12-11 增列 + macOS 原生键适配）：专属盒内嵌单元，嵌在每个
+ * 模式顶部行右端（知识库=标签条带行；AI 会话=会话头行右端；定时任务/任务清单/贡献视图=各自头行
+ * 右端）——结构上永不与任何内容重叠。键序：⛶ 面板开/收（有右槽的宿主才有）→ ⬇ 下载更新（仅在
+ * 有可用更新时出现）→ 反馈 → GitHub 仓库 → 最小化/最大化/关闭。macOS 壳走 titleBarStyle hidden，
+ * 最小化/最大化/关闭由系统红绿灯承担（原始按钮逻辑），整组不渲染这三键以免重复；Windows 保持
+ * frame:false 自绘三键。关闭键走既有保存确认路径（requestWindowClose：flush → closeSplit），不得
+ * 绕过防丢稿守卫——macOS 原生红绿灯的 close 由壳拦下转 nova://close-requested，同样走这条链。
+ * 浏览器预览（非 Tauri）没有窗口可控制：整组不渲染。
  */
 export function WindowChrome({ className, panel }: Props) {
   const win = useMemo(() => (isTauri ? tauriWindow() : null), [])
@@ -52,13 +57,30 @@ export function WindowChrome({ className, panel }: Props) {
     if (!win) return
     let disposed = false
     let unlisten: (() => void) | null = null
+    let unlistenClose: (() => void) | null = null
     void win.onResized(async () => setMaximized(await win.isMaximized())).then(f => {
       if (disposed) f()
       else unlisten = f
     })
+    // 壳侧原生关窗（macOS 红绿灯等）：同一防丢稿链收口——先落盘再 approve，失败窗留在原地
+    // （横幅/轻提示由 flush / closeSplit 自给）。Tauri 构建不会收到此事件，订阅空挂。
+    void listen('nova://close-requested', () => {
+      void (async () => {
+        try {
+          if (await flush() && await closeSplit()) await invoke('plugin:window|approve_close')
+          else await invoke('plugin:window|cancel_close')
+        } catch {
+          await invoke('plugin:window|cancel_close').catch(() => {})
+        }
+      })()
+    }).then(f => {
+      if (disposed) f()
+      else unlistenClose = f
+    })
     return () => {
       disposed = true
       unlisten?.()
+      unlistenClose?.()
     }
   }, [win])
 
@@ -94,22 +116,26 @@ export function WindowChrome({ className, panel }: Props) {
           <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
         </WinButton>
         {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} />}
-        <WinButton label="最小化" onClick={() => void win.minimize()}>
-          <path d="M3.5 8h9" />
-        </WinButton>
-        <WinButton label={maximized ? '还原' : '最大化'} onClick={() => void win.toggleMaximize()}>
-          {maximized ? (
-            <>
-              <rect x="3.5" y="5.5" width="7" height="7" rx="1" />
-              <path d="M5.5 3.5h7v7" />
-            </>
-          ) : (
-            <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
-          )}
-        </WinButton>
-        <WinButton label="关闭" danger onClick={() => void requestWindowClose({ flush, closeSplit, close: () => win.close() })}>
-          <path d="M4 4l8 8M12 4l-8 8" />
-        </WinButton>
+        {!isMac && (
+          <>
+            <WinButton label="最小化" onClick={() => void win.minimize()}>
+              <path d="M3.5 8h9" />
+            </WinButton>
+            <WinButton label={maximized ? '还原' : '最大化'} onClick={() => void win.toggleMaximize()}>
+              {maximized ? (
+                <>
+                  <rect x="3.5" y="5.5" width="7" height="7" rx="1" />
+                  <path d="M5.5 3.5h7v7" />
+                </>
+              ) : (
+                <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
+              )}
+            </WinButton>
+            <WinButton label="关闭" danger onClick={() => void requestWindowClose({ flush, closeSplit, close: () => win.close() })}>
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </WinButton>
+          </>
+        )}
       </div>
     </div>
   )

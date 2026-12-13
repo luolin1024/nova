@@ -95,6 +95,23 @@ fn search_shards() -> usize {
 /// 分片各取 top-K 后按 (bm25, rowid) 归并——SQLite 全量稳定排序的并列次序就是 rowid 序，
 /// 归并结果与单连接全量扫描零漂移（单测 `sharded_search_matches_full_scan` 钉住）。
 pub fn find_with_limit(app: &App, root: &str, query: &str, limit: usize) -> Res<Vec<SearchHit>> {
+    find_impl(app, root, query, &[], limit)
+}
+
+/// 带排除词的检索（dispatch search 的 `{excl?}`，SRCH-KW-01：FTS NOT 语义）。排除词逐条过
+/// 查询词形化后并入 match_query（括号保证 NOT 作用域覆盖整个 OR 组）；排除词形化后为空 =
+/// 与 [`find_with_limit`] 完全同路径（客户端兼容：不带 excl 的旧调用零漂移）。
+pub fn find_filtered(app: &App, root: &str, query: &str, excl: &[String], limit: usize) -> Res<Vec<SearchHit>> {
+    let mut nots: Vec<String> = Vec::new();
+    for e in excl {
+        nots.extend(app.tokenizer().query_terms(e));
+    }
+    find_impl(app, root, query, &nots, limit)
+}
+
+/// 检索芯：nots 空 = 纯 OR 查询（含 tf-index 早停）；非空 = FTS NOT 过滤。早停界的 tf 账目
+/// 不含 NOT 语义，故有排除词时绕过早停走分片全量路径——语义优先，量级同原全量 walk。
+fn find_impl(app: &App, root: &str, query: &str, nots: &[String], limit: usize) -> Res<Vec<SearchHit>> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return Ok(vec![]);
@@ -104,15 +121,23 @@ pub fn find_with_limit(app: &App, root: &str, query: &str, limit: usize) -> Res<
         return Ok(vec![]);
     }
     let limit = limit.clamp(1, 50) as i64;
-    let match_query = words.join(" OR ");
+    let match_query = if nots.is_empty() {
+        words.join(" OR ")
+    } else {
+        format!("({}) NOT ({})", words.join(" OR "), nots.join(" OR "))
+    };
     // tf-index 早停（V22）：单连接执行——FTS df 计数、term_tf 分带、页缓存都按「词 × 连接」
     // 驻留，走池轮换（with_read_par 每次取不同连接）会把缓存打散，1M 常见词实测 +150ms。
     // 任何账目疑点（stats 缺、词形不建账、对账不符、界打不开、预算超限）→ None/Err →
     // 回退下方分片全量 walk——就是原实现，零漂移保底。
-    let early = app.db().with_read(root, |c| tf_candidates(c, &words, limit as usize));
-    let early = match early {
-        Ok(v) => v,
-        Err(_) => None, // 早停内部错误视同账目疑点，回退
+    let early = if nots.is_empty() {
+        let r = app.db().with_read(root, |c| tf_candidates(c, &words, limit as usize));
+        match r {
+            Ok(v) => v,
+            Err(_) => None, // 早停内部错误视同账目疑点，回退
+        }
+    } else {
+        None
     };
     if let Some(ranked) = early {
         TF_EARLY_STOP.fetch_add(1, Ordering::Relaxed);

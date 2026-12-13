@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ContributedView } from '../lib/pluginRegistry'
+import { isMac } from '../lib/platform'
 import { cls, vaultName } from '../lib/store'
 import { midTruncate, readRailWide, writeRailWide } from '../lib/railWide'
 
@@ -107,8 +108,11 @@ export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSetti
     <nav
       aria-label="工作模式"
       className={cls(
-        'flex flex-none flex-col gap-1 border-r border-line bg-paper-deep py-2 transition-[width] duration-(--nova-duration-base) ease-standard',
-        wide ? 'w-[168px] px-2' : 'w-[46px] items-center',
+        // macOS 壳 titleBarStyle hidden：红绿灯悬在左上（实测灯组 y≈9–22.5）——顶部留出灯区，
+        // logo 下移不再被灯组裁切；Windows 保持 py-2 原样（无原生键，无灯区）
+        'flex flex-none flex-col gap-1 border-r border-line bg-paper-deep pb-2 transition-[width] duration-(--nova-duration-base) ease-standard',
+        isMac ? 'pt-8' : 'py-2',
+        wide ? 'w-[168px] px-2' : isMac ? 'w-[76px] items-center' : 'w-[46px] items-center',
         className,
       )}
     >

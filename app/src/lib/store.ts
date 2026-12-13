@@ -1111,7 +1111,14 @@ export async function boot(): Promise<void> {
 }
 
 export async function pickVault(): Promise<void> {
-  const dir = await backend.pickFolder()
+  let dir: string | null
+  try {
+    dir = await backend.pickFolder()
+  } catch (e) {
+    // 壳侧 pick_folder 失败（如 sidecar 未接，__grant_open 拿不到凭据）必须显式回显，不能静默吞掉
+    toast(`打开知识库失败：${e instanceof Error ? e.message : String(e)}`)
+    return
+  }
   if (dir) await openVault(dir)
 }
 
@@ -1119,7 +1126,13 @@ export async function pickVault(): Promise<void> {
  * 与「打开知识库文件夹」同一个原生对话框——Windows 的文件夹对话框自带「新建文件夹」按钮，
  * 选或建皆可；仅换标题提示。空目录由 openVault 推断为 created_new（遥测口径不变）。 */
 export async function newVaultFolder(): Promise<void> {
-  const dir = await backend.pickFolder('新建文件夹：选择或新建一个文件夹作为知识库')
+  let dir: string | null
+  try {
+    dir = await backend.pickFolder('新建文件夹：选择或新建一个文件夹作为知识库')
+  } catch (e) {
+    toast(`新建知识库失败：${e instanceof Error ? e.message : String(e)}`)
+    return
+  }
   if (dir) await openVault(dir)
 }
 

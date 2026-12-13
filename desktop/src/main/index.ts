@@ -27,6 +27,11 @@ const appDist = path.normalize(path.join(__dirname, '../../../app/dist'))
 let win: BrowserWindow | null = null
 const hub = new EventHub()
 const webTabs = new WebTabs(hub)
+// 原生关窗守卫状态（createWindow 挂接；随窗重置）
+let closeApproved = false
+let closeRequested = false
+// 退出流程中的 close 不拦（quit 链无法等 renderer 落盘回环；未落盘量以自动保存间隔为上界）
+let quitting = false
 
 // 协议须在 app ready 前注册特权（standard = 支持绝对根路径解析）
 protocol.registerSchemesAsPrivileged([
@@ -71,7 +76,11 @@ function createWindow(): void {
   win = new BrowserWindow({
     ...WINDOW,
     title: 'Nova',
+    // 窗口控件两平台各归原始逻辑：macOS = titleBarStyle hidden 保留系统红绿灯（electron#5697：
+    // mac 上 titleBarStyle 压过 frame:false 使灯组可见，正中需求）；Windows = frame:false 全
+    // 无边框（titleBarStyle 不生效），沿用前端自绘三键（PRD §11.7）。
     frame: false,
+    titleBarStyle: 'hidden',
     backgroundColor: '#ffffff', // tokens.css 默认浅色画布（首帧前 applyThemeMirror 会按上次主题上色）
     show: false,
     autoHideMenuBar: true,
@@ -81,6 +90,18 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  })
+  // 原生关窗守卫（macOS 红绿灯/Cmd+W/app.quit 的防丢稿对偶）：close 一律先拦，广播
+  // nova://close-requested；renderer 走 requestWindowClose 同链（flush → closeSplit）后
+  // approve_close 放行，失败 cancel_close 复位待命（窗留在原地）。
+  closeApproved = false
+  closeRequested = false
+  win.on('close', (e) => {
+    if (closeApproved || quitting) return
+    e.preventDefault()
+    if (closeRequested) return // renderer 落盘链回环的 close：等 approve_close，不再重复请求
+    closeRequested = true
+    hub.broadcast('nova://close-requested', null)
   })
   win.once('ready-to-show', () => void win?.show())
   // WindowChrome 的 onResized（tauri://resize，payload = inner size 物理像素）；浏览器视图随视口重排
@@ -122,7 +143,7 @@ ipcMain.handle('nova:invoke', async (_event, cmd: string, paramsJson: string) =>
     }
     if (isNativeCommand(cmd)) {
       if (!win || win.isDestroyed()) throw new Error('窗口未就绪')
-      return { ok: true, value: await handleNative(cmd, args, win, hub, { sidecar, resourcesRoot: resourcesRoot(), novaHome, webhookPort: () => automationWebhook.port }) }
+      return { ok: true, value: await handleNative(cmd, args, win, hub, { sidecar, resourcesRoot: resourcesRoot(), novaHome, webhookPort: () => automationWebhook.port, closeGuard: { approve: () => { closeApproved = true; closeRequested = false; void win?.close() }, cancel: () => { closeRequested = false } } }) }
     }
     // B4 信任边界：`__` 前缀是壳内部命令（__grant_open 凭据/__asset_serve/__bootstrap…），
     // renderer 永不直达——否则可自授权任意 root 后 open_vault（终验 CR-1）
@@ -150,6 +171,9 @@ app.whenReady().then(async () => {
   void sidecar.invoke('__bootstrap', { resources: existsSync(resources) ? resources : '' }).catch(() => {})
 })
 
+app.on('before-quit', () => {
+  quitting = true
+})
 app.on('window-all-closed', () => app.quit())
 app.on('will-quit', () => {
   webTabs.destroyAll()
