@@ -253,7 +253,7 @@ fn save_cites(conn: &Connection, hits: &[ChunkHit], used: &[usize]) -> String {
 
 /// Pi 通道对话的落库（ADR-053）：问题与回答（取消时收到多少留多少，AI-09）。
 /// 空回答（取消且一字未收）只落问题；返回会话 id。
-/// `title` 是会话标题覆盖（Learning Center 的讲解会话带「学习：」上下文标识）；空回落问题原文。
+/// `title` 是会话标题覆盖；空回落问题原文。
 /// `steps` 是本轮工具环步骤（ChatReview PRD §1：随回答落 ai_messages.steps，历史消息同样可展开）
 fn chat_save(conn: &Connection, root: &str, question: &str, answer: &str, hits: &[ChunkHit], steps: &str, conversation_id: Option<i64>, title: Option<&str>) -> Res<Option<i64>> {
     let used = cited(answer, hits.len());
@@ -652,7 +652,7 @@ pub struct ChatSave {
     #[serde(default)]
     pub steps: Vec<StepRecord>,
     pub conversation_id: Option<i64>,
-    /// 新会话的标题覆盖（Learning Center 讲解会话带「学习：」上下文标识）；缺省 = 问题原文
+    /// 新会话的标题覆盖；缺省 = 问题原文
     #[serde(default)]
     pub title: Option<String>,
 }
@@ -1839,7 +1839,7 @@ mod tests {
         let history = conversation_history(&conn, id).unwrap();
         assert_eq!(history.len(), 3, "空回答不落 assistant 消息");
         assert_eq!(history[2].content, "再问");
-        // 标题覆盖（Learning Center 讲解会话的「学习：」标识）：新会话用给定标题；空串回落问题
+        // 标题覆盖：新会话用给定标题；空串回落问题
         let titled = chat_save(&conn, "/v", "问", "答", &hits, "[]", None, Some("学习：示例书·第一章")).unwrap().unwrap();
         assert_eq!(conversation_list(&conn, "/v").unwrap()[0].title, "学习：示例书·第一章");
         let _ = titled;

@@ -7,7 +7,6 @@ import { OFFICIAL_PLUGINS, officialManifestOf, type OfficialPluginEntry, type Pl
 import type { ReactNode } from 'react'
 import * as projects from './official.projects'
 import * as automation from './official.automation'
-import * as learning from './official.learning'
 import * as hub from './official.hub'
 import * as picgo from './official.picgo'
 
@@ -34,7 +33,6 @@ interface PluginModule {
 const MODULES: Record<string, PluginModule> = {
   'official.projects': projects,
   'official.automation': automation,
-  'official.learning': learning,
   'official.hub': hub,
   'official.picgo': picgo,
 }

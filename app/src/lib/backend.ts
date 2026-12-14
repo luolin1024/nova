@@ -2320,6 +2320,12 @@ export const backend = {
     if (!isTauri) return Promise.reject(new Error('派活功能需要桌面版'))
     return invoke<string>('agent_save_result', { root, title, content })
   },
+
+  /** 反馈提交（T-106）：入本地 outbox 即回，离线由 Rust 侧定时自动补送 */
+  feedbackSubmit(content: string): Promise<void> {
+    if (!isTauri) return Promise.resolve()
+    return invoke<void>('feedback_submit', { content })
+  },
 }
 
 /** 可见类型文件预览数据（与 vault.rs 的 VisibleFile 对应；data = base64） */

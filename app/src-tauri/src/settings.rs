@@ -150,8 +150,8 @@ pub struct TabLayout {
     pub split_active: Option<String>,
 }
 
-/// bundled 官方插件 id（ADR-056：Projects/Automation/Learning 三件；与前端 `lib/pluginRegistry.ts` 目录一致）
-pub const OFFICIAL_PLUGIN_IDS: [&str; 3] = ["official.projects", "official.automation", "official.learning"];
+/// bundled 官方插件 id（ADR-056：Projects/Automation 两件；与前端 `lib/pluginRegistry.ts` 目录一致；Learning 已移除 T-105）
+pub const OFFICIAL_PLUGIN_IDS: [&str; 2] = ["official.projects", "official.automation"];
 
 /// 账号域设置。API 地址是配置常量（PRD server.api_base：注入、禁硬编码），占位默认由负责人后续填真值
 #[derive(TS, Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -66,14 +66,14 @@ test('未知权限拒绝；顶级视图权限仅官方档可声明（33 规范 �
     () => validateManifestV1(officialManifest({ id: 'com.example.demo', tier: 'sandbox', entry: 'e.js', permissions: ['view.projects'] })),
     '沙箱档声明官方视图权限拒绝',
   )
-  // 六项 v0 沙箱权限官方档也可声明（白名单是并集），加上视图项正好十项
-  const m = validateManifestV1(officialManifest({ permissions: ['commands', 'sidebar', 'note.read', 'note.write', 'settings.storage', 'sync.webdav', 'view.projects', 'view.automation', 'view.learning', 'view.hub'] }))
-  assert.equal(m.permissions.length, 10)
-  assert.equal(PERMISSION_WHITELIST.length, 10, '白名单 = 六 v0 项 + 四视图项')
+  // 六项 v0 沙箱权限官方档也可声明（白名单是并集），加上视图项正好九项
+  const m = validateManifestV1(officialManifest({ permissions: ['commands', 'sidebar', 'note.read', 'note.write', 'settings.storage', 'sync.webdav', 'view.projects', 'view.automation', 'view.hub'] }))
+  assert.equal(m.permissions.length, 9)
+  assert.equal(PERMISSION_WHITELIST.length, 9, '白名单 = 六 v0 项 + 三视图项（T-105 学习视图移除）')
 })
 
 test('bundled 官方插件目录（33 规范 §5 + T-48/T-55）：视图四件 + 服务型 PicGo、id 命名空间、随包清单全过校验', () => {
-  assert.deepEqual(OFFICIAL_PLUGINS.map(p => p.id), ['official.projects', 'official.automation', 'official.learning', 'official.hub', 'official.picgo'])
+  assert.deepEqual(OFFICIAL_PLUGINS.map(p => p.id), ['official.projects', 'official.automation', 'official.hub', 'official.picgo'])
   for (const p of OFFICIAL_PLUGINS) {
     assert.ok(p.id.startsWith('official.'), `${p.id} 在官方命名空间`)
     const m = officialManifestOf(p)
@@ -101,10 +101,10 @@ test('启停状态（33 规范 §4，settings 惯例）：缺省=启用，落盘
   assert.equal(officialEnabled({ official_plugins: map }, 'official.projects'), true)
 
   // 不改传入对象；多插件互不干扰
-  const original = { 'official.learning': false }
+  const original = { 'official.picgo': false }
   const next = toggleOfficialPlugin(original, 'official.automation', false)
-  assert.deepEqual(original, { 'official.learning': false }, '纯函数不改入参')
-  assert.deepEqual(next, { 'official.learning': false, 'official.automation': false })
+  assert.deepEqual(original, { 'official.picgo': false }, '纯函数不改入参')
+  assert.deepEqual(next, { 'official.picgo': false, 'official.automation': false })
 })
 
 test('贡献点 v0（PRD §7.3 / 33 规范 §3.1）：旧 manifest 无 contributes 字段 = 无贡献不报错；合法声明聚合进顶栏；停用插件声明摘除', () => {

@@ -3,9 +3,8 @@ import { backend, onAgentTask, onMcpConfirm, onSkillsChanged, onVaultEvent, type
 import { aiProviderOf, telemetry } from '../lib/telemetry'
 import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
-import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession, type LearningChatContext } from '../lib/store'
+import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession } from '../lib/store'
 import { takeAiSend } from '../lib/annotations'
-import { buildChapterCiteContext, learningNoteTitle, socraticSystemPrompt } from '../lib/learning'
 import { agentTitleOf, reduceAgentEvent, takeAgentFocus } from '../lib/agentTasks'
 import { buildCitationContext, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
 import { parseMentionToken, rankNotes, removeMention, type MentionToken } from '../lib/noteMatch'
@@ -45,10 +44,6 @@ interface Props {
   active: boolean
   /** 打开已有会话 / 新线程（坞历史下拉、/fork 后切换、AI 会话模式列表共用） */
   onOpenConversation(id: number | null): void
-  /** 学习讲解上下文（Learning Center PRD 2026-12-07）：非空时本轮带苏格拉底锁定提示 + 章节文本注入 +「记下来」 */
-  learning: LearningChatContext | null
-  /** 退出讲解模式（坞回到普通对话） */
-  onExitLearning(): void
 }
 
 const CITED = /\[(\d{1,3})\]/g
@@ -88,13 +83,8 @@ const FORK_BLOCKED = '当前回合尚未完成，暂不能分叉。等待回复�
  * 会话流状态按会话隔离（store.aiSessions[sessionKey]，坞与各窗格同源呈现活跃会话）。
  * 坞宽度 = 右栏宽（settings.ai_width，280–600 拖宽橡皮筋在 App 的 Splitter）。
  */
-export function AIPanel({ root, surface, sessionKey, session, conversations, onOpen, citations, onRemoveCitation, metas, active, onOpenConversation, learning, onExitLearning }: Props) {
+export function AIPanel({ root, surface, sessionKey, session, conversations, onOpen, citations, onRemoveCitation, metas, active, onOpenConversation }: Props) {
   const [status, setStatus] = useState<AiStatus | null>(null)
-  /** 学习讲解模式的章节文本（上下文注入源；上下文变化时现取，取失败给提示不拦对话） */
-  const [chapterCtx, setChapterCtx] = useState<{ title: string; text: string } | null>(null)
-  /** 「记下来」确认门的草稿（null = 关闭；确认才落库——PRD §2 沉淀确认门） */
-  const [noteDraft, setNoteDraft] = useState<string | null>(null)
-  const [savingNote, setSavingNote] = useState(false)
 
   // 会话流的可变状态（消息 / 会话 id / 流式 / 命令反馈 / 报错 / 提示）全在 aiSessions[sessionKey]：
   // 同一会话在坞与窗格双挂载时读数一致（同源不分叉）。setter 保持 useState 同名，调用点零改动；
@@ -811,29 +801,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       .catch(e => setError(e instanceof Error ? e.message : String(e)))
   }
 
-  // 学习讲解上下文：章节文本现取（换章 / 换资料即重取）；取失败清空并提示，不拦对话
-  useEffect(() => {
-    if (!root || !learning) {
-      setChapterCtx(null)
-      return
-    }
-    let alive = true
-    backend
-      .learningChapterText(root, learning.materialId, learning.chapterIdx)
-      .then(t => {
-        if (alive) setChapterCtx({ title: t.title, text: t.text })
-      })
-      .catch(e => {
-        if (alive) {
-          setChapterCtx(null)
-          setNotice(e instanceof Error ? e.message : String(e))
-        }
-      })
-    return () => {
-      alive = false
-    }
-  }, [root, learning])
-
   const removeConversation = async (id: number) => {
     if (!root) return
     // store 删除：库里的会话与消息删除，其标签（主列与右列）与运行态随之摘除，无半态
@@ -878,7 +845,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     )
     const stored = withCiteMarkers(question, docs.map(d => d.title))
     // T-52 Bots：Bot 会话每轮现读 SOUL.md 作为追加 system（人格跟着 Markdown 走；读不到就拦本轮，
-    // 不让 Bot 掉人格静默跑）。学习讲解同时挂着时讲解优先（互斥入口，防御学习态残留）
+    // 不让 Bot 掉人格静默跑）。
     const botName = session.bot
     let botSoul: string | null = null
     if (botName && root) {
@@ -889,10 +856,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
         return
       }
     }
-    // 学习讲解（Learning Center）：章节文本走引用通道拼进本轮（沿显式引用语义），苏格拉底提示
-    // 作为追加 system（socraticSystemPrompt 的三要素由 lib/learning.test.ts 锁定），普通对话零影响
-    const chapterBlock = learning && chapterCtx ? buildChapterCiteContext(chapterCtx.title, chapterCtx.text) : ''
-    const citeContext = learning ? [buildCitationContext(question, docs), chapterBlock].filter(Boolean).join('\n\n') : buildCitationContext(question, docs)
+    const citeContext = buildCitationContext(question, docs)
     setStreaming(true)
     const history: ChatMessage[] = chatContextMessages(messages).map(m => ({ role: historyRoleOf(m), content: historyContentOf(m) }))
     setMessages(prev => [
@@ -932,8 +896,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
         // T-61 技能参数：表单提交的键值对，进技能提示词模板变量（仅声明 inputs 生效）
         params,
         docs.map(d => d.title),
-        learning ? socraticSystemPrompt() : botSoul,
-        learning ? learning.conversationTitle : botName ? `${BOT_TITLE_PREFIX}${botName}` : null,
+        botSoul,
+        botName ? `${BOT_TITLE_PREFIX}${botName}` : null,
         // 运行键 = 会话 id：取消登记按会话维度隔离，跨会话并行互不串扰
         sessionKey,
         // 会话级覆盖（条 15 快速切换器）：档案 id + 思考深度；缺省 = 跟随设置里的活跃档案
@@ -1487,19 +1451,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   运行中
                 </span>
               )}
-              {/* 学习讲解模式（Learning Center）：章节上下文 + 苏格拉底锁定提示，退出回到普通对话 */}
-              {learning && (
-                <span
-                  aria-label="学习讲解模式"
-                  title={`正在讲解：${learning.materialTitle} · ${learning.chapterTitle}`}
-                  className="ml-1 flex min-w-0 flex-none items-center gap-1 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-caption text-accent-ink"
-                >
-                  <span className="max-w-36 truncate">学习讲解 · {learning.chapterTitle}</span>
-                  <button type="button" aria-label="退出讲解" onClick={onExitLearning} className="rounded-full px-1 text-faint hover:text-danger">
-                    ✕
-                  </button>
-                </span>
-              )}
               <span className="ml-auto flex items-center gap-1">
                 {/* N3a：MCP 工具徽标——设置 → AI → MCP 里连接与授权 */}
                 {mcpTools > 0 && (
@@ -1719,19 +1670,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                         >
                           {open ? '▾ 收起推理' : '▸ 推理细节'}（{steps.length} 步）
                         </button>
-                      )}
-                      {/* 学习讲解（Learning Center §5 沉淀）：这条回答可「记下来」——确认门后才落库 */}
-                      {m.role === 'assistant' && m.content && learning && !streaming && (
-                        <div className="mt-1 flex justify-end">
-                          <button
-                            type="button"
-                            aria-label="记下来"
-                            onClick={() => setNoteDraft(m.content)}
-                            className="rounded-sm border border-line bg-panel px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
-                          >
-                            记下来
-                          </button>
-                        </div>
                       )}
                     </div>
                   </div>
@@ -2140,47 +2078,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
               </div>
             </div>
 
-            {/* 学习讲解模式的「记下来」确认门（Learning Center PRD §2）：确认才写知识库 md + 关联学习项目 */}
-            {noteDraft !== null && learning && root && (
-              <div role="dialog" aria-label="记下来确认" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/30 p-4">
-                <div className="flex w-full max-w-md flex-col gap-2 rounded-lg border border-line bg-paper p-3 shadow-card">
-                  <p className="text-small font-medium text-ink">
-                    把这段回答记下来（存知识库，并关联学习项目「学习：{learning.materialTitle}」）
-                  </p>
-                  <textarea
-                    value={noteDraft}
-                    aria-label="笔记内容"
-                    rows={8}
-                    onChange={e => setNoteDraft(e.target.value)}
-                    className="w-full resize-none rounded-sm border border-line bg-panel p-2 text-small leading-relaxed text-ink outline-none focus:border-accent"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={savingNote}
-                      onClick={() => {
-                        setSavingNote(true)
-                        backend
-                          .learningSaveNote(root, learning.materialId, learningNoteTitle(learning.materialTitle, learning.chapterTitle), noteDraft)
-                          .then(path => {
-                            toast(`已存到 ${path}`)
-                            setNoteDraft(null)
-                          })
-                          .catch(e => toast(e instanceof Error ? e.message : String(e)))
-                          .finally(() => setSavingNote(false))
-                      }}
-                      className={primaryButton}
-                    >
-                      {savingNote ? '落盘中…' : '确认保存'}
-                    </button>
-                    <button type="button" onClick={() => setNoteDraft(null)} className={ghostButton}>
-                      取消
-                    </button>
-                  </div>
-                  <p className="text-caption text-faint">确认后才写知识库 md 并关联学习项目；未确认零落库。</p>
-                </div>
-              </div>
-            )}
           </>
         )}
       </RootTag>

@@ -52,7 +52,7 @@ export interface ChatSavePayload {
   /** 本轮工具环步骤（ChatReview PRD §1：随回答落 ai_messages.steps，历史消息同样可展开） */
   steps?: { server: string; tool: string; args: string; ok: boolean; result: string }[]
   conversation_id: number | null
-  /** 新会话的标题覆盖（Learning Center 讲解会话带「学习：」标识；对齐 Rust ChatSave.title）；普通对话不传 */
+  /** 新会话的标题覆盖（对齐 Rust ChatSave.title）；普通对话不传 */
   title?: string | null
 }
 
@@ -307,9 +307,9 @@ export interface ChatTurnInput {
   /** 技能参数（T-61）：表单提交的键值对，进技能提示词模板变量（仅 manifest inputs 声明的生效） */
   skillParams?: Record<string, string> | null
   citeTitles: string[]
-  /** 本轮追加的 system 提示（Learning Center 讲解会话的苏格拉底锁定提示；普通对话不传） */
+  /** 本轮追加的 system 提示（Bot 会话的 SOUL.md 人设；普通对话不传） */
   systemExtra?: string | null
-  /** 新会话的标题覆盖（讲解会话带「学习：」标识；普通对话不传） */
+  /** 新会话的标题覆盖（Bot 会话带前缀标识；普通对话不传） */
   conversationTitle?: string | null
   /** 会话历史窗口的字符上限（档案 ctx_limit；0/缺省 = 不裁剪，裁旧留新入口在 transcript 组装处） */
   ctxLimit?: number
@@ -345,7 +345,7 @@ export async function runChatTurn(input: ChatTurnInput, deps: ChatTurnDeps): Pro
 
   const agent = new Agent({
     initialState: {
-      // 追加的 system（讲解会话的苏格拉底提示）排在 Rust 组装的提示之后；普通对话不传、零变化
+      // 追加的 system（Bot 的 SOUL.md 人设）排在 Rust 组装的提示之后；普通对话不传、零变化
       systemPrompt: input.systemExtra ? `${prep.system_prompt}\n\n${input.systemExtra}` : prep.system_prompt,
       model: deps.model,
       thinkingLevel: input.thinking ?? 'off',

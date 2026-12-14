@@ -38,12 +38,6 @@ const CONTRIBUTION_ICONS: Record<string, ReactNode> = {
       <path d="M6 5V4a1.5 1.5 0 0 1 1.5-1.5h1A1.5 1.5 0 0 1 10 4v1" />
     </svg>
   ),
-  learning: (
-    <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M8 3.5C6.6 2.6 4.6 2.3 2.5 2.5v9.6c2.1-.2 4.1.1 5.5 1 1.4-.9 3.4-1.2 5.5-1V2.5c-2.1-.2-4.1.1-5.5 1z" />
-      <path d="M8 3.5v9.6" />
-    </svg>
-  ),
   hub: (
     <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
       <path d="M2.5 9.5V12A1.5 1.5 0 0 0 4 13.5h8a1.5 1.5 0 0 0 1.5-1.5V9.5" />

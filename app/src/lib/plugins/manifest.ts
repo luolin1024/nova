@@ -8,7 +8,7 @@ export const PERMISSIONS = ['commands', 'sidebar', 'note.read', 'note.write', 's
 export type Permission = (typeof PERMISSIONS)[number]
 
 /** 官方档顶级视图权限（33 规范 §3 v1 新增；仅官方插件可声明，展示层共用一份标签表） */
-export const VIEW_PERMISSIONS = ['view.projects', 'view.automation', 'view.learning'] as const
+export const VIEW_PERMISSIONS = ['view.projects', 'view.automation'] as const
 
 export interface PluginManifest {
   name: string
@@ -62,7 +62,6 @@ export function validateManifest(value: unknown): PluginManifest {
 const VIEW_PERMISSION_LABELS: Record<(typeof VIEW_PERMISSIONS)[number], string> = {
   'view.projects': '顶级视图：项目',
   'view.automation': '顶级视图：自动化',
-  'view.learning': '顶级视图：学习',
 }
 
 export function permissionLabel(p: string): string {

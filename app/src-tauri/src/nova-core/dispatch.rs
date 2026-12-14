@@ -1988,7 +1988,15 @@ fn bootstrap(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
         skills::autostart_dir(None, home);
     }
     mcp::autostart_dir(home, std::sync::Arc::clone(&HUB));
+    // 反馈收口（T-106）：outbox 补送装配——先拉一次历史队列，之后每 10 分钟定时拉
+    feishu::start_background(home.to_path_buf());
     to_plain(())
+}
+
+/// feedback_submit → feishu::submit（无 root：反馈不落库面，只进 $NOVA_HOME outbox）
+fn feedback_submit(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let content = param_str(p, "content")?;
+    to_value(feishu::submit(home, &content))
 }
 
 
@@ -2072,11 +2080,8 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("todo_create", todo_create);
     put("todo_set_state", todo_set_state);
     put("todo_delete", todo_delete);
-    // Learning 读面
-    put("learning_candidates", learning_candidates);
-    put("learning_list", learning_list);
-    put("learning_mastery", learning_mastery);
-    put("learning_chapter_text", learning_chapter_text);
+    // 反馈收口（T-106：无 root，凭据内置，载荷零采集）
+    put("feedback_submit", feedback_submit);
     // Projects 读面
     put("project_list", project_list);
     put("project_get", project_get);

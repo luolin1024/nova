@@ -107,12 +107,12 @@ import {
   toggleFocusAi,
   toggleVersionStar,
   trashPath,
-  closeLearningChat,
   useStore,
   vaultName,
   versionStarKey,
 } from './lib/store'
 import { appendBlock } from './lib/blockDnd'
+import { localDateStr } from './lib/homeWidgets'
 import { isWebPath } from './lib/web'
 import { previewKind } from './lib/fileTypes'
 import { isToolPath, toolKind } from './lib/tabLayout'
@@ -676,7 +676,7 @@ function Shell() {
           {
             paletteOpen: s.paletteOpen,
             settingsOpen: s.settingsOpen,
-            aiOpen: s.rightSlotOpen && s.rightSlot === 'dock' && (tool === null || tool === 'learning'),
+            aiOpen: s.rightSlotOpen && s.rightSlot === 'dock' && tool === null,
             searchOpen: s.searchOpen,
             vaultMenuOpen: s.vaultMenuOpen,
             focusAiOpen: s.focusAiOpen,
@@ -800,7 +800,7 @@ function Shell() {
   const newVault = () => void pickVault()
 
   // ---------- 官方插件视图（ADR-056 / 33 规范 W-P1）：经注册表动态挂载，停用即摘除 ----------
-  // 工作模式重构（PRD §0.1/§11）：插件视图不再占顶栏——projects/home/learning 经顶栏贡献图标进入；
+  // 工作模式重构（PRD §0.1/§11）：插件视图不再占顶栏——projects/home 经顶栏贡献图标进入；
   // automation 视图升格为顶层「定时任务」模式（数据链不变，界面等价迁移）。
   const officialViews = useMemo(() => OFFICIAL_PLUGIN_VIEWS.filter(p => officialEnabled(s.settings, p.id)), [s.settings.official_plugins])
   /** 顶栏贡献区（贡献点 v0，PRD §7.3）：核心主页 + 启用插件的 manifest 声明，registry 聚合排序 */
@@ -1169,8 +1169,8 @@ function Shell() {
               {/* 标签条带补白段：拖拽区（TabStrip 根可收缩 min-w-0：标签挤不下时条内滚动，三键盒恒在） */}
               <div data-tauri-drag-region className="min-w-10 flex-1 self-stretch border-b border-line bg-paper-deep" />
               <div className="flex h-10 flex-none items-stretch border-b border-line bg-paper-deep">
-                {/* 窗口控制专属盒（PRD §11.7）：四键盒——⛶ 面板开/收只在有右槽的标签在场（工具标签无右槽，学习标签例外：讲解坞在这挂） */}
-                <WindowChrome panel={tool === null || tool === 'learning' ? { on: s.rightSlotOpen, onToggle: toggleRightSlot } : undefined} />
+                {/* 窗口控制专属盒（PRD §11.7）：四键盒——⛶ 面板开/收只在有右槽的标签在场（工具标签无右槽） */}
+                <WindowChrome panel={tool === null ? { on: s.rightSlotOpen, onToggle: toggleRightSlot } : undefined} />
               </div>
             </div>
             <div className="flex min-h-0 min-w-0 flex-1">
@@ -1201,9 +1201,22 @@ function Shell() {
               }}
             />
           ) : tool === 'home' ? (
-            /* 主页标签（work-os §B）：进行中 Run / 待确认经验 / 最近成果 */
+            /* 主页标签（T-112 仪表盘）：7 卡全部走现成数据源与链路；会话/日志/新建接 store 同名函数 */
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <HomeView root={root} onOpenDoc={openDoc} onOpenProjects={() => openToolTab('projects')} />
+              <HomeView
+                root={root}
+                onOpenDoc={openDoc}
+                onOpenProjects={() => openToolTab('projects')}
+                metas={s.metas}
+                aiConvs={s.aiConvs}
+                onOpenConversation={id => {
+                  if (root) openConversation(root, id)
+                  openToolTab('ai')
+                }}
+                onOpenTool={openToolTab}
+                onOpenToday={() => void openJournalDate(localDateStr(new Date()))}
+                onNewNote={() => void newNote()}
+              />
             </div>
           ) : tool === 'ai' ? (
             /* AI 标签（PRD §0.3）：左栏会话列表 + transcript/composer；引用点击 = 坞交接（切笔记标签 + 右坞） */
@@ -1219,11 +1232,9 @@ function Shell() {
               onRemoveCitation={removeCitation}
               metas={s.metas}
               onOpenConversation={id => root && openConversation(root, id)}
-              learning={s.learningChat}
-              onExitLearning={closeLearningChat}
             />
           ) : tool ? (
-            /* 其余贡献视图（projects/learning…）：官方插件视图注册表挂载；停用插件 = 标签随之摘除（store.setPluginEnabled） */
+            /* 其余贡献视图（projects…）：官方插件视图注册表挂载；停用插件 = 标签随之摘除（store.setPluginEnabled） */
             <div className="min-h-0 flex-1 overflow-y-auto">
               {officialViews.find(p => p.view === tool)?.render?.({ root, metas: s.metas, openDoc }) ?? null}
             </div>
@@ -1419,8 +1430,8 @@ function Shell() {
           )}
               </main>
               {/* 右槽分隔与容器（PRD §11.3）：右槽常驻（无收起态），两态共用一根分隔，宽度随态切设置项；
-                  工具标签整列不在场，唯一例外 = 学习标签（学习中心的「讲解」把坞挂在学习标签右缘） */}
-              {(tool === null || tool === 'learning') && !s.focus && s.rightSlotOpen && (
+                  工具标签整列不在场 */}
+              {tool === null && !s.focus && s.rightSlotOpen && (
                 <Splitter
                   side="right"
                   width={s.rightSlot === 'dock' ? s.settings.ai_width : s.settings.panel_width}
@@ -1432,7 +1443,7 @@ function Shell() {
                   onChange={(w, commit) => setWidth(s.rightSlot === 'dock' ? 'ai_width' : 'panel_width', w, commit)}
                 />
               )}
-              {(tool === null || tool === 'learning') && (
+              {tool === null && (
               <aside
                 aria-label="右槽"
                 className={cls('flex h-full min-w-0 flex-none flex-col border-l border-line bg-paper', hide, !s.rightSlotOpen && 'hidden')}
@@ -1552,8 +1563,6 @@ function Shell() {
                       onRemoveCitation={removeCitation}
                       metas={s.metas}
                       onOpenConversation={id => openConversation(root, id)}
-                      learning={s.learningChat}
-                      onExitLearning={closeLearningChat}
                     />
                   </div>
                 </div>
@@ -1705,8 +1714,6 @@ function Shell() {
             onRemoveCitation={removeCitation}
             metas={s.metas}
             onOpenConversation={id => root && openConversation(root, id)}
-            learning={s.learningChat}
-            onExitLearning={closeLearningChat}
           />
         </div>
       )}
@@ -1776,7 +1783,7 @@ function Shell() {
           点状态块 → 打开 AI 标签页并聚焦对应运行卡。
           T-98⑧：AI 页 / 右坞 AI 的 composer 住右下角，坞让位上移到输入区上方 */}
       <AgentDock
-        lift={tool === 'ai' || (s.rightSlotOpen && s.rightSlot === 'dock' && (tool === null || tool === 'learning'))}
+        lift={tool === 'ai' || (s.rightSlotOpen && s.rightSlot === 'dock' && tool === null)}
         onFocus={id => {
           openToolTab('ai')
           requestAgentFocus(id)
