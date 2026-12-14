@@ -1,0 +1,85 @@
+"b/docs/review/2026-12-14-/346/211/2712/351/252/214/346/224/266-WaveA/345/220/210/345/271/266.md"
+  470dad1738e7b0db 1-13
+"b/requirement/1214-/345/205/255/351/241/271/344/277/256/345/244/215-/347/241/256/350/256/244/345/215/225.md"
+  470dad1738e7b0db 38-44
+app/src-tauri/src/ai/mod.rs
+  470dad1738e7b0db 256,1842
+app/src-tauri/src/feishu.rs
+  470dad1738e7b0db 1-388
+app/src-tauri/src/lib.rs
+  470dad1738e7b0db 22
+app/src-tauri/src/nova-core/dispatch.rs
+  470dad1738e7b0db 1991-1992,1996-2001,2083-2084
+app/src-tauri/src/settings.rs
+  470dad1738e7b0db 153-154
+app/src/App.tsx
+  470dad1738e7b0db 115,679,803,1172-1173,1204,1206-1219,1237,1433-1434,1446,1786
+app/src/components/AIPanel.tsx
+  470dad1738e7b0db 6,86,848,899-900
+app/src/components/FeedbackDialog.tsx
+  470dad1738e7b0db 2-3,7-9,13,17-30,40,46,53,56
+app/src/components/HomeView.tsx
+  470dad1738e7b0db 1-2,5-15,17-21,25,29-40,50-65,67-71,90-105,107-109,111-134,136,138-151,153-262,264-282,284-309,311-368,370-383
+app/src/lib/backend.ts
+  470dad1738e7b0db 2323-2328
+app/src/lib/homeWidgets.test.ts
+  470dad1738e7b0db 1-69
+app/src/lib/homeWidgets.ts
+  470dad1738e7b0db 1-104
+app/src/lib/piRuntime.ts
+  470dad1738e7b0db 55,310,312,348
+app/src/lib/pluginRegistry.test.ts
+  470dad1738e7b0db 69-72,76,104,106-107
+app/src/lib/pluginRegistry.ts
+  470dad1738e7b0db 9,12
+app/src/lib/plugins/manifest.ts
+  470dad1738e7b0db 11
+CONTEXT.md
+  470dad1738e7b0db 162-189
+TASKS.md
+  470dad1738e7b0db 127-133,135
+verify/archive/run-home-1214/home-1214.mjs
+  470dad1738e7b0db 1-257
+verify/archive/run-home-1214/REPORT.md
+  470dad1738e7b0db 1-30
+verify/archive/run-home-1214/uiux-diag.mjs
+  470dad1738e7b0db 1-30
+verify/archive/run-home-1214/uiux-feedback.mjs
+  470dad1738e7b0db 1-76
+verify/archive/run-home-1214/uiux-home.mjs
+  470dad1738e7b0db 1-90
+verify/archive/run-home-1214/uiux-real.mjs
+  470dad1738e7b0db 1-95
+verify/archive/run-home-1214/UIUX.md
+  470dad1738e7b0db 1-41
+verify/archive/run-wavea-1214/build-time.txt
+  470dad1738e7b0db 1-4
+verify/archive/run-wavea-1214/diag-outbox-timing.mjs
+  470dad1738e7b0db 1-56
+verify/archive/run-wavea-1214/feishu-reqs.jsonl
+  470dad1738e7b0db 1-3
+verify/archive/run-wavea-1214/probe-feedback.mjs
+  470dad1738e7b0db 1-140
+verify/archive/run-wavea-1214/probe-learning.mjs
+  470dad1738e7b0db 1-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "931e5b164319d822123e0a17839b205326b082a1",
+  "prompts": {
+    "470dad1738e7b0db": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27201-7be7-74cf-8aff-70c84a22419d",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1981,
+      "total_deletions": 0,
+      "accepted_lines": 1981,
+      "overriden_lines": 0
+    }
+  }
+}
