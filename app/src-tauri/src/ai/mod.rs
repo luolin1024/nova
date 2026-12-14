@@ -665,10 +665,11 @@ fn chat_prepare(
     stored_question: &str,
     cite_context: Option<&str>,
     skill_id: Option<&str>,
+    skill_params: Option<&std::collections::HashMap<String, String>>,
     cite_titles: &[String],
 ) -> Res<ChatPrepare> {
     let hub = handle.try_state::<std::sync::Arc<crate::mcp::Hub>>().map(|h| h.inner().clone());
-    chat_prepare_with(app, hub.as_deref(), &config_dir(handle)?, root, stored_question, cite_context, skill_id, cite_titles)
+    chat_prepare_with(app, hub.as_deref(), &config_dir(handle)?, root, stored_question, cite_context, skill_id, skill_params, cite_titles)
 }
 
 /// dir 形态的本轮组装（nova-core sidecar）：hub = sidecar 持有的全局 MCP Hub（Some 时带
@@ -680,10 +681,11 @@ pub fn chat_prepare_dir(
     stored_question: &str,
     cite_context: Option<&str>,
     skill_id: Option<&str>,
+    skill_params: Option<&std::collections::HashMap<String, String>>,
     cite_titles: &[String],
     hub: Option<&crate::mcp::Hub>,
 ) -> Res<ChatPrepare> {
-    chat_prepare_with(app, hub, dir, root, stored_question, cite_context, skill_id, cite_titles)
+    chat_prepare_with(app, hub, dir, root, stored_question, cite_context, skill_id, skill_params, cite_titles)
 }
 
 fn chat_prepare_with(
@@ -694,6 +696,7 @@ fn chat_prepare_with(
     stored_question: &str,
     cite_context: Option<&str>,
     skill_id: Option<&str>,
+    skill_params: Option<&std::collections::HashMap<String, String>>,
     cite_titles: &[String],
 ) -> Res<ChatPrepare> {
     let (provider, config) = ready_dir(dir)?;
@@ -709,7 +712,8 @@ fn chat_prepare_with(
     let mut skill_prompt = String::new();
     let mut allowlist: Option<Vec<String>> = None;
     if let Some(id) = skill_id.filter(|s| !s.is_empty()) {
-        match crate::skills::active_dir(dir, Some(root), id, stored_question, cite_titles) {
+        let empty_params = std::collections::HashMap::new();
+        match crate::skills::active_dir(dir, Some(root), id, stored_question, cite_titles, skill_params.unwrap_or(&empty_params)) {
             Ok(Some(active_skill)) => {
                 skill_prompt = active_skill.prompt.unwrap_or_default();
                 allowlist = (!active_skill.allowlist.is_empty()).then_some(active_skill.allowlist);
@@ -1430,10 +1434,11 @@ pub async fn ai_chat_prepare(
     question: String,
     cite_context: Option<String>,
     skill_id: Option<String>,
+    skill_params: Option<std::collections::HashMap<String, String>>,
     cite_titles: Option<Vec<String>>,
 ) -> Result<ChatPrepare, String> {
     state::blocking(handle.clone(), move |app| {
-        chat_prepare(app, &handle, &root, &question, cite_context.as_deref(), skill_id.as_deref(), &cite_titles.unwrap_or_default())
+        chat_prepare(app, &handle, &root, &question, cite_context.as_deref(), skill_id.as_deref(), skill_params.as_ref(), &cite_titles.unwrap_or_default())
     })
     .await
 }
