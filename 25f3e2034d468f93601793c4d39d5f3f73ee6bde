@@ -1,0 +1,43 @@
+"b/docs/review/2026-12-14-/346/211/2711/351/252/214/346/224/266-T103-T104.md"
+  a4768e27a56d0a99 1-18
+"b/requirement/1214-/345/205/255/351/241/271/344/277/256/345/244/215-/347/241/256/350/256/244/345/215/225.md"
+  a4768e27a56d0a99 1-37
+app/src-tauri/src/ai/local.rs
+  a4768e27a56d0a99 191-206,215-216,361-385
+app/src-tauri/src/ai/mod.rs
+  a4768e27a56d0a99 15,1038-1041,1051-1053,1078-1081
+app/src/components/MarkdownEditor.tsx
+  a4768e27a56d0a99 389-401,1316,1341
+app/src/lib/store.test.ts
+  a4768e27a56d0a99 682-691
+app/src/lib/store.ts
+  a4768e27a56d0a99 418-420,422-424,426
+desktop/src/main/index.ts
+  a4768e27a56d0a99 39-42,44
+TASKS.md
+  a4768e27a56d0a99 64,125-130
+verify/archive/run-capsule-1214/capsule-1214.mjs
+  a4768e27a56d0a99 1-222
+verify/archive/run-capsule-1214/REPORT.md
+  a4768e27a56d0a99 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "25f3e2034d468f93601793c4d39d5f3f73ee6bde",
+  "prompts": {
+    "a4768e27a56d0a99": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27201-7be7-74cf-8aff-70c84a22419d",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 409,
+      "total_deletions": 0,
+      "accepted_lines": 409,
+      "overriden_lines": 0
+    }
+  }
+}
