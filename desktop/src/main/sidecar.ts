@@ -5,7 +5,7 @@ import { collectChannelIds, parseSidecarLine, pickStreamTarget, resolveMethod, s
 /** NOVA_CORE_CMD 缺省时的显式错误面（页面壳照常渲染，invoke 一律收到这句） */
 export const ABSENT_HINT =
   'nova-core sidecar 未配置：设 NOVA_CORE_CMD 指向 nova-core 可执行文件' +
-  '（QA 产物在 D:/navo-target-qa/debug/nova-core.exe；回环验证可用 node verify/desktop-echo-stub.mjs）'
+  '（cargo 产物在 app/src-tauri/target/debug/nova-core[.exe]；回环验证可用 node verify/desktop-echo-stub.mjs）'
 
 export type SidecarStatus = 'absent' | 'starting' | 'started' | 'restarting' | 'down' | 'exited'
 

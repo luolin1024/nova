@@ -33,9 +33,14 @@ interface WinEntry {
   root: string | null
   files: string[]
   loaded: boolean
+  /** T-99 原生关窗守卫（每窗独立；quit 链不拦） */
+  approved: boolean
+  requested: boolean
 }
 const wins = new Map<number, WinEntry>()
 let lastFocused: BrowserWindow | null = null
+// 退出流程中的 close 不拦（quit 链无法等 renderer 落盘回环；未落盘量以自动保存间隔为上界）
+let quitting = false
 const hub = new EventHub((wc) => {
   const w = BrowserWindow.fromWebContents(wc)
   return (w && wins.get(w.id)?.root) ?? null
@@ -212,7 +217,11 @@ function createWindow(opts: { root?: string; files?: string[] } = {}): BrowserWi
   const win = new BrowserWindow({
     ...WINDOW,
     title: 'Nova',
+    // 窗口控件两平台各归原始逻辑：macOS = titleBarStyle hidden 保留系统红绿灯（electron#5697：
+    // mac 上 titleBarStyle 压过 frame:false 使灯组可见，正中需求）；Windows = frame:false 全
+    // 无边框（titleBarStyle 不生效），沿用前端自绘三键（PRD §11.7）。
     frame: false,
+    titleBarStyle: 'hidden',
     backgroundColor: '#ffffff', // tokens.css 默认浅色画布（首帧前 applyThemeMirror 会按上次主题上色）
     show: false,
     autoHideMenuBar: true,
@@ -223,12 +232,23 @@ function createWindow(opts: { root?: string; files?: string[] } = {}): BrowserWi
       nodeIntegration: false,
     },
   })
-  const entry: WinEntry = { win, root: opts.root ?? null, files: opts.files ? [...opts.files] : [], loaded: false }
+  const entry: WinEntry = { win, root: opts.root ?? null, files: opts.files ? [...opts.files] : [], loaded: false, approved: false, requested: false }
   wins.set(win.id, entry)
   if (!lastFocused || lastFocused.isDestroyed()) lastFocused = win
   win.once('ready-to-show', () => void win.show())
   win.on('focus', () => {
     lastFocused = win
+  })
+  // 原生关窗守卫（macOS 红绿灯/Cmd+W/app.quit 的防丢稿对偶）：close 一律先拦，只向本窗
+  // 广播 nova://close-requested；renderer 走 requestWindowClose 同链（flush → closeSplit）后
+  // approve_close 放行，失败 cancel_close 复位待命（窗留在原地）。
+  win.on('close', (e) => {
+    const e2 = wins.get(win.id)
+    if (!e2 || e2.approved || quitting) return
+    e.preventDefault()
+    if (e2.requested) return // renderer 落盘链回环的 close：等 approve_close，不再重复请求
+    e2.requested = true
+    hub.broadcastTo(win.webContents, 'nova://close-requested', null)
   })
   // 窗口就绪即发初始指令（建窗带库根/文件）并路由冷启动积压路径
   win.webContents.on('did-finish-load', () => {
@@ -285,7 +305,27 @@ ipcMain.handle('nova:invoke', async (event, cmd: string, paramsJson: string) => 
     }
     if (isNativeCommand(cmd)) {
       if (!senderWin) throw new Error('窗口未就绪')
-      return { ok: true, value: await handleNative(cmd, args, senderWin, hub, { sidecar, resourcesRoot: resourcesRoot(), novaHome, webhookPort: () => automationWebhook.port }) }
+      const ge = wins.get(senderWin.id)
+      return {
+        ok: true,
+        value: await handleNative(cmd, args, senderWin, hub, {
+          sidecar,
+          resourcesRoot: resourcesRoot(),
+          novaHome,
+          webhookPort: () => automationWebhook.port,
+          closeGuard: {
+            approve: () => {
+              if (!ge) return
+              ge.approved = true
+              ge.requested = false
+              void ge.win.close()
+            },
+            cancel: () => {
+              if (ge) ge.requested = false
+            },
+          },
+        }),
+      }
     }
     // B4 信任边界：`__` 前缀是壳内部命令（__grant_open 凭据/__asset_serve/__bootstrap…），
     // renderer 永不直达——否则可自授权任意 root 后 open_vault（终验 CR-1）
@@ -321,6 +361,9 @@ ipcMain.on('nova:vault-root', (event, root: unknown) => {
   entry.root = typeof root === 'string' && root ? root : null
 })
 
+app.on('before-quit', () => {
+  quitting = true
+})
 app.on('window-all-closed', () => {
   // macOS 惯例进程常驻（右键/文件关联随时唤起新窗口）；其余平台全窗关闭即退出
   if (process.platform !== 'darwin') app.quit()

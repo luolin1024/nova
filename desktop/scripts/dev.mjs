@@ -1,8 +1,9 @@
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 // 一条命令起开发双进程：app/ 的 vite(:1420，renderer 热更新) + electron-vite dev
 // （main/preload 改动自动重启壳）。前端单一源：vite 直接跑在 app/，不拷贝不构建。
 // 用法：cd desktop && pnpm dev    （可选 NOVA_CORE_CMD=... pnpm dev 接 sidecar；
 // 缺省无 sidecar = 页面壳 + invoke 显式错误面）
-import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -19,8 +20,14 @@ const killTree = (child) => {
 }
 
 const sh = (command, opts = {}) => spawn(command, { shell: true, stdio: ['ignore', 'pipe', 'pipe'], ...opts })
-
-console.log('[dev] 启动 app 前端 vite（:1420）...')
+// sidecar 缺省装配：NOVA_CORE_CMD 显式优先；否则落回仓库内 cargo 产物（存在才传，缺产物时
+// 保持壳的显式错误面契约——页面壳照常渲染，invoke 收 ABSENT_HINT）
+const coreBin = `nova-core${isWin ? '.exe' : ''}`
+const coreCmd = process.env.NOVA_CORE_CMD
+  ?? (existsSync(path.join(appDir, 'src-tauri', 'target', 'debug', coreBin))
+    ? path.join(appDir, 'src-tauri', 'target', 'debug', coreBin)
+    : undefined)
+console.log(`[dev] sidecar = ${coreCmd ?? '未找到（页面壳显式错误面）'}`)
 const vite = sh(`pnpm --dir "${appDir}" exec vite`)
 let electronStarted = false
 
@@ -30,7 +37,7 @@ const startElectron = () => {
   console.log('[dev] 启动 Electron 壳（electron-vite dev）...')
   const ev = sh('pnpm exec electron-vite dev', {
     cwd: desktop,
-    env: { ...process.env, ELECTRON_RENDERER_URL: VITE_URL },
+    env: { ...process.env, ELECTRON_RENDERER_URL: VITE_URL, ...(coreCmd ? { NOVA_CORE_CMD: coreCmd } : {}) },
     stdio: 'inherit',
   })
   ev.on('exit', (code) => {

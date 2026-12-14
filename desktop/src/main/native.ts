@@ -32,6 +32,8 @@ export interface NativeDeps {
   novaHome: string
   /** T-58 Webhook loopback 端口（automationWebhook.ts；未就绪为 0） */
   webhookPort: () => number
+  /** 关窗守卫状态面（index.ts 持有）：approve = 放行下一次 close；cancel = 复位待命 */
+  closeGuard: { approve(): void; cancel(): void }
 }
 
 const CHANNEL_PREFIX = '__CHANNEL__:'
@@ -93,6 +95,10 @@ export async function handleNative(cmd: string, args: Record<string, unknown>, w
               return win.close()
             case 'is_maximized':
               return win.isMaximized()
+            case 'approve_close':
+              return deps.closeGuard.approve()
+            case 'cancel_close':
+              return deps.closeGuard.cancel()
             default:
               throw new Error(`Electron 壳未实现窗口命令 plugin:window|${action}（联调缺口清单已登记，前端用到再补）`)
           }

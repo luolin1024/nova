@@ -246,6 +246,26 @@ pub(crate) fn resolve_omp_program() -> Result<String, String> {
     resolve_cli("omp", &detect_error("omp"))
 }
 
+/// codex 可执行文件解析（T-56：codex 入编排 runtime 注册表）：`codex` → `codex.cmd`（npm shim）。
+/// 以 `--version` 退出码为准（同 [`resolve_program`] 口径）
+pub(crate) fn resolve_codex_program() -> Result<String, String> {
+    let candidates: &[&str] = if cfg!(windows) { &["codex", "codex.cmd"] } else { &["codex"] };
+    for c in candidates {
+        let ok = Command::new(c).arg("--version").output().map(|o| o.status.success()).unwrap_or(false);
+        if ok {
+            return Ok((*c).to_string());
+        }
+    }
+    Err(DETECT_ERROR.into())
+}
+
+/// codex 编排面参数（`codex exec` 非交互，提示词照 [`run_process`] 契约走 stdin，`-` 即读 stdin）：
+/// `--sandbox read-only` = 只读工具面，写盘必经 Nova 的 Diff 确认通道（红线同 [`claude_args_readonly`]：
+/// 永不含绕过审批的旗标）
+pub(crate) fn codex_args() -> Vec<String> {
+    vec!["exec".into(), "--sandbox".into(), "read-only".into(), "-".into()]
+}
+
 impl AgentGateway for ClaudeCodeAdapter {
     fn name(&self) -> &'static str {
         "claude"

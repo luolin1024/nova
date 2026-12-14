@@ -4,6 +4,8 @@
  * 录制 / 冲突检测 / 保留键 / 重置都是纯函数，`matchCommand` 是全局 keydown 的唯一判定入口。
  */
 
+import { isMac } from './platform.ts'
+
 /** 一个规范化键位：mod = Ctrl（mac 上 Cmd，展示层统一写 Ctrl，与现有提示一致） */
 export interface Binding {
   mod: boolean
@@ -91,7 +93,6 @@ export function eventBinding(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey
   return { mod: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey, key }
 }
 
-const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
 
 /** 系统保留键不可绑定（`23` §7.2 第 1 条）；无修饰键的可输入字符也不可绑定（第 3 条：无修饰键按键属于输入框） */
 export function isReserved(b: Binding): boolean {

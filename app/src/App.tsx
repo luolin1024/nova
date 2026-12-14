@@ -135,6 +135,7 @@ import { PluginPanel } from './components/PluginPanel'
 import { PropsBar } from './components/PropsBar'
 import { TabStrip } from './components/TabStrip'
 import { WindowChrome } from './components/WindowChrome'
+import { isMac } from './lib/platform.ts'
 import { Onboarding } from './components/Onboarding'
 import { TodosView } from './components/TodosView'
 import { HoverPreview } from './components/HoverPreview'
@@ -1139,8 +1140,10 @@ function Shell() {
           /* 右区（统一标签页架构）：顶部带两格（标签条带｜三键专属盒）+ 内容行（列2｜右槽——右槽只在笔记/网页标签在场） */
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {/* 顶部带（PRD §11.1 两格并排）：标签条带（＋紧跟末标签、空白段拖拽区）｜窗口三键专属盒——盒内嵌，三键结构上永不浮于内容 */}
-            <div className={cls('flex h-10 flex-none', hide)}>
-              <TabStrip
+              <div className={cls('flex h-10 flex-none', hide)}>
+                {/* macOS 壳 titleBarStyle hidden：红绿灯落在顶条左端，留出避让区（同段兼拖拽区） */}
+                {isMac && <div data-tauri-drag-region className="w-[76px] flex-none self-stretch border-b border-line bg-paper-deep" />}
+                <TabStrip
                 variant="main"
                 tabs={s.tabs}
                 activeId={s.activeId}
@@ -1556,7 +1559,17 @@ function Shell() {
           </div>
           </div>
         ) : (
-          <main className="relative flex min-w-0 flex-1 flex-col">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {/* 首启顶条（未开库）：Windows 无原生控件，三键必须在此就在；macOS 红绿灯同款避让。
+                外层与已开库孪生分支同款 flex-col 全宽包络——缺 flex-1 时本行按内容收缩成短条（UIUX 审查③） */}
+            <div className="flex h-10 flex-none">
+              {isMac && <div data-tauri-drag-region className="w-[76px] flex-none self-stretch border-b border-line bg-paper-deep" />}
+              <div data-tauri-drag-region className="min-w-10 flex-1 self-stretch border-b border-line bg-paper-deep" />
+              <div className="flex h-10 flex-none items-stretch border-b border-line bg-paper-deep">
+                <WindowChrome />
+              </div>
+            </div>
+            <main className="relative flex min-w-0 flex-1 flex-col">
             {s.booted ? (
               /* 首启三选一改版（PRD 验收 2 的落点）：打开文件夹 / 示例库 / 新建 */
               <EmptyState
@@ -1567,8 +1580,10 @@ function Shell() {
                 tertiary={{ label: '新建文件夹建库', onClick: () => void newVaultFolder() }}
               />
             ) : null}
-          </main>
+            </main>
+          </div>
         )}
+
 
 
         {/* 悬浮预览（PRD §0.5）：双链 hover 3s → 白名单 md 渲染浮窗 + 视口避让；点击即开即收 */}
