@@ -500,6 +500,19 @@ const MIGRATION_V_NEXT: &str = "SELECT 1;";
 /// T-114 对话级 Agent 模式（V_NEXT 占位，合并时主 Agent 统一重编号——现槽 25 为 T-111 占用）：
 /// 会话级运行时；NULL = 跟随设置默认（agent_default_runtime），值域 'pi-sdk' | 系统 agent id
 const MIGRATION_V26: &str = "ALTER TABLE ai_conversations ADD COLUMN runtime TEXT;";
+/// T-107 A1 消息通道：渠道 peer → 会话映射与回复定位（可重建索引缓存：会话本体在 ai_conversations）
+const MIGRATION_V27: &str = r#"
+CREATE TABLE msg_peers (
+    channel_id TEXT NOT NULL,
+    peer TEXT NOT NULL,
+    conversation_id INTEGER NOT NULL,
+    sender TEXT NOT NULL DEFAULT '',
+    reply_json TEXT NOT NULL DEFAULT '',
+    last_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (channel_id, peer)
+);
+CREATE INDEX idx_msg_peers_conv ON msg_peers (channel_id, conversation_id);
+"#;
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -527,8 +540,9 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (24, MIGRATION_V24),
     (25, MIGRATION_V_NEXT),
     (26, MIGRATION_V26),
+    (27, MIGRATION_V27),
 ];
-const LATEST: i64 = 26;
+const LATEST: i64 = 27;
 
 struct DbHandle {
     root: String,

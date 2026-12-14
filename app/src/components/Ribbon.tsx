@@ -46,6 +46,12 @@ const CONTRIBUTION_ICONS: Record<string, ReactNode> = {
       <path d="M8 2.5V8m0 0L6 6m2 2 2-2" />
     </svg>
   ),
+  messaging: (
+    <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3 3.5h10A1.5 1.5 0 0 1 14.5 5v5a1.5 1.5 0 0 1-1.5 1.5H8L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V5A1.5 1.5 0 0 1 3 3.5Z" />
+      <path d="M4.5 6.5h7M4.5 9h4.5" />
+    </svg>
+  ),
 }
 
 function ModeButton({

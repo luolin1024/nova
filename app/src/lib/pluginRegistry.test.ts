@@ -66,14 +66,14 @@ test('未知权限拒绝；顶级视图权限仅官方档可声明（33 规范 �
     () => validateManifestV1(officialManifest({ id: 'com.example.demo', tier: 'sandbox', entry: 'e.js', permissions: ['view.projects'] })),
     '沙箱档声明官方视图权限拒绝',
   )
-  // 六项 v0 沙箱权限官方档也可声明（白名单是并集），加上视图项正好九项
-  const m = validateManifestV1(officialManifest({ permissions: ['commands', 'sidebar', 'note.read', 'note.write', 'settings.storage', 'sync.webdav', 'view.projects', 'view.automation', 'view.hub'] }))
-  assert.equal(m.permissions.length, 9)
-  assert.equal(PERMISSION_WHITELIST.length, 9, '白名单 = 六 v0 项 + 三视图项（T-105 学习视图移除）')
+  // 六项 v0 沙箱权限官方档也可声明（白名单是并集），加上视图项正好十项
+  const m = validateManifestV1(officialManifest({ permissions: ['commands', 'sidebar', 'note.read', 'note.write', 'settings.storage', 'sync.webdav', 'view.projects', 'view.automation', 'view.hub', 'view.messaging'] }))
+  assert.equal(m.permissions.length, 10)
+  assert.equal(PERMISSION_WHITELIST.length, 10, '白名单 = 六 v0 项 + 四视图项（T-107 消息通道加入）')
 })
 
-test('bundled 官方插件目录（33 规范 §5 + T-48/T-55）：视图四件 + 服务型 PicGo、id 命名空间、随包清单全过校验', () => {
-  assert.deepEqual(OFFICIAL_PLUGINS.map(p => p.id), ['official.projects', 'official.automation', 'official.hub', 'official.picgo'])
+test('bundled 官方插件目录（33 规范 §5 + T-48/T-55/T-107）：视图五件 + 服务型 PicGo、id 命名空间、随包清单全过校验', () => {
+  assert.deepEqual(OFFICIAL_PLUGINS.map(p => p.id), ['official.projects', 'official.automation', 'official.hub', 'official.messaging', 'official.picgo'])
   for (const p of OFFICIAL_PLUGINS) {
     assert.ok(p.id.startsWith('official.'), `${p.id} 在官方命名空间`)
     const m = officialManifestOf(p)

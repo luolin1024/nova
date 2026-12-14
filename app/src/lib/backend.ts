@@ -219,6 +219,43 @@ export interface AppSettings {
   agents_enabled?: string[]
   /** 默认运行时；null = 内置 pi-sdk */
   agent_default_runtime?: string | null
+  /** 消息通道（T-107）：用户自配的 IM 机器人档案；凭据在钥匙串（msg-key:<id>），不进设置文件 */
+  channels?: ChannelConfig[]
+}
+
+/** 一条消息通道档案（与 Rust ChannelConfig 一一对应） */
+export interface ChannelConfig {
+  id: string
+  /** feishu / qq / wecom / mp / wxpersonal（后三种 A2 实现） */
+  kind: string
+  name: string
+  enabled: boolean
+  created_at: number
+  last_active_at: number | null
+}
+
+/** 通道视图行（msg_channels 投影；永不回显凭据明文） */
+export interface MsgChannelView {
+  id: string
+  kind: string
+  kind_label: string
+  name: string
+  enabled: boolean
+  created_at: number
+  last_active_at: number | null
+  configured: boolean
+  status: string
+}
+
+/** 入站会话列表行（msg_inbound_list；LEFT JOIN 会话标题） */
+export interface MsgPeerView {
+  channel_id: string
+  peer: string
+  sender: string
+  last_at: number
+  conversation_id: number
+  title: string
+  updated_at: number
 }
 
 /** 一个本机检测到的系统 agent（T-114 扫描结果行；与 Rust AgentFound 一一对应） */
@@ -2256,6 +2293,49 @@ export const backend = {
     if (!isTauri) return Promise.resolve()
     return invoke('ai_conversation_runtime_authed', { root, conversationId, runtime })
   },
+
+  // ---------- 消息通道（T-107 A1）：渠道档案与凭据面；凭据永不回显 ----------
+
+  /** 通道清单（含连接状态投影；configured 只报有无，不回显凭据明文） */
+  msgChannels(): Promise<{ channels: MsgChannelView[] }> {
+    if (!isTauri) return Promise.resolve({ channels: [] })
+    return invoke('msg_channels')
+  },
+  /** 新增/更新通道档案；credentials 在场才写钥匙串（省略 = 保留已存凭据），不完整凭据后端拒绝 */
+  msgChannelUpsert(channel: Partial<ChannelConfig> & { kind: string }, credentials?: { app_id: string; app_secret: string }): Promise<{ channels: MsgChannelView[] }> {
+    if (!isTauri) return Promise.reject(new Error('消息通道需要桌面版'))
+    return invoke('msg_channel_upsert', { channel, credentials: credentials ?? null })
+  },
+  /** 删除通道：连接线程停止 + 钥匙串随档清 */
+  msgChannelDelete(id: string): Promise<{ channels: MsgChannelView[] }> {
+    if (!isTauri) return Promise.resolve({ channels: [] })
+    return invoke('msg_channel_delete', { id })
+  },
+  /** 测试连接：一次轻量凭据校验往返（不建长连接），结果 {ok, message} */
+  msgChannelTest(id: string): Promise<{ ok: boolean; message: string }> {
+    if (!isTauri) return Promise.resolve({ ok: false, message: '测试连接需要桌面版' })
+    return invoke('msg_channel_test', { id })
+  },
+  /** 启停通道：立即对账连接线程（停用 = 断开；启用 = 无凭据则零网络等待） */
+  msgChannelToggle(id: string, enabled: boolean): Promise<{ channels: MsgChannelView[] }> {
+    if (!isTauri) return Promise.resolve({ channels: [] })
+    return invoke('msg_channel_toggle', { id, enabled })
+  },
+  /** 入站会话列表（消息通道视图）：按最近消息排序，分页 */
+  msgInboundList(root: string, limit = 50, offset = 0): Promise<MsgPeerView[]> {
+    if (!isTauri) return Promise.resolve([])
+    return invoke('msg_inbound_list', { root, limit, offset })
+  },
+  /** 入站认领（多窗口去重）：true = 由本窗口负责跑 AI 环 */
+  msgInboundClaim(root: string, conversationId: number): Promise<boolean> {
+    if (!isTauri) return Promise.resolve(false)
+    return invoke<{ claimed: boolean }>('msg_inbound_claim', { root, conversationId }).then(r => r.claimed)
+  },
+  /** 回复发回渠道（AI 环收尾；载荷只有回复文本本身） */
+  msgReply(root: string, channelId: string, conversationId: number, text: string): Promise<void> {
+    if (!isTauri) return Promise.resolve()
+    return invoke('msg_reply', { root, channelId, conversationId, text })
+  },
   /** 任务快照（未知 id 回 null）：重挂载恢复 / 事件迟到的兜底查询 */
   agentStatus(root: string, id: string): Promise<AgentTaskView | null> {
     if (!isTauri) return Promise.resolve(null)
@@ -2303,6 +2383,26 @@ export function onAiModelEvent(handler: (payload: AiModelEvent) => void): Promis
 export function onVaultEvent(name: VaultEventName, handler: (payload: VaultEventPayload) => void): Promise<UnlistenFn> {
   if (!isTauri) return Promise.resolve(() => {})
   return listen<VaultEventPayload>(name, event => handler(event.payload))
+}
+
+/** 入站渠道消息事件（`msg-inbound`，T-107）：负载只带会话与来源信息，AI 环由前端现有管线跑 */
+export interface MsgInboundEvent {
+  root: string
+  channel_id: string
+  channel_name: string
+  kind: string
+  peer: string
+  sender: string
+  text: string
+  conversation_id: number
+  /** 会话 runtime 列值（null = 跟随设置默认；前端 resolveRuntime 解析） */
+  runtime: string | null
+}
+
+/** 订阅入站渠道消息；非桌面版返回空的退订函数 */
+export function onMsgInbound(handler: (payload: MsgInboundEvent) => void): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {})
+  return listen<MsgInboundEvent>('msg-inbound', event => handler(event.payload))
 }
 
 /** 写类 MCP 调用的确认弹窗事件（`mcp-confirm`）；批准/拒绝经 `backend.mcpConfirm` 应答 */

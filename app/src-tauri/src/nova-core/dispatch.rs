@@ -36,8 +36,8 @@ use serde_json::{json, Value};
 use app_lib::state::App;
 use app_lib::{
     account, agent_gateway, agent_task, ai, attachments, automation, bots, cloud_sync, feishu, graph, mcp,
-    notes, orchestrator, plugin, projects, search, settings, share, skills, telemetry, todo, vault, versions, watch,
-    webdav,
+    messaging, notes, orchestrator, plugin, projects, search, settings, share, skills, telemetry, todo, vault,
+    versions, watch, webdav,
 };
 
 // ---- 错误码（JSON-RPC 保留段 + 业务段） ----
@@ -216,9 +216,12 @@ fn get_settings(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> 
 }
 
 /// set_settings → settings::set_settings（set_dir 同管线：sanitize / 历史保留 / MCP 段保留）
-fn set_settings(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+fn set_settings(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let incoming: settings::AppSettings = from_param(p, "settings")?;
-    to_value(settings::set_dir(home, incoming))
+    let saved = to_value(settings::set_dir(home, incoming));
+    // 消息通道对账（T-107）：启停/增删通道随整对象保存生效（增删/凭据走 msg_channel_* 命令也走同一对账）
+    messaging::sync_channels(app, home);
+    saved
 }
 
 /// ai_index → ai::ai_index_dir（后台向量化；进度经 ai-index-progress 事件桥出）
@@ -1902,7 +1905,7 @@ fn asset_serve(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
 /// __bootstrap：sidecar 一次性装配（官方插件/内置技能补齐 + MCP autostart + 运行时 DLL 登记）。
 /// resources = extraResources 的 resources 目录（official-plugins/ skills/ sample-library/），
 /// ort = nova-ort-link 目录（onnxruntime.dll；存在才登记，dev 无资源不炸）
-fn bootstrap(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+fn bootstrap(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     if let Some(resources) = param_opt_str(p, "resources").map(PathBuf::from) {
         plugin::ensure_official_dir(&resources.join("official-plugins"), home);
         skills::autostart_dir(Some(&resources.join("skills")), home);
@@ -1917,7 +1920,160 @@ fn bootstrap(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     mcp::autostart_dir(home, std::sync::Arc::clone(&HUB));
     // 反馈收口（T-106）：outbox 补送装配——先拉一次历史队列，之后每 10 分钟定时拉
     feishu::start_background(home.to_path_buf());
+    // 消息通道（T-107 A1）：已启用且有凭据的通道起长连接线程（无凭据 = 零网络等待）
+    messaging::sync_channels(app, home);
     to_plain(())
+}
+
+// ---------- 消息通道（T-107 A1）：列表 / 增改 / 删除 / 测试 / 开关 / 入站面 / 回复 ----------
+
+/// 通道视图投影（永不回显凭据明文；configured 只报有无，status 由运行线程登记）
+fn channel_views(home: &Path) -> Vec<Value> {
+    settings::load_dir(home)
+        .channels
+        .iter()
+        .map(|c| {
+            let configured = messaging::creds_get(&c.id).is_some_and(|cr| cr.complete());
+            json!({
+                "id": c.id,
+                "kind": c.kind,
+                "kind_label": messaging::kind_label(&c.kind),
+                "name": c.name,
+                "enabled": c.enabled,
+                "created_at": c.created_at,
+                "last_active_at": c.last_active_at,
+                "configured": configured,
+                "status": messaging::status_of(&c.id, c.enabled, configured),
+            })
+        })
+        .collect()
+}
+
+fn msg_channels(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
+    to_plain(json!({ "channels": channel_views(home) }))
+}
+
+/// 新增/更新通道档案；credentials 在场且完整才写钥匙串（缺省 = 保留已存凭据，UI 不回显明文）。
+/// 新条目 id 由这里补位（ch{n}），落盘经 sanitize 再对账连接线程
+fn msg_channel_upsert(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let mut channel: settings::ChannelConfig = from_param(p, "channel")?;
+    let creds: Option<messaging::Creds> = match p.get("credentials") {
+        Some(v) if !v.is_null() => Some(serde_json::from_value(v.clone()).map_err(|e| RpcError::invalid(format!("参数 credentials 形状不对：{e}")))?),
+        _ => None,
+    };
+    if let Some(c) = &creds {
+        if !c.complete() {
+            return Err(RpcError::invalid("凭据要填完整：App ID 与 App Secret 都不能为空"));
+        }
+    }
+    if !messaging::CHANNEL_KINDS.contains(&channel.kind.as_str()) {
+        return Err(RpcError::invalid(format!("未支持的消息渠道：{}（当前支持飞书与 QQ 机器人）", channel.kind)));
+    }
+    let mut list = settings::load_dir(home).channels;
+    if let Some(existing) = list.iter_mut().find(|c| c.id == channel.id) {
+        channel.created_at = existing.created_at;
+        channel.last_active_at = existing.last_active_at;
+        *existing = channel.clone();
+    } else {
+        channel.created_at = app_lib::util::now_secs();
+        if channel.id.trim().is_empty() {
+            let mut n = list.len() + 1;
+            while list.iter().any(|c| c.id == format!("ch{n}")) {
+                n += 1;
+            }
+            channel.id = format!("ch{n}");
+        }
+        channel.id = channel.id.trim().to_string();
+        list.push(channel.clone());
+    }
+    let saved = settings::save_channels_dir(home, list)?;
+    let Some(entry) = saved.iter().find(|c| c.id == channel.id) else {
+        return Err(RpcError::business("通道保存后校验未通过（渠道类型或 id 不合法）"));
+    };
+    let id = entry.id.clone();
+    if let Some(c) = creds {
+        messaging::creds_set(&id, &c)?;
+    }
+    // 配置可能变了（凭据/启停/渠道）：重启该通道连接线程并对账
+    messaging::restart_channel(&id);
+    messaging::sync_channels(app, home);
+    to_plain(json!({ "channels": channel_views(home) }))
+}
+
+/// 删除通道：停连接线程、随档清钥匙串、移出设置
+fn msg_channel_delete(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let id = param_str(p, "id")?;
+    let mut list = settings::load_dir(home).channels;
+    if !list.iter().any(|c| c.id == id) {
+        return Err(RpcError::business("该消息通道不存在"));
+    }
+    list.retain(|c| c.id != id);
+    settings::save_channels_dir(home, list)?;
+    messaging::restart_channel(&id);
+    messaging::creds_clear(&id);
+    to_plain(json!({ "channels": channel_views(home) }))
+}
+
+/// 测试连接：一次轻量凭据校验往返（不建长连接）；结果按 {ok, message} 返回给界面
+fn msg_channel_test(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let id = param_str(p, "id")?;
+    let kind = settings::load_dir(home)
+        .channels
+        .iter()
+        .find(|c| c.id == id)
+        .map(|c| c.kind.clone())
+        .ok_or_else(|| RpcError::business("该消息通道不存在"))?;
+    let creds = messaging::creds_get(&id).ok_or_else(|| RpcError::business("该通道还没有配置凭据，先保存凭据再测试"))?;
+    let (ok, message) = match messaging::transport_of(&kind).and_then(|t| t.detect(&creds)) {
+        Ok(()) => (true, "连接成功".to_string()),
+        Err(e) => (false, e),
+    };
+    to_plain(json!({ "ok": ok, "message": message }))
+}
+
+/// 启停通道：立即对账连接线程（停用 = 线程退出；启用 = 起新线程，无凭据则零网络等待）
+fn msg_channel_toggle(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let id = param_str(p, "id")?;
+    let enabled = p.get("enabled").and_then(Value::as_bool).ok_or_else(|| RpcError::invalid("缺少参数 enabled（布尔）"))?;
+    let mut list = settings::load_dir(home).channels;
+    let Some(entry) = list.iter_mut().find(|c| c.id == id) else {
+        return Err(RpcError::business("该消息通道不存在"));
+    };
+    entry.enabled = enabled;
+    settings::save_channels_dir(home, list)?;
+    if !enabled {
+        messaging::restart_channel(&id);
+    }
+    messaging::sync_channels(app, home);
+    to_plain(json!({ "channels": channel_views(home) }))
+}
+
+/// 入站会话列表（插件视图）：分页 `{limit, offset}`（协议铁律）
+fn msg_inbound_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let (limit, offset) = page_of(p);
+    let items = app.db().with(&root, |conn| messaging::inbound_list(conn, limit, offset))?;
+    to_plain(trim_page(items, (limit, offset)))
+}
+
+/// 入站认领：多窗口同库都收到 msg-inbound 时先认领者跑 AI 环，其余跳过
+fn msg_inbound_claim(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let conversation_id = param_i64(p, "conversation_id")?;
+    to_plain(json!({ "claimed": messaging::claim(&root, conversation_id) }))
+}
+
+/// 回复发回渠道（AI 环收尾调用）：载荷只有回复文本本身（零采集红线）
+fn msg_reply(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let channel_id = param_str(p, "channel_id")?;
+    let conversation_id = param_i64(p, "conversation_id")?;
+    let text = param_str(p, "text")?;
+    messaging::send_reply(app, home, &root, &channel_id, conversation_id, &text)?;
+    to_plain(json!({ "sent": true }))
 }
 
 /// feedback_submit → feishu::submit（无 root：反馈不落库面，只进 $NOVA_HOME outbox）
@@ -2014,6 +2170,15 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("todo_delete", todo_delete);
     // 反馈收口（T-106：无 root，凭据内置，载荷零采集）
     put("feedback_submit", feedback_submit);
+    // 消息通道（T-107 A1）
+    put("msg_channels", msg_channels);
+    put("msg_channel_upsert", msg_channel_upsert);
+    put("msg_channel_delete", msg_channel_delete);
+    put("msg_channel_test", msg_channel_test);
+    put("msg_channel_toggle", msg_channel_toggle);
+    put("msg_inbound_list", msg_inbound_list);
+    put("msg_inbound_claim", msg_inbound_claim);
+    put("msg_reply", msg_reply);
     // Projects 读面
     put("project_list", project_list);
     put("project_get", project_get);
@@ -2259,6 +2424,137 @@ mod tests {
         assert_eq!(err_code(&response), SHELL_BOUND);
         let response = call(&app, &home, "check_update", json!({}));
         assert_eq!(err_code(&response), SHELL_BOUND);
+    }
+
+    // ---------- 消息通道（T-107 A1）：命令面 ----------
+
+    /// 钥匙串是跨测试进程全局的：通道 id 带 pid 防并行测试互踩（delete 的随档清会误伤别的用例）
+    fn uniq(prefix: &str) -> String {
+        format!("{prefix}-{}", std::process::id())
+    }
+
+    fn seed_channel(home: &Path, id: &str, kind: &str, enabled: bool) {
+        let response = call(&App::new(), home, "msg_channel_upsert", json!({
+            "channel": { "id": id, "kind": kind, "name": "测试通道", "enabled": enabled },
+            "credentials": { "app_id": "cli_x", "app_secret": "sec" },
+        }));
+        assert!(response["ok"].as_bool().unwrap(), "upsert 失败：{response}");
+    }
+
+    /// msg_* 测试都碰系统钥匙串：Windows 凭据管理器并发写读有竞争（实测并行下
+    /// set 后立刻 get 偶发读空），互斥串行化钥匙串面，测试其余部分照常并行
+    fn msg_tests_lock() -> std::sync::MutexGuard<'static, ()> {
+        use std::sync::Mutex;
+        static KEYRING_LOCK: Mutex<()> = Mutex::new(());
+        match KEYRING_LOCK.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    #[test]
+    fn msg_channel_surface_lists_without_leaking_credentials() {
+        let _g = msg_tests_lock();
+        let home = temp_dir("msg-cmd-home");
+        let chf = uniq("chf");
+        seed_channel(&home, &chf, "feishu", true);
+        let app = App::new();
+        let response = call(&app, &home, "msg_channels", json!({}));
+        let channel = &response["result"]["channels"][0];
+        assert_eq!(channel["id"], chf);
+        assert_eq!(channel["kind_label"], "飞书机器人");
+        assert_eq!(channel["configured"], true);
+        let raw = serde_json::to_string(&response).unwrap();
+        assert!(!raw.contains("cli_x") && !raw.contains("sec"), "凭据明文不得出现在任何回包里");
+    }
+
+    #[test]
+    fn msg_channel_upsert_rejects_bad_input_and_keeps_credentials_on_update() {
+        let _g = msg_tests_lock();
+        let home = temp_dir("msg-cmd-bad");
+        let chf = uniq("chf");
+        seed_channel(&home, &chf, "feishu", true);
+        let app = App::new();
+        // 不完整凭据 = 拒绝（保留旧凭据语义不受影响）
+        let response = call(&app, &home, "msg_channel_upsert", json!({
+            "channel": { "id": "ch2", "kind": "qq", "name": "x", "enabled": false },
+            "credentials": { "app_id": "a", "app_secret": "" },
+        }));
+        assert_eq!(err_code(&response), INVALID_PARAMS);
+        // 未知渠道 = 拒绝
+        let response = call(&app, &home, "msg_channel_upsert", json!({
+            "channel": { "id": "ch3", "kind": "hack", "name": "x", "enabled": false },
+        }));
+        assert_eq!(err_code(&response), INVALID_PARAMS);
+        // 更新（无 credentials 参数）= 保留已存凭据
+        let response = call(&app, &home, "msg_channel_upsert", json!({
+            "channel": { "id": chf, "kind": "feishu", "name": "改名", "enabled": false },
+        }));
+        assert_eq!(response["result"]["channels"][0]["name"], "改名");
+        assert_eq!(response["result"]["channels"][0]["configured"], true, "凭据保留");
+        assert_eq!(response["result"]["channels"][0]["status"], "已停用");
+    }
+
+    #[test]
+    fn msg_channel_delete_clears_keychain_and_stops() {
+        let _g = msg_tests_lock();
+        let home = temp_dir("msg-cmd-del");
+        let chf = uniq("chf");
+        seed_channel(&home, &chf, "feishu", false);
+        let app = App::new();
+        assert!(call(&app, &home, "msg_channel_delete", json!({ "id": chf }))["ok"].as_bool().unwrap());
+        assert!(call(&app, &home, "msg_channels", json!({}))["result"]["channels"].as_array().unwrap().is_empty());
+        let response = call(&app, &home, "msg_channel_delete", json!({ "id": "ghost" }));
+        assert_eq!(err_code(&response), BUSINESS);
+    }
+
+    #[test]
+    fn msg_channel_test_reports_missing_credentials_and_detect_errors() {
+        let _g = msg_tests_lock();
+        let home = temp_dir("msg-cmd-test");
+        let app = App::new();
+        let chf = uniq("chf");
+        seed_channel(&home, &chf, "feishu", true);
+        // 无本地假端点：凭据校验必然失败，但命令面返回结构化 {ok,message}（不炸、不挂）
+        let response = call(&app, &home, "msg_channel_test", json!({ "id": chf }));
+        let ok = response["result"]["ok"].as_bool();
+        let message = response["result"]["message"].as_str().unwrap_or("").to_string();
+        assert!(ok.is_some(), "test 永远返回 ok/message 形状：{response}");
+        assert!(!message.is_empty());
+        let response = call(&app, &home, "msg_channel_test", json!({ "id": "ghost" }));
+        assert_eq!(err_code(&response), BUSINESS);
+    }
+
+    #[test]
+    fn msg_inbound_surface_requires_authorization_and_lists_and_claims() {
+        let dir = temp_dir("msg-cmd-inbound");
+        let app = build_vault(&dir);
+        let home = temp_dir("msg-cmd-inbound-home");
+        let root = root_of(&dir);
+        // 未授权 root 拒绝（B4）
+        let response = call(&app, &home, "msg_inbound_list", json!({ "root": "D:/elsewhere" }));
+        assert_eq!(err_code(&response), BUSINESS);
+        let response = call(&app, &home, "msg_reply", json!({ "root": "D:/elsewhere", "channel_id": "x", "conversation_id": 1, "text": "hi" }));
+        assert_eq!(err_code(&response), BUSINESS);
+        // 已授权但无数据 = 空清单
+        let response = call(&app, &home, "msg_inbound_list", json!({ "root": root, "limit": 10, "offset": 0 }));
+        assert!(response["result"].as_array().unwrap().is_empty());
+        // 认领：首次 true、重复 false；未授权 root 拒绝
+        let response = call(&app, &home, "msg_inbound_claim", json!({ "root": root, "conversation_id": 42 }));
+        assert_eq!(response["result"]["claimed"], true);
+        let response = call(&app, &home, "msg_inbound_claim", json!({ "root": root, "conversation_id": 42 }));
+        assert_eq!(response["result"]["claimed"], false);
+        let response = call(&app, &home, "msg_inbound_claim", json!({ "root": "D:/elsewhere", "conversation_id": 1 }));
+        assert_eq!(err_code(&response), BUSINESS);
+    }
+
+    #[test]
+    fn msg_reply_reports_missing_conversation_mapping() {
+        let dir = temp_dir("msg-cmd-reply");
+        let app = build_vault(&dir);
+        let home = temp_dir("msg-cmd-reply-home");
+        let response = call(&app, &home, "msg_reply", json!({ "root": root_of(&dir), "channel_id": "no-such", "conversation_id": 999, "text": "hi" }));
+        assert_eq!(err_code(&response), BUSINESS, "未入库的会话回复明确报错：{response}");
     }
 
     #[test]

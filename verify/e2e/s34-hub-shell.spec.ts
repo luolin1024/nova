@@ -178,10 +178,13 @@ test('s34 信息中心壳 + T-113 打磨', async ({}, testInfo) => {
     expect(await page.evaluate(`!!document.querySelector('[aria-label="添加GitHub源"]')`), 'GitHub 添加表单就位').toBeTruthy()
 
     // ---- T-113①：主页编辑卡片 popover ↑↓ tooltip + 命中区 ----
-    await page.evaluate(`document.querySelector('[aria-label="工作模式"] button[aria-label="知识库"], [aria-label="知识库"]')?.click()`)
+    // 主页 = 顶栏贡献区「主页」钮（HOME_CONTRIBUTION 恒在，单实例工具标签）——真用户路径直达。
+    // 不能点「知识库」：语义是聚焦笔记标签（store.focusDocTab），boot 兜底已开主页.md 时
+    // HomeView 永不挂载（幽灵切库修复 6adb958 后实测踩坑：按钮不出现，until 静默 null）。
+    await page.evaluate(`document.querySelector('[aria-label="工作模式"] button[aria-label="主页"]')?.click()`)
     // 按文本精确命中「编辑卡片」：页面上其他 aria-expanded 按钮（如信息中心壳页签）DOM 序在前，
-    // document.querySelector 首个命中会点错开关（实测踩坑）。
-    await until(page, `!![...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '编辑卡片')`, 15000, 300)
+    // document.querySelector 首个命中会点错开关（实测踩坑）。按钮到位必须显式断言（不再静默放行）。
+    expect(await until(page, `!![...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '编辑卡片')`, 15000, 300), '主页视图挂载且编辑卡片按钮就位').toBeTruthy()
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '编辑卡片')?.click()`)
     const pop = `[aria-label="卡片显隐与排序"]`
     expect(await until(page, `!!document.querySelector('${pop}')`), '编辑卡片 popover 打开').toBeTruthy()

@@ -83,6 +83,9 @@ rmcp = { version = "3.12.1", features = ["server", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "io-std", "macros"] }
 # 阅读视图（PRD 修订六）：HTML 解析与正文提取（html5ever 标准封装）；相对 href 补全复用 ureq 自带的 url
 scraper = "0.26"
+# 消息通道（T-107 A1）：飞书/QQ 官方长连接 WebSocket 客户端（同步 API，与 sidecar 的线程模型同构；
+# 假服务 E2E 走 ws:// 明文，真端点默认 wss）
+tungstenite = { version = "0.24", default-features = false, features = ["handshake", "native-tls"] }
 ego-tree = "0.11" # scraper 不再导出 ego_tree：块/行内走树直接用它的 NodeRef（与 scraper 同版零增量编译）
 url = "2"
 

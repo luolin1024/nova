@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react'
 import { aiRetrieveCancellable, backend, onVaultEvent, type NoteInfo, type NoteRef, type TagCount } from './lib/backend'
+import { subscribeInbound } from './lib/messaging'
 import { diffPieces } from './lib/diff'
 import { escapeLayer } from './lib/escapeChain'
 import { getCloudStatus, subscribeCloudStatus } from './lib/cloudStatus'
@@ -478,6 +479,8 @@ function Shell() {
       unsubs.push(await onVaultEvent('vault-index-done', p => p.message && toast(p.message)))
       unsubs.push(await backend.onWebState(onWebState))
       unsubs.push(await backend.onWebToast(toast))
+      // 消息通道（T-107 A1）：渠道入站消息 → 现有对话环跑 AI → 回复发回渠道（串行队列在 messaging.ts）
+      unsubs.push(await subscribeInbound())
       if (disposed) return unsubs.forEach(u => u())
       void boot().then(() => {
         // 遥测默认开（负责人 2026-12-14 修订硬规则 9④）：首启未做过选择（consent=null）即应用默认开；

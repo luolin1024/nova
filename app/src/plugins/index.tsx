@@ -8,6 +8,7 @@ import type { ReactNode } from 'react'
 import * as projects from './official.projects'
 import * as automation from './official.automation'
 import * as hub from './official.hub'
+import * as messaging from './official.messaging'
 import * as picgo from './official.picgo'
 
 /** 装配完成的一条官方插件：目录条目 + 运行时贡献（manifest 取所在目录的随包清单） */
@@ -34,6 +35,7 @@ const MODULES: Record<string, PluginModule> = {
   'official.projects': projects,
   'official.automation': automation,
   'official.hub': hub,
+  'official.messaging': messaging,
   'official.picgo': picgo,
 }
 

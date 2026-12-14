@@ -24,6 +24,7 @@ pub mod graph;
 pub mod index;
 pub mod logging;
 pub mod mcp;
+pub mod messaging;
 pub mod notes;
 pub mod orchestrator;
 pub mod plugin;

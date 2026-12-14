@@ -119,6 +119,8 @@ pub struct AppSettings {
     pub agents_enabled: Vec<String>,
     /// 默认运行时（会话 runtime 列 NULL 时跟随）；None = 内置 pi-sdk。必须在 agents_enabled 里
     pub agent_default_runtime: Option<String>,
+    /// 消息通道（T-107）：用户自配的 IM 机器人档案清单；凭据在钥匙串（msg-key:<id>）
+    pub channels: Vec<ChannelConfig>,
 }
 
 
@@ -217,8 +219,36 @@ pub struct TabLayout {
     pub split_active: Option<String>,
 }
 
-/// bundled 官方插件 id（ADR-056：Projects/Automation 两件；与前端 `lib/pluginRegistry.ts` 目录一致；Learning 已移除 T-105）
-pub const OFFICIAL_PLUGIN_IDS: [&str; 2] = ["official.projects", "official.automation"];
+/// bundled 官方插件 id（ADR-056；与前端 `lib/pluginRegistry.ts` 目录一致；Learning 已移除 T-105）
+pub const OFFICIAL_PLUGIN_IDS: [&str; 3] = ["official.projects", "official.automation", "official.messaging"];
+
+/// 一条消息通道（T-107 A1）：用户自配的 IM 机器人凭据档案。凭据（app_id/app_secret）不进
+/// 设置文件——按通道 id 分存系统钥匙串（`messaging.rs` 的 `msg-key:<id>` 口径），删除通道时随档清
+#[derive(TS, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChannelConfig {
+    pub id: String,
+    /// 渠道类型：feishu / qq / wecom / mp / wxpersonal（后三种 A2 实现，登记位先留）
+    pub kind: String,
+    pub name: String,
+    pub enabled: bool,
+    pub created_at: i64,
+    /// 最近一次收到入站消息的时间（后台线程登记；None = 从未）
+    pub last_active_at: Option<i64>,
+}
+
+impl Default for ChannelConfig {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            kind: "feishu".to_string(),
+            name: String::new(),
+            enabled: false,
+            created_at: 0,
+            last_active_at: None,
+        }
+    }
+}
 
 /// 账号域设置。API 地址是配置常量（PRD server.api_base：注入、禁硬编码），占位默认由负责人后续填真值
 #[derive(TS, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -289,6 +319,7 @@ impl Default for AppSettings {
             agents_found: Vec::new(),
             agents_enabled: Vec::new(),
             agent_default_runtime: None,
+            channels: Vec::new(),
         }
     }
 }
@@ -424,6 +455,26 @@ impl AppSettings {
             self.active_embed_model_id = None;
         }
         self.ai_profiles.clear();
+        // 消息通道（T-107）：渠道枚举外的条目剔除；字段修剪、名字兜底、id 去重补位（与 ai_connections 同法）
+        self.channels.retain_mut(|c| {
+            c.kind = c.kind.trim().to_string();
+            crate::messaging::CHANNEL_KINDS.contains(&c.kind.as_str())
+        });
+        let mut seen_ch = std::collections::HashSet::new();
+        for (i, c) in self.channels.iter_mut().enumerate() {
+            c.id = c.id.trim().to_string();
+            if c.id.is_empty() || !seen_ch.insert(c.id.clone()) {
+                let mut n = i + 1;
+                while !seen_ch.insert(format!("ch{n}")) {
+                    n += 1;
+                }
+                c.id = format!("ch{n}");
+            }
+            c.name = c.name.trim().to_string();
+            if c.name.is_empty() {
+                c.name = crate::messaging::kind_label(&c.kind);
+            }
+        }
         // 编辑器偏好（条 12）：越界夹回默认区间；字体族只去首尾空白（自定义栈原样信任）
         self.editor_font_size = self.editor_font_size.clamp(12.0, 28.0);
         self.editor_line_height = self.editor_line_height.clamp(1.2, 3.0);
@@ -673,6 +724,8 @@ pub fn set_dir(dir: &std::path::Path, settings: AppSettings) -> Res<AppSettings>
     keep_authorized_recent(&mut settings, &persisted);
     // MCP 配置只由 `mcp::*` 命令维护：前端整对象保存原样保留这一段，避免旧前端数据抹掉 Server 列表
     preserve_mcp(&mut settings, &persisted);
+    // 消息通道（T-107）同理：只由 msg_channel_* 命令维护，整对象保存不回抹
+    preserve_channels(&mut settings, &persisted);
     // 连接删除 → 钥匙串随连清 Key（凭据/模型分离 T-109）：按差集清，失败不拦保存
     let removed: Vec<String> = persisted
         .ai_connections
@@ -695,6 +748,13 @@ pub fn set(handle: &tauri::AppHandle, settings: AppSettings) -> Res<AppSettings>
 /// MCP 段的后端权威保留（纯函数，测试直接用）
 fn preserve_mcp(incoming: &mut AppSettings, persisted: &AppSettings) {
     incoming.mcp = persisted.mcp.clone();
+}
+
+/// 消息通道段的后端权威保留（T-107）：channels 只由 `msg_channel_*` 命令维护（凭据在钥匙串，
+/// 通道增删/启停即时生效），前端整对象保存（布局/偏好等）不得抹掉——与 preserve_mcp 同理。
+/// 整个保存管线里没有第二条写 channels 的路，直替换即可
+fn preserve_channels(incoming: &mut AppSettings, persisted: &AppSettings) {
+    incoming.channels = persisted.channels.clone();
 }
 
 /// MCP 段的整段读取（`mcp::*` 命令用）；与整对象保存共用一把锁
@@ -750,6 +810,30 @@ pub fn remember_vault(handle: &tauri::AppHandle, root: &str) -> Res<()> {
     remember_vault_dir(&config_dir(handle)?, root)
 }
 
+/// dir 形态的通道档案整段保存（nova-core sidecar / dispatch 的 msg_channel_* 命令用）：
+/// 读出整文件、只替换 channels 段、原子写回；upsert 时机不填 created_at/last_active_at 时保留旧值。
+/// 已停用的通道被删除时 `removed` 由调用方（messaging.rs）清钥匙串——这里只管设置文件
+pub fn save_channels_dir(dir: &std::path::Path, channels: Vec<ChannelConfig>) -> Res<Vec<ChannelConfig>> {
+    let _guard = lock(&LOCK);
+    let path = dir.join("settings.json");
+    let mut settings = read_file(&path)?;
+    settings.channels = channels;
+    let settings = settings.sanitize();
+    write_file(&path, &settings)?;
+    Ok(settings.channels)
+}
+
+/// 登记通道最近活动时间（messaging.rs 入站线程调用；低频事件，整文件读改写可接受）
+pub fn touch_channel_dir(dir: &std::path::Path, channel_id: &str, ts: i64) -> Res<()> {
+    let _guard = lock(&LOCK);
+    let path = dir.join("settings.json");
+    let mut settings = read_file(&path)?;
+    if let Some(c) = settings.channels.iter_mut().find(|c| c.id == channel_id) {
+        c.last_active_at = Some(ts);
+    }
+    write_file(&path, &settings)
+}
+
 #[tauri::command]
 pub async fn get_settings(handle: tauri::AppHandle) -> Result<AppSettings, String> {
     state::blocking(handle.clone(), move |_| load(&handle)).await
@@ -794,6 +878,24 @@ mod tests {
         s.agent_default_runtime = Some(" pi ".into());
         let s = s.sanitize();
         assert_eq!(s.agent_default_runtime.as_deref(), Some("pi"), "enabled 内的默认运行时保留");
+    }
+
+    /// T-107 A1：channels 段的 schema 容错——未知 kind 剔除、字段修剪、名字兜底、id 去重补位
+    #[test]
+    fn channels_sanitize_keeps_known_kinds_and_dedupes_ids() {
+        let mut s = AppSettings::default();
+        s.channels = vec![
+            ChannelConfig { id: "f1".into(), kind: "feishu".into(), name: "  飞书小助 ".into(), enabled: true, created_at: 7, last_active_at: Some(9) },
+            ChannelConfig { id: "bad".into(), kind: "hack".into(), name: "".into(), enabled: true, created_at: 8, last_active_at: None },
+            ChannelConfig { id: "".into(), kind: "qq".into(), name: "".into(), enabled: false, created_at: 0, last_active_at: None },
+            ChannelConfig { id: "f1".into(), kind: "qq".into(), name: "撞名".into(), enabled: false, created_at: 0, last_active_at: None },
+        ];
+        let s = s.sanitize();
+        assert_eq!(s.channels.len(), 3, "未知 kind 剔除");
+        assert_eq!(s.channels[0].name, "飞书小助");
+        assert_eq!(s.channels[1].id, "ch2", "空 id 补位避开已占用");
+        assert_eq!(s.channels[1].name, "QQ 机器人", "名字兜底用渠道标签");
+        assert_eq!(s.channels[2].id, "ch3", "撞名条目补位");
     }
 
     #[test]
