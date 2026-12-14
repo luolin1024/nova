@@ -1,0 +1,77 @@
+"b/docs/review/2026-12-02-W4/345/210/206/344/272/253/351/223/276/346/216/245/351/252/214/346/224/266.md"
+  53b2329586545b41 1-19
+app/src-tauri/src/cloud_sync.rs
+  92bf08b8fdf7f5ac 43,169
+app/src-tauri/src/lib.rs
+  92bf08b8fdf7f5ac 16,189-192
+app/src-tauri/src/share.rs
+  92bf08b8fdf7f5ac 1-254
+app/src/App.tsx
+  92bf08b8fdf7f5ac 70,83,450-477,692-698,851-855
+app/src/components/DocBar.tsx
+  92bf08b8fdf7f5ac 7-9,12-13,36-47
+  53b2329586545b41 48-49
+app/src/components/SharePanel.tsx
+  92bf08b8fdf7f5ac 1-221
+app/src/lib/backend.ts
+  92bf08b8fdf7f5ac 7,739-756
+app/src/lib/share.test.ts
+  92bf08b8fdf7f5ac 1-54
+app/src/lib/share.ts
+  92bf08b8fdf7f5ac 1-55
+HANDOFF.md
+  92bf08b8fdf7f5ac 31-32
+server/Cargo.lock
+  53b2329586545b41 20-31,285-295,342-356,393-398,512-520,622-632,946-962,1015,1023,1036-1041,1183-1221,1285-1290,1300-1318,1611-1616,1863-1886,1943-1951,2160-2165,2193-2198,2327-2338
+server/Cargo.toml
+  92bf08b8fdf7f5ac 36-38
+server/migrations/0004_shares.sql
+  92bf08b8fdf7f5ac 1-15
+server/README.md
+  92bf08b8fdf7f5ac 24-33,101-104,112-113,116
+server/src/middleware.rs
+  92bf08b8fdf7f5ac 13,126-129,152-164
+server/src/rate_limit.rs
+  92bf08b8fdf7f5ac 16-17
+server/src/routes/mod.rs
+  92bf08b8fdf7f5ac 3
+server/src/routes/share.rs
+  92bf08b8fdf7f5ac 1-397
+server/src/state.rs
+  92bf08b8fdf7f5ac 18,70-73
+server/tests/share_flow.rs
+  92bf08b8fdf7f5ac 1-377
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "6abba302246b47214139665aa720a503dde1de55",
+  "prompts": {
+    "92bf08b8fdf7f5ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b11d14ef-acb7-4d44-ae61-ed7a8e1f2d8f",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1530,
+      "total_deletions": 30,
+      "accepted_lines": 4141,
+      "overriden_lines": 0
+    },
+    "53b2329586545b41": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 237,
+      "total_deletions": 0,
+      "accepted_lines": 237,
+      "overriden_lines": 0
+    }
+  }
+}

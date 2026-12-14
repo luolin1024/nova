@@ -1,0 +1,45 @@
+app/src-tauri/capabilities/default.json
+  5e3b3acc4efc5715 7
+app/src-tauri/src/graph.rs
+  5e3b3acc4efc5715 56
+app/src-tauri/src/lib.rs
+  5e3b3acc4efc5715 20-69,104,108-110,112-114
+app/src-tauri/src/notes.rs
+  5e3b3acc4efc5715 97-109,160-162,178,337-359
+app/src-tauri/src/search.rs
+  5e3b3acc4efc5715 141,147,153,159
+app/src-tauri/src/settings.rs
+  5e3b3acc4efc5715 139-141,146-154,181-197
+app/src-tauri/src/state.rs
+  5e3b3acc4efc5715 3,13,58-62,68-73,107-108,206-293
+app/src-tauri/src/util.rs
+  5e3b3acc4efc5715 209-244
+app/src-tauri/src/vault.rs
+  5e3b3acc4efc5715 80-81,278-281,359-365,370,376,382,388,394,400,406,709-722
+app/src-tauri/src/versions.rs
+  5e3b3acc4efc5715 120,126,132,138
+app/src-tauri/tauri.conf.json
+  5e3b3acc4efc5715 23-24
+app/src/lib/backend.ts
+  5e3b3acc4efc5715 429,434,453,462,466,470
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "c69100a0ca446ce675a95edbab00a36c5074d190",
+  "prompts": {
+    "5e3b3acc4efc5715": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22b72-d1a9-73be-ad7d-2d0065a33872",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 317,
+      "total_deletions": 0,
+      "accepted_lines": 317,
+      "overriden_lines": 0
+    }
+  }
+}

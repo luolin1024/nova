@@ -1,0 +1,29 @@
+app/src-tauri/src/orchestrator.rs
+  ccefe99af5f1e864 772-773,1113,1115,1469-1472
+app/src/components/RunPanel.tsx
+  ccefe99af5f1e864 5,519
+app/src/lib/orchestrator.test.ts
+  ccefe99af5f1e864 5
+app/src/lib/orchestrator.ts
+  ccefe99af5f1e864 43,123,125-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "f5b3696d9acc49aaa492cacdae7d73d46760bc38",
+  "prompts": {
+    "ccefe99af5f1e864": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 15,
+      "total_deletions": 0,
+      "accepted_lines": 15,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,73 @@
+"b/docs/review/2026-12-08-/347/274/226/350/276/221/345/242/236/345/274/272/346/211/271/351/252/214/346/224/266.md"
+  ff06e7815b2fa93e 1-24
+app/package.json
+  ff06e7815b2fa93e 13
+app/pnpm-lock.yaml
+  ff06e7815b2fa93e 11-13
+app/src-tauri/src/attachments.rs
+  ff06e7815b2fa93e 1-244
+app/src-tauri/src/index.rs
+  ff06e7815b2fa93e 24-27,242-284,371-385,389,391,829-869
+app/src-tauri/src/lib.rs
+  ff06e7815b2fa93e 9,213-236,256-259
+app/src-tauri/src/settings.rs
+  ff06e7815b2fa93e 67-72,125-126,146-151,398-410
+app/src-tauri/src/state.rs
+  ff06e7815b2fa93e 375,405-406
+app/src-tauri/src/util.rs
+  ff06e7815b2fa93e 234-236,239-240
+app/src-tauri/src/vault.rs
+  ff06e7815b2fa93e 248-264,269,296,298,316,318-344,347-355,895-920
+app/src-tauri/tauri.conf.json
+  ff06e7815b2fa93e 25-26
+app/src/App.tsx
+  ff06e7815b2fa93e 112,439-441,1035-1039,1110-1112
+app/src/components/editorWiki.ts
+  ff06e7815b2fa93e 5,8,104
+app/src/components/MarkdownEditor.tsx
+  ff06e7815b2fa93e 3,8-9,19-21,102-109,129-130,163-226,243,269-278,299-319,411-412,418-429,438-439,448,547-572,583-688,711-712,754-755,825-828,893-894,1094-1174
+app/src/components/settings/shared.tsx
+  ff06e7815b2fa93e 37,49-50,55
+app/src/components/SettingsDialog.tsx
+  ff06e7815b2fa93e 484-508
+app/src/components/SplitPane.tsx
+  ff06e7815b2fa93e 15-18,36,178-181
+app/src/lib/assets.test.ts
+  ff06e7815b2fa93e 1-55
+app/src/lib/assets.ts
+  ff06e7815b2fa93e 1-76
+app/src/lib/backend.ts
+  ff06e7815b2fa93e 162-165,760-761,940-957
+app/src/lib/links.test.ts
+  ff06e7815b2fa93e 4,31-54
+app/src/lib/links.ts
+  ff06e7815b2fa93e 1,4,7-8,13-35,113-120,122,124
+app/src/lib/store.ts
+  ff06e7815b2fa93e 190-191,1447-1448
+verify/e2e/s17-md-links.spec.ts
+  ff06e7815b2fa93e 1-146
+verify/e2e/s18-images.spec.ts
+  ff06e7815b2fa93e 1-241
+verify/e2e/s19-editor.spec.ts
+  ff06e7815b2fa93e 1-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "b0e0b1d27f0bbf4929d3d2d797ff9c5c32b3b750",
+  "prompts": {
+    "ff06e7815b2fa93e": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1624,
+      "total_deletions": 0,
+      "accepted_lines": 1624,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,29 @@
+docs/architecture/current-state.md
+  5e2223abb2d1a586 1-63
+docs/architecture/IMPLEMENTATION-PROGRESS.md
+  5e2223abb2d1a586 1-37
+docs/architecture/migration-plan.md
+  5e2223abb2d1a586 1-53
+docs/architecture/target-architecture.md
+  5e2223abb2d1a586 1-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "e162bed89f6f5a50c7a75a51f6dbbffe9ee8dca7",
+  "prompts": {
+    "5e2223abb2d1a586": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 191,
+      "total_deletions": 0,
+      "accepted_lines": 191,
+      "overriden_lines": 0
+    }
+  }
+}

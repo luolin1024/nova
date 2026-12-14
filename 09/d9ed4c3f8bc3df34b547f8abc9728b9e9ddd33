@@ -1,0 +1,51 @@
+"b/docs/review/2026-12-06-PlaywrightE2E/346/211/271/351/252/214/346/224/266.md"
+  dbc846a8734b75e9 1-24
+app/package.json
+  dbc846a8734b75e9 24,30
+app/pnpm-lock.yaml
+  dbc846a8734b75e9 39-41,57-59,478-482,1403-1412,2632-2635,3615-3620
+verify/e2e/helpers.ts
+  dbc846a8734b75e9 1-255
+verify/e2e/playwright.config.ts
+  dbc846a8734b75e9 1-32
+verify/e2e/README.md
+  dbc846a8734b75e9 1-47
+verify/e2e/s1-first-launch.spec.ts
+  dbc846a8734b75e9 1-40
+verify/e2e/s2-editing.spec.ts
+  dbc846a8734b75e9 1-117
+verify/e2e/s3-search-graph.spec.ts
+  dbc846a8734b75e9 1-84
+verify/e2e/s4-ai-gateway.spec.ts
+  dbc846a8734b75e9 1-126
+verify/e2e/s5-research.spec.ts
+  dbc846a8734b75e9 1-93
+verify/e2e/s6-skills-slash.spec.ts
+  dbc846a8734b75e9 1-98
+verify/e2e/s7-versions.spec.ts
+  dbc846a8734b75e9 1-79
+verify/e2e/s8-restart-recovery.spec.ts
+  dbc846a8734b75e9 1-125
+verify/e2e/teardown.ts
+  dbc846a8734b75e9 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "09d9ed4c3f8bc3df34b547f8abc9728b9e9ddd33",
+  "prompts": {
+    "dbc846a8734b75e9": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1169,
+      "total_deletions": 0,
+      "accepted_lines": 1169,
+      "overriden_lines": 0
+    }
+  }
+}

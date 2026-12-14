@@ -1,0 +1,77 @@
+app/src/styles/editor.css
+  5d19844614e24c45 498
+TASKS.md
+  5d19844614e24c45 127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "a2bf6d99c8c70c469ab1715524ba8e23752c452d",
+  "prompts": {
+    "39352c0a245b6812": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25fb1-7f60-73f2-91e8-be700d7f4b8d",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1765,
+      "total_deletions": 343,
+      "accepted_lines": 4027,
+      "overriden_lines": 16
+    },
+    "3b3418988920cfd7": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25f95-3676-723a-857a-697b49e39ea5",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 365,
+      "total_deletions": 783,
+      "accepted_lines": 6079,
+      "overriden_lines": 11
+    },
+    "51b1024a7f3f38c0": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25fcc-db1d-73b5-bb38-814e14ecadd1",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 59,
+      "total_deletions": 14,
+      "accepted_lines": 53,
+      "overriden_lines": 0
+    },
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 137,
+      "total_deletions": 1294,
+      "accepted_lines": 726,
+      "overriden_lines": 0
+    },
+    "e325ec3ad70ac510": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25fcc-daed-7759-a82f-cf092dcf5b82",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 2,
+      "accepted_lines": 0,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,68 @@
+docs/01-market-brief.md
+  204bd5ba643f5631 1-174
+docs/02-product-spec.md
+  0a266d884e93a0a0 1-301
+docs/02b-arch-sec-review.md
+  195760b18cfda0c6 1-417
+docs/03-analytics-spec.md
+  204bd5ba643f5631 1-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "f75eb56cdac15e340793fbcd9323c98b51fb341b",
+  "prompts": {
+    "0a266d884e93a0a0": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22b14-0b03-77ab-a731-840215989939",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 309,
+      "total_deletions": 8,
+      "accepted_lines": 301,
+      "overriden_lines": 0
+    },
+    "195760b18cfda0c6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d121150d-d55a-4713-8d2b-f3302f2939e9",
+        "model": "glm-5.4"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 451,
+      "total_deletions": 34,
+      "accepted_lines": 417,
+      "overriden_lines": 0
+    },
+    "571951d4a3c67147": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22b14-0b79-70f5-ba02-596261aac38d",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 11,
+      "total_deletions": 11,
+      "accepted_lines": 0,
+      "overriden_lines": 10
+    },
+    "204bd5ba643f5631": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 306,
+      "total_deletions": 0,
+      "accepted_lines": 306,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,33 @@
+app/src/App.tsx
+  0d2025964fb38885 1301,1303
+app/src/components/RightRail.tsx
+  0d2025964fb38885 10-13,37-39,55
+app/src/components/TabStrip.tsx
+  0d2025964fb38885 259-271
+app/src/lib/store.ts
+  0d2025964fb38885 1338-1339
+CONTEXT.md
+  0d2025964fb38885 57
+verify/e2e/s22-knowledge-columns.spec.ts
+  0d2025964fb38885 212-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "aa68ab9c21a23c0b68eeb30c5954402b1ae9f94f",
+  "prompts": {
+    "0d2025964fb38885": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 40,
+      "total_deletions": 0,
+      "accepted_lines": 40,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,39 @@
+"b/docs/review/2026-12-05-/346/235/203/347/233/212/346/204/237/347/237/245/346/211/271/351/252/214/346/224/266.md"
+  8bd595cd41e01058 1-13
+app/src-tauri/src/account.rs
+  8bd595cd41e01058 302-325,460-466,587-596,857-924
+app/src-tauri/src/ai/relay.rs
+  8bd595cd41e01058 239-243,251-253,933-941
+app/src-tauri/src/lib.rs
+  8bd595cd41e01058 268
+app/src/components/settings/AccountSection.tsx
+  8bd595cd41e01058 8,15-16,34-35,65-82,226-233
+app/src/lib/account.test.ts
+  8bd595cd41e01058 11-12,14,143-211
+app/src/lib/account.ts
+  8bd595cd41e01058 98-158
+app/src/lib/backend.ts
+  8bd595cd41e01058 4,957-961
+app/src/lib/store.ts
+  8bd595cd41e01058 21,26,1536-1553
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "18dd2de9a7d7fd01d35bb8e73a4d6029c7c0cf50",
+  "prompts": {
+    "8bd595cd41e01058": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 330,
+      "total_deletions": 0,
+      "accepted_lines": 330,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,52 @@
+app/src-tauri/src/index.rs
+  ee43d75339382b48 770-771
+app/src/App.tsx
+  ee43d75339382b48 466,468,470,473-476,483,497
+app/src/components/MarkdownEditor.tsx
+  ee43d75339382b48 12,15-41,44-50,87-89,91,205-210,424-445,447-448,466-475,512-513,518,521-522,609-653,658,661,668-675,698-743
+app/src/components/OutlineFloat.tsx
+  ee43d75339382b48 25-26
+app/src/components/SettingsDialog.tsx
+  ee43d75339382b48 3-4,27-40,81-90,123-136,138,152,246-248,264,283-313,315-342,344-510
+app/src/lib/formatExt.ts
+  ee43d75339382b48 1-207
+app/src/lib/links.test.ts
+  ee43d75339382b48 9
+CONTEXT.md
+  ee43d75339382b48 45-49
+HANDOFF.md
+  6cb920f977c0135c 382-394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "dde1f81941f399da3bbde0bbad010e0c3678cd8c",
+  "prompts": {
+    "ee43d75339382b48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6c10230-8303-4f96-a646-7cf59691e48e",
+        "model": "glm-5.4"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 849,
+      "total_deletions": 332,
+      "accepted_lines": 1385,
+      "overriden_lines": 0
+    },
+    "6cb920f977c0135c": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 13,
+      "total_deletions": 0,
+      "accepted_lines": 13,
+      "overriden_lines": 0
+    }
+  }
+}

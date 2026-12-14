@@ -1,0 +1,61 @@
+"b/docs/product-architecture/24-/350/256/276/350/256/241/347/263/273/347/273/237/344/270/216/347/273/204/344/273/266/350/247/204/350/214/203.md"
+  efb67acd8b4a7994 14,60-157,438
+"b/docs/review/2026-12-04-/346/211/223/347/243/250/344/270/203/346/263/242/351/252/214/346/224/266.md"
+  efb67acd8b4a7994 1-23
+"b/docs/review/2026-12-04-N4-/345/244/232/346/255/245/346/243/200/347/264/242/347/216/257/351/252/214/346/224/266.md"
+  efb67acd8b4a7994 1-18
+"b/docs/review/2026-12-04-N4-/345/244/232/346/255/245/346/243/200/347/264/242/347/216/257/351/252/214/350/257/201.md"
+  efb67acd8b4a7994 1-57
+app/package.json
+  efb67acd8b4a7994 16
+app/pnpm-lock.yaml
+  efb67acd8b4a7994 20-22,900-904,2397-2398
+app/src-tauri/capabilities/default.json
+  efb67acd8b4a7994 9
+app/src-tauri/src/ai/mod.rs
+  efb67acd8b4a7994 11,343-357,426-492,494-497,508,512-514,518,523,525-526,528-540,542,796-818,947-948,961-962,1391-1411,1478,1491,1494,1498,1523-1645
+app/src-tauri/src/ai/store.rs
+  efb67acd8b4a7994 234-251,253-255,279,281,301-304,308-312,449,505,512,516,519,522-600
+app/src/components/AiMarkdown.tsx
+  efb67acd8b4a7994 1-161
+app/src/components/AIPanel.tsx
+  efb67acd8b4a7994 5,11-12,57-64,622-642
+app/src/lib/aiMarkdown.test.ts
+  efb67acd8b4a7994 1-87
+app/src/lib/aiMarkdown.ts
+  efb67acd8b4a7994 1-191
+app/src/lib/backend.ts
+  efb67acd8b4a7994 504-508
+app/src/main.tsx
+  efb67acd8b4a7994 4-8
+app/src/styles/editor.css
+  efb67acd8b4a7994 3-4,244,248-249,252,257,272-420
+app/src/styles/tokens.css
+  efb67acd8b4a7994 38-43,187-191
+HANDOFF.md
+  efb67acd8b4a7994 71-79
+verify/mock-ai.js
+  efb67acd8b4a7994 37-41
+verify/n4-check.mjs
+  efb67acd8b4a7994 1-270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "88e7874bb872b2cbd182bca7fd3d04d61c0a5a00",
+  "prompts": {
+    "efb67acd8b4a7994": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1542,
+      "total_deletions": 0,
+      "accepted_lines": 1542,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,25 @@
+"b/docs/product-architecture/31-ADR/346/236/266/346/236/204/345/206/263/347/255/226/350/256/260/345/275/225.md"
+  635d8427a9c40f34 156,1151
+"b/docs/product-architecture/33-/346/217/222/344/273/266/350/247/204/350/214/203.md"
+  635d8427a9c40f34 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "156512c6e4057c5d80f5ad259e276fcbe23726ce",
+  "prompts": {
+    "635d8427a9c40f34": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 70,
+      "total_deletions": 0,
+      "accepted_lines": 70,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,57 @@
+"b/docs/review/2026-12-10-/351/230/266/346/256/2652/347/273/210/351/252/214/346/212/245/345/221/212.md"
+  f792921d505609d5 1-35
+app/src/components/BrowserBar.tsx
+  f792921d505609d5 2,4,9-11,19-22,33-61,105-136,156-210
+app/src/lib/backend.ts
+  f792921d505609d5 12,1158,1160,1184-1208
+app/src/lib/store.ts
+  f792921d505609d5 36,750,759,768-814
+app/src/lib/web.ts
+  f792921d505609d5 24-44,51-58
+app/src/lib/webAnno.test.ts
+  f792921d505609d5 1-31
+desktop/fixtures/annotate.html
+  f792921d505609d5 1-32
+desktop/src/main/annoScript.ts
+  f792921d505609d5 1-309
+desktop/src/main/annotations.test.ts
+  f792921d505609d5 1-89
+desktop/src/main/annotations.ts
+  f792921d505609d5 1-119
+desktop/src/main/browser.ts
+  f792921d505609d5 4-5,30-43,45-46,54-60,95-109,139,151,157,165-166,173-177,180-181,195,211-214,260-261,267-415
+docs/FEATURES.md
+  f792921d505609d5 33
+HANDOFF.md
+  f792921d505609d5 757-768
+TASKS.md
+  f792921d505609d5 129
+verify/archive/probe-reopen-root.mjs
+  f792921d505609d5 1-102
+verify/archive/probe-s32-anno.mjs
+  f792921d505609d5 1-89
+verify/archive/probe-s32-toolbar.mjs
+  f792921d505609d5 1-42
+verify/e2e/s32-annotations.spec.ts
+  f792921d505609d5 1-299
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "fa15331aacfdcc56f5c381c4e97de8065cc4d2ad",
+  "prompts": {
+    "f792921d505609d5": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25f7e-3746-774f-8f72-0ac448da266a",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1601,
+      "total_deletions": 0,
+      "accepted_lines": 1601,
+      "overriden_lines": 0
+    }
+  }
+}

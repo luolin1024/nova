@@ -1,0 +1,25 @@
+app/src-tauri/src/notes.rs
+  45e6330e976e9c0e 316-341,377-397
+app/src-tauri/src/vault.rs
+  45e6330e976e9c0e 3-4,6,18,138-140,152,155-225,235-237,240-241,245-813,816-881,884-907,2187-2302,2960-3039,3041-3044,3076,3080-3086
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "41d745d065a6cffceaae1ccfb6d06ebae439630b",
+  "prompts": {
+    "45e6330e976e9c0e": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 998,
+      "total_deletions": 0,
+      "accepted_lines": 998,
+      "overriden_lines": 0
+    }
+  }
+}

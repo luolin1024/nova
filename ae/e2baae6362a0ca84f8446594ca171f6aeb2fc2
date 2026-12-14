@@ -1,0 +1,29 @@
+"b/docs/review/2026-12-08-/345/223/201/347/211/214/346/215/242/346/240/207.md"
+  a21785162c5a753a 1-12
+app/index.html
+  a21785162c5a753a 5
+app/src/components/Ribbon.tsx
+  a21785162c5a753a 101-104
+HANDOFF.md
+  a21785162c5a753a 267-274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "aee2baae6362a0ca84f8446594ca171f6aeb2fc2",
+  "prompts": {
+    "a21785162c5a753a": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25559-39ca-76e7-8367-e6c415a37a9b",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 25,
+      "total_deletions": 0,
+      "accepted_lines": 25,
+      "overriden_lines": 0
+    }
+  }
+}

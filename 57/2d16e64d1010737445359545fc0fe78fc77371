@@ -1,0 +1,27 @@
+"b/docs/market/2026-12-04-pi-sdk-/350/257/204/344/274/260.md"
+  7e3417d8fcd566b8 9
+"b/docs/market/2026-12-04-pi-sdk-/351/233/206/346/210/220/346/240/270/351/252/214.md"
+  7e3417d8fcd566b8 47
+"b/docs/product-architecture/31-ADR/346/236/266/346/236/204/345/206/263/347/255/226/350/256/260/345/275/225.md"
+  7e3417d8fcd566b8 152,1091
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "572d16e64d1010737445359545fc0fe78fc77371",
+  "prompts": {
+    "7e3417d8fcd566b8": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 4,
+      "total_deletions": 0,
+      "accepted_lines": 4,
+      "overriden_lines": 0
+    }
+  }
+}

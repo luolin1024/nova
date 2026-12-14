@@ -1,0 +1,55 @@
+app/src-tauri/src/settings.rs
+  6bc8d219a500384f 79-80,180
+app/src/App.tsx
+  6bc8d219a500384f 94,128,407,597-598,615,634-635,641-643,970,1018-1019,1032,1228,1242,1249-1250,1340,1586-1588
+app/src/components/DocBar.tsx
+  6bc8d219a500384f 12-13,21,75-83
+app/src/components/LeftSidebar.tsx
+  6bc8d219a500384f 1-2,7,21-22,121,156
+app/src/components/Ribbon.tsx
+  6bc8d219a500384f 91-94
+app/src/components/SearchDialog.tsx
+  6bc8d219a500384f 1-169
+app/src/components/StatusBar.tsx
+  6bc8d219a500384f 17,51
+app/src/components/WindowChrome.tsx
+  6bc8d219a500384f 10,65
+app/src/lib/backend.ts
+  6bc8d219a500384f 171-173
+app/src/lib/escapeChain.test.ts
+  6bc8d219a500384f 9,22
+app/src/lib/escapeChain.ts
+  6bc8d219a500384f 8,13-14,32
+app/src/lib/shortcuts.test.ts
+  6bc8d219a500384f 22,27,77
+app/src/lib/shortcuts.ts
+  6bc8d219a500384f 25-26
+app/src/lib/store.test.ts
+  6bc8d219a500384f 58,62-63,68-71,73-78,80-83
+app/src/lib/store.ts
+  6bc8d219a500384f 114-115,142,144-146,249,266,1271-1272,1277,1279-1284,1326,1342,1357,1375,1382,1385
+HANDOFF.md
+  6bc8d219a500384f 273-280
+verify/e2e/s22-knowledge-columns.spec.ts
+  6bc8d219a500384f 7-8,87,90-91,93-101,163,182,187-190,208-209,219-223,360-368,377,380,387
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "c87dd542d46f5651e96af35d790b496c7b81c245",
+  "prompts": {
+    "6bc8d219a500384f": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25609-fe1e-7304-bcb7-aecae091d5a6",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 323,
+      "total_deletions": 0,
+      "accepted_lines": 323,
+      "overriden_lines": 0
+    }
+  }
+}

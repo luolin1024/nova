@@ -1,0 +1,107 @@
+CLAUDE.md
+  5d19844614e24c45 10
+REBUILD-PLAN.md
+  5d19844614e24c45 3
+TASKS.md
+  c295fb5da5849d86 145-147
+  5d19844614e24c45 18
+  90850f252d045ed2 1-5,7-17,19-125,128-142,152-236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "a99bcc2e3fd4d1fa26fb6073d7b0f8b461e6f782",
+  "prompts": {
+    "314034afadda119e": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25ec2-ce2c-77b6-bcf1-e6a95e399dc0",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 201,
+      "total_deletions": 19,
+      "accepted_lines": 161,
+      "overriden_lines": 6
+    },
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 19,
+      "total_deletions": 78,
+      "accepted_lines": 26,
+      "overriden_lines": 0
+    },
+    "69d82872e4bc14ba": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25ec2-cdea-711e-bc0b-7f9b9797e534",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 822,
+      "total_deletions": 500,
+      "accepted_lines": 807,
+      "overriden_lines": 13
+    },
+    "82a35815ae5719be": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25e79-0e06-7541-aaa9-205571f551ed",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 412,
+      "total_deletions": 80,
+      "accepted_lines": 6188,
+      "overriden_lines": 6
+    },
+    "84a7afc8595f3424": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25e83-3082-7772-8242-65857abea8e1",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 26,
+      "total_deletions": 29,
+      "accepted_lines": 224,
+      "overriden_lines": 1
+    },
+    "90850f252d045ed2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25ec2-ce27-75cf-b9c7-80381515c4e1",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 242,
+      "total_deletions": 7,
+      "accepted_lines": 223,
+      "overriden_lines": 4
+    },
+    "c295fb5da5849d86": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25ec2-ce29-7230-aae7-e209e7de80de",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 154,
+      "total_deletions": 66,
+      "accepted_lines": 280,
+      "overriden_lines": 1
+    }
+  }
+}

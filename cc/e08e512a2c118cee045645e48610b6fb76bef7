@@ -1,0 +1,65 @@
+"b/docs/review/2026-12-03-N3a-MCP/345/256/242/346/210/267/347/253/257/346/240/270/345/277/203/351/252/214/346/224/266.md"
+  07d11e09c2035e18 1-27
+app/src-tauri/src/ai/mod.rs
+  92bf08b8fdf7f5ac 324,355-357,361-363,389-432,770-774,778-791,1085,1096,1101,1115,1129,1131,1152-1170
+app/src-tauri/src/lib.rs
+  92bf08b8fdf7f5ac 14,32,89-91,210-218
+app/src-tauri/src/mcp/mod.rs
+  92bf08b8fdf7f5ac 1-382,384-390,392-847
+  07d11e09c2035e18 383,391
+app/src-tauri/src/mcp/README.md
+  92bf08b8fdf7f5ac 1-29
+app/src-tauri/src/mcp/tests.rs
+  92bf08b8fdf7f5ac 1-544
+app/src-tauri/src/mcp/transport.rs
+  92bf08b8fdf7f5ac 1-972
+app/src-tauri/src/settings.rs
+  92bf08b8fdf7f5ac 51-52,95,114,184-187,192-211,312-333
+app/src-tauri/tests/fixtures/mcp-echo.mjs
+  92bf08b8fdf7f5ac 1-42
+app/src/components/AIPanel.tsx
+  92bf08b8fdf7f5ac 2,8,62-64,128-134,186-216,326-369,433-441
+app/src/components/settings/MCPSection.tsx
+  92bf08b8fdf7f5ac 1-393
+app/src/components/SettingsDialog.tsx
+  92bf08b8fdf7f5ac 6,445-447
+app/src/lib/backend.ts
+  92bf08b8fdf7f5ac 5,285-293,822-860,906-917
+app/src/lib/mcp.test.ts
+  92bf08b8fdf7f5ac 1-73
+app/src/lib/mcp.ts
+  92bf08b8fdf7f5ac 1-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "cce08e512a2c118cee045645e48610b6fb76bef7",
+  "prompts": {
+    "92bf08b8fdf7f5ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b11d14ef-acb7-4d44-ae61-ed7a8e1f2d8f",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 3619,
+      "total_deletions": 243,
+      "accepted_lines": 6824,
+      "overriden_lines": 2
+    },
+    "07d11e09c2035e18": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a21590-b0a2-7515-b556-ce0ed15d2d04",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 29,
+      "total_deletions": 0,
+      "accepted_lines": 29,
+      "overriden_lines": 0
+    }
+  }
+}

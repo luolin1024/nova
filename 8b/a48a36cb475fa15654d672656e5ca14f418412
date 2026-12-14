@@ -1,0 +1,48 @@
+"app/public/璁?缃?svg"
+  5d19844614e24c45 1
+"b/app/public//345/205/250/345/261/200/346/224/276/345/244/247.svg"
+  6930f736d809268e 1
+"b/app/public//345/220/221/345/217/263/346/224/266/350/265/267.svg"
+  6930f736d809268e 1
+"b/app/public//350/256/276 /347/275/256.svg"
+  6930f736d809268e 1
+app/public/鍏ㄥ眬鏀惧ぇ.svg
+  5d19844614e24c45 1
+app/public/鍚戝彸鏀惰捣.svg
+  5d19844614e24c45 1
+app/src-tauri/Cargo.lock
+  6930f736d809268e 112,120,437,687-692,767-775,786-795,819,832,1490-1499,2148-2162,2182,2186,2635-2664,3014-3019,3146-3157,3448,3464-3475,3550-3555,3591-3604,4226,4232-4234,4239,4394-4405,4415-4441,4474-4479,4598,4925-4939,5175-5195,5217,5227,5260-5270,5294,5430-5463,5474,5497,5739-5748,6013-6018,6469-6477,6673-6683,6944,6990-6999,7150-7163,7213-7230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "8ba48a36cb475fa15654d672656e5ca14f418412",
+  "prompts": {
+    "5d19844614e24c45": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 3,
+      "total_deletions": 0,
+      "accepted_lines": 3,
+      "overriden_lines": 0
+    },
+    "6930f736d809268e": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a24fc2-64dd-73f2-9426-9612de08a757",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 357,
+      "total_deletions": 0,
+      "accepted_lines": 357,
+      "overriden_lines": 0
+    }
+  }
+}
