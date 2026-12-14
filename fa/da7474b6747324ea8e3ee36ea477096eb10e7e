@@ -1,0 +1,25 @@
+desktop/src/main/index.ts
+  984a7080bfe4e7bf 36-38,42-43,220-222,224,235,242-252,308-328,364-366
+app/src/components/WindowChrome.tsx
+  984a7080bfe4e7bf 2-3,6,42-49,60,65-79,83,119-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "fada7474b6747324ea8e3ee36ea477096eb10e7e",
+  "prompts": {
+    "984a7080bfe4e7bf": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27201-7be7-74cf-8aff-70c84a22419d",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2755,
+      "total_deletions": 24,
+      "accepted_lines": 6621,
+      "overriden_lines": 1
+    }
+  }
+}
