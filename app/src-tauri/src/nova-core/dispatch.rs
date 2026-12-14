@@ -605,6 +605,15 @@ fn ai_rename_conversation(app: &App, _home: &Path, p: &Value) -> Result<Value, R
     to_value(app.db().with(&root, |c| ai::conversation_rename(c, conversation_id, &title)))
 }
 
+/// ai_conversation_runtime → ai_conversation_runtime_authed（T-114：会话级运行时，None = 跟随默认）
+fn ai_conversation_runtime(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let conversation_id = param_i64(p, "conversation_id")?;
+    let runtime = param_opt_str(p, "runtime");
+    to_value(app.db().with(&root, |c| ai::conversation_set_runtime(c, conversation_id, runtime.as_deref())))
+}
+
 /// ai_delete_message → ai_delete_message_authed（SQL 与原命令逐字同：id + 会话双条件防跨会话误删）
 fn ai_delete_message(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
@@ -1184,14 +1193,35 @@ fn home_overview(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
 // ---- Agent 任务（T-76：内存登记 + claude/codex CLI 无状态会话，事件走通知行；T-54 坞消费 spawn 事件） ----
 
 /// agent_spawn → agent_task::spawn（登记 running 立即返回；执行线程的步骤/终态走
-/// `agent-task` 通知行。runtime 缺省 claude；timeout_secs 缺省 600 秒看门狗）
+/// `agent-task` 通知行。runtime 缺省 claude；timeout_secs 缺省 600 秒看门狗；
+/// origin 缺省 task，T-114 对话级轮次传 chat=事件只进 transcript 不建运行卡）
 fn agent_spawn(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let task = param_str(p, "task")?;
     let runtime = param_opt_str(p, "runtime").unwrap_or_else(|| "claude".into());
     let timeout = param_opt_u64(p, "timeout_secs").unwrap_or(agent_task::RUN_TIMEOUT_SECS);
-    to_value(agent_task::spawn(app, &root, &task, &runtime, timeout))
+    let origin = param_opt_str(p, "origin").unwrap_or_else(|| "task".into());
+    to_value(agent_task::spawn(app, &root, &task, &runtime, timeout, &origin))
+}
+
+/// agent_scan（T-114）：并发探测本机 agent CLI（`--version`，1.5s 超时），结果落 settings。
+/// 首扫（此前没有扫描结果）默认全启用，系统 pi 在场则默认运行时 = pi；重扫保留既有启停。
+/// 不触仓库，免 root/authorize（同 agent_detect）
+fn agent_scan(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
+    let found = agent_gateway::scan_agents();
+    let mut s = settings::load_dir(home);
+    let first = s.agents_found.is_empty();
+    s.agents_found = found;
+    if first {
+        s.agents_enabled = s.agents_found.iter().map(|a| a.id.clone()).collect();
+        if s.agents_found.iter().any(|a| a.id == "pi") {
+            s.agent_default_runtime = Some("pi".into());
+        }
+    }
+    let s = s.sanitize();
+    settings::set_dir(home, s.clone()).map_err(RpcError::invalid)?;
+    Ok(json!({ "found": s.agents_found, "enabled": s.agents_enabled, "default": s.agent_default_runtime }))
 }
 
 /// agent_status → agent_task::status（未知 id 回 null，前端按缺省态渲染）
@@ -1925,6 +1955,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("ai_fork_conversation_authed", ai_fork_conversation);
     put("ai_compact_conversation_authed", ai_compact_conversation);
     put("ai_rename_conversation_authed", ai_rename_conversation);
+    put("ai_conversation_runtime_authed", ai_conversation_runtime);
     put("ai_delete_message_authed", ai_delete_message);
     put("ai_search_notes_authed", search);
     put("ai_index_authed", ai_index);
@@ -2030,6 +2061,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("agent_spawn", agent_spawn);
     put("agent_status", agent_status);
     put("agent_detect", agent_detect);
+    put("agent_scan", agent_scan);
     put("agent_kill", agent_kill);
     put("agent_save_result", agent_save_result);
     // Automation
@@ -2547,7 +2579,7 @@ mod tests {
         let app = build_vault(&dir);
         let home = temp_dir("ai-chat-rig-home");
         let root = root_of(&dir);
-        let conversation_id = app.db().with(&root, |c| ai::conversation_new(c, &root, "冒烟会话")).unwrap();
+        let conversation_id = app.db().with(&root, |c| ai::conversation_new(c, &root, "冒烟会话", None)).unwrap();
         let response = call(&app, &home, "ai_messages", json!({ "root": root, "conversation_id": conversation_id }));
         assert!(response["ok"].as_bool().unwrap());
         assert_eq!(response["result"].as_array().unwrap().len(), 0);

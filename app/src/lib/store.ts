@@ -88,6 +88,9 @@ export interface AiSession {
   /** 本会话句柄挂着的 Bot（T-52；null = 普通对话）：Bot 会话的每轮以 SOUL.md 作为追加 system。
    *  坞与 AI 会话模式同源（同一句柄），切换器在任何表面改，两个表面一致 */
   bot: string | null
+  /** 会话级运行时（T-114）：'pi-sdk' | 系统 agent id | null = 跟随设置默认。切换即存会话
+   *  （落 ai_conversations.runtime），不重置历史 */
+  runtimeOverride: string | null
 }
 
 /** 会话清单里的一条（ai_conversations 行；store 镜像：标题栏标签、对话目的地列表与坞历史下拉同源） */
@@ -96,9 +99,11 @@ export interface AiConversationInfo {
   title: string
   created_at: number
   updated_at: number
+  /** 会话级运行时（T-114）：null = 跟随设置默认 */
+  runtime: string | null
 }
 
-const EMPTY_SESSION: AiSession = { messages: [], conversationId: null, streaming: false, cmd: null, error: null, notice: null, modelOverride: null, thinkingOverride: 'default', bot: null }
+const EMPTY_SESSION: AiSession = { messages: [], conversationId: null, streaming: false, cmd: null, error: null, notice: null, modelOverride: null, thinkingOverride: 'default', bot: null, runtimeOverride: null }
 
 export interface State {
   booted: boolean
@@ -1120,6 +1125,13 @@ export async function boot(): Promise<void> {
   })
   applyTheme(settings.theme)
   applyEditorPrefs(settings)
+  // T-114 首启扫描：settings 里还没有扫描结果时探测一次本机 agent（并发 `--version`，结果落 settings）
+  if (isTauri && !settings.agents_found?.length) {
+    void backend
+      .agentScan()
+      .then(r => saveSettings({ agents_found: r.found, agents_enabled: r.enabled, agent_default_runtime: r.default }))
+      .catch(() => {})
+  }
   if (settings.last_vault) await openVault(settings.last_vault)
   else set({ booted: true })
   // 插件清单装载（ADR-052）；启用的插件随后由 PluginPanel 建立桥会话
@@ -1732,7 +1744,7 @@ export function handoffToKnowledge(target: string, heading: string | null): void
 
 
 /** 会话级模型档案 / 思考深度覆盖（条 15 快速切换器）：只写会话流状态，不落设置 */
-export function setAiOverride(key: number, patch: { modelOverride?: string | null; thinkingOverride?: ThinkingKey }): void {
+export function setAiOverride(key: number, patch: { modelOverride?: string | null; thinkingOverride?: ThinkingKey; runtimeOverride?: string | null }): void {
   if (!state.aiSessions[key]) return
   aiUpdate(key, s => ({ ...s, ...patch }))
 }
@@ -1862,8 +1874,17 @@ export function openConversation(root: string | null, convId: number | null): vo
     aiSessions: { ...s.aiSessions, [id]: { ...EMPTY_SESSION, conversationId: convId } },
     aiActiveId: id,
   }))
-  if (convId !== null) loadConversationMessages(id, root, convId)
-  else void refreshAiConversations(root)
+  if (convId !== null) {
+    loadConversationMessages(id, root, convId)
+    // T-114：会话级运行时随会话恢复（清单镜像里带 runtime；读不到不拦会话打开）
+    void backend
+      .aiConversations(root)
+      .then(convs => {
+        const rt = convs.find(c => c.id === convId)?.runtime ?? null
+        aiUpdate(id, s => (s.runtimeOverride === rt ? s : { ...s, runtimeOverride: rt }))
+      })
+      .catch(() => {})
+  } else void refreshAiConversations(root)
 }
 
 /** 会话清单镜像刷新（打开会话 / 落库建会话 / fork / 改名 / 删除后调用；列表与坞历史下拉随之更新） */

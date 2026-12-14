@@ -1,7 +1,7 @@
-//! Agent Gateway + Claude Code CLI 适配器（PRD `docs/prd/2026-12-06-AgentGateway-PRD.md`）：
-//! `AgentGateway` trait 与静态注册表（第一项 PiGateway，第二项 ClaudeCodeAdapter，第三项 CodexAdapter）。
-//! Pi 的执行段仍由前端 piRuntime.runChatTurn 驱动（行为零变化红线），本模块只做注册表
-//! 形态与校验；Claude 走 `claude -p`（提示词经 stdin 传入，避开 cmd/argv 长度与换行问题）
+//! Agent Gateway + CLI 适配器（PRD `docs/prd/2026-12-06-AgentGateway-PRD.md` + T-114 对话级 Agent）：
+//! `AgentGateway` trait 与静态注册表（PiGateway 内置透传、Claude/Codex/PiCli/OpenCode/Omp 五个 CLI
+//! 适配器）。Pi-sdk 的执行段仍由前端 piRuntime.runChatTurn 驱动（行为零变化红线），本模块只做注册表
+//! 形态与校验、系统 agent 扫描；Claude 走 `claude -p`（提示词经 stdin 传入，避开 cmd/argv 长度与换行问题）
 //! headless spawn：cwd=仓库路径、argv 数组禁 shell、stderr 尾部留诊断（沿 mcp/transport.rs 先例），
 //! stream-json 逐行解析映射到既有 Step（只认 assistant / result 两类事件，其余按 PRD 忽略），
 //! 经调用方增量回写 steps_json。取消=杀子进程（运行超时同路径，转 failed）。
@@ -10,7 +10,7 @@
 //! 权限白名单只用 --allowedTools 文件工具族；单测锁定 spawn 参数永不含绕过旗标。
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,8 +35,25 @@ pub const DETECT_ERROR: &str = "未检测到 claude CLI，请安装并确认在 
 /// codex detect 失败文案（沿 claude 口径；前端派活卡据此把 codex 选项置灰）
 pub const CODEX_DETECT_ERROR: &str = "未检测到 codex CLI，请安装并确认在 PATH 中";
 
-/// 权限白名单（PRD §1：--allowedTools 白名单；只放文件工具族，Bash 不放）
-const ALLOWED_TOOLS: [&str; 5] = ["Read", "Edit", "Write", "Glob", "Grep"];
+/// 扫描清单（T-114）：id = CLI 名（settings.agents_found / 会话 runtime 列同口径），名称给设置页与徽标
+pub const AGENT_IDS: [&str; 5] = ["pi", "codex", "claude", "omp", "opencode"];
+pub const AGENT_NAMES: [&str; 5] = ["Pi", "Codex", "Claude Code", "omp", "OpenCode"];
+
+/// agent 展示名（未知 id 原样回显兜底）
+pub fn agent_name(id: &str) -> String {
+    AGENT_IDS.iter().position(|&i| i == id).map(|i| AGENT_NAMES[i].to_string()).unwrap_or_else(|| id.to_string())
+}
+
+/// detect 失败文案（沿 claude 口径生成）
+fn detect_error(id: &str) -> String {
+    format!("未检测到 {id} CLI，请安装并确认在 PATH 中")
+}
+
+/// spawn 白名单 = 读工具族（T-76 红线落地）：CLI 只产文本结果，写盘必经 Diff 确认通道
+/// （agent_save_result），不静默写库。FuncTestAgent A4 实证 Write/Edit 在列即直写绕过——收窄
+const ALLOWED_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
+/// 显式禁用清单：deny 优先于用户 settings 的 allow（并集陷阱的兜底，FuncTestAgent 复测实证）
+const DENIED_TOOLS: [&str; 5] = ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"];
 
 /// 会产出文件变更的工具（Step.detail 记 file_path，交付段据此登记仓库内 artifact）
 pub const WRITE_TOOLS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
@@ -118,21 +135,36 @@ pub struct ClaudeCodeAdapter;
 /// 第三项：OpenAI Codex CLI 适配器（headless `codex exec --json`，cwd=仓库路径）
 pub struct CodexAdapter;
 
+/// 第四项：系统 pi CLI 适配器（T-114：`pi -p` 非交互；注册名 pi-cli 与内置 PiGateway 区分，
+/// 会话 runtime 'pi' 由 dispatch 侧 gatewayIdOf 映射过来）
+pub struct PiCliAdapter;
+
+/// 第五项：OpenCode CLI 适配器（T-114：`opencode run` 非交互）
+pub struct OpenCodeAdapter;
+
+/// 第六项：omp CLI（T-114：探测在位；对话调用协议待定 → 显式占位报错，不静默不挂死）
+pub struct OmpAdapter;
+
 // ---------- 静态注册表 ----------
 
-const REGISTRY: [&dyn AgentGateway; 3] = [&PiGateway, &ClaudeCodeAdapter, &CodexAdapter];
+const REGISTRY: [&dyn AgentGateway; 6] = [&PiGateway, &ClaudeCodeAdapter, &CodexAdapter, &PiCliAdapter, &OpenCodeAdapter, &OmpAdapter];
 
-/// 按运行时分派（验收 3：claude→ClaudeCodeAdapter，codex→CodexAdapter，pi→原路径；未知取值 → 文案）
+/// 按运行时分派（claude→Claude、codex→Codex、pi-cli→系统 pi CLI、opencode→OpenCode、omp→占位、
+/// pi→内置透传；未知取值 → 文案）
 pub fn gateway_of(runtime: &str) -> Result<&'static dyn AgentGateway, String> {
     REGISTRY
         .into_iter()
         .find(|g| g.name() == runtime)
-        .ok_or_else(|| format!("未知运行时：{runtime}（仅支持 pi / claude / codex）"))
+        .ok_or_else(|| format!("未知运行时：{runtime}（仅支持 pi / pi-cli / claude / codex / omp / opencode）"))
 }
 
 // ---------- Claude CLI：参数与探测 ----------
 
-/// spawn 参数构造（验收 3：断言永不含绕过审批的旗标）。提示词走 stdin，不进 argv
+/// spawn 参数构造（验收 3：断言永不含绕过审批的旗标）。提示词走 stdin，不进 argv。
+/// 只读白名单（T-76 红线）：对话级（origin=chat）与派活面（origin=task）同此——写盘必经
+/// Diff 确认通道 agent_save_result，不静默写。
+/// FuncTestAgent 复测实证：用户级 ~/.claude/settings.json 的 permissions.allow 与
+/// --allowedTools 取并集（Write 照样放行）——必须再显式 --disallowedTools 压制（deny 优先）
 pub fn claude_args() -> Vec<String> {
     vec![
         "-p".into(),
@@ -141,21 +173,21 @@ pub fn claude_args() -> Vec<String> {
         "--verbose".into(),
         "--allowedTools".into(),
         ALLOWED_TOOLS.join(","),
+        "--disallowedTools".into(),
+        DENIED_TOOLS.join(","),
     ]
 }
 
-/// 任务面（agent_task T-76）的只读参数：CLI 只产文本结果不落盘——白名单收窄为读工具族，
-/// 写盘必经 Nova 的 Diff 确认通道（红线：产物经确认门 agent_save_result 落库，不静默写）。
-/// 与 [`claude_args`] 同红线：永不含绕过审批的旗标
-pub fn claude_args_readonly() -> Vec<String> {
-    vec![
-        "-p".into(),
-        "--output-format".into(),
-        "stream-json".into(),
-        "--verbose".into(),
-        "--allowedTools".into(),
-        "Read,Glob,Grep".into(),
-    ]
+/// 系统 pi CLI（T-114）：`-p` 非交互打印模式；提示词经 stdin 读入（沿 claude 口径）。
+/// CLI 只产文本结果不落盘，写盘仍必经 Nova 的 Diff 确认通道；无任何绕过审批的旗标
+pub fn pi_args() -> Vec<String> {
+    vec!["-p".into()]
+}
+
+/// opencode（T-114）：`run` 子命令非交互；--format default 纯文本收尾（json 事件协议未接）。
+/// --auto 等自动批准旗标永久排除（红线同 [`claude_args`]）
+pub fn opencode_args() -> Vec<String> {
+    vec!["run".into(), "--format".into(), "default".into()]
 }
 
 /// codex 任务面参数：headless exec + JSONL 事件流（--json）；read-only 沙箱=权限边界
@@ -199,6 +231,21 @@ pub(crate) fn resolve_codex_program() -> Result<String, String> {
     resolve_cli("codex", CODEX_DETECT_ERROR)
 }
 
+/// 系统 pi 可执行文件解析（T-114；未安装 → 专属文案）
+pub(crate) fn resolve_pi_program() -> Result<String, String> {
+    resolve_cli("pi", &detect_error("pi"))
+}
+
+/// opencode 可执行文件解析（T-114；未安装 → 专属文案）
+pub(crate) fn resolve_opencode_program() -> Result<String, String> {
+    resolve_cli("opencode", &detect_error("opencode"))
+}
+
+/// omp 可执行文件解析（T-114；未安装 → 专属文案）
+pub(crate) fn resolve_omp_program() -> Result<String, String> {
+    resolve_cli("omp", &detect_error("omp"))
+}
+
 impl AgentGateway for ClaudeCodeAdapter {
     fn name(&self) -> &'static str {
         "claude"
@@ -211,7 +258,7 @@ impl AgentGateway for ClaudeCodeAdapter {
     }
     fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
         let program = resolve_program()?;
-        run_process(&program, &claude_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, on_step)
+        run_process(&program, &claude_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, Parser::Claude, on_step)
     }
     fn cancel(&self, session_id: &str) -> bool {
         cancel_session(session_id)
@@ -230,10 +277,66 @@ impl AgentGateway for CodexAdapter {
     }
     fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
         let program = resolve_codex_program()?;
-        run_process(&program, &codex_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, on_step)
+        run_process(&program, &codex_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, Parser::Codex, on_step)
     }
     fn cancel(&self, session_id: &str) -> bool {
         cancel_session(session_id)
+    }
+}
+
+impl AgentGateway for PiCliAdapter {
+    fn name(&self) -> &'static str {
+        "pi-cli"
+    }
+    fn capabilities(&self) -> GatewayCaps {
+        GatewayCaps { streaming: true, cancel: true, cwd_support: true }
+    }
+    fn detect(&self) -> Result<(), String> {
+        resolve_pi_program().map(|_| ())
+    }
+    fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
+        let program = resolve_pi_program()?;
+        run_process(&program, &pi_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, Parser::Plain, on_step)
+    }
+    fn cancel(&self, session_id: &str) -> bool {
+        cancel_session(session_id)
+    }
+}
+
+impl AgentGateway for OpenCodeAdapter {
+    fn name(&self) -> &'static str {
+        "opencode"
+    }
+    fn capabilities(&self) -> GatewayCaps {
+        GatewayCaps { streaming: true, cancel: true, cwd_support: true }
+    }
+    fn detect(&self) -> Result<(), String> {
+        resolve_opencode_program().map(|_| ())
+    }
+    fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
+        let program = resolve_opencode_program()?;
+        run_process(&program, &opencode_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, Parser::Plain, on_step)
+    }
+    fn cancel(&self, session_id: &str) -> bool {
+        cancel_session(session_id)
+    }
+}
+
+impl AgentGateway for OmpAdapter {
+    fn name(&self) -> &'static str {
+        "omp"
+    }
+    fn capabilities(&self) -> GatewayCaps {
+        GatewayCaps { streaming: false, cancel: false, cwd_support: true }
+    }
+    fn detect(&self) -> Result<(), String> {
+        resolve_omp_program().map(|_| ())
+    }
+    fn execute(&self, _ctx: &GatewayCtx, _on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
+        Err("omp 的对话调用协议还在接入中：先改用 Claude Code / OpenCode 等其他 Agent".into())
+    }
+    fn cancel(&self, _session_id: &str) -> bool {
+        false
     }
 }
 
@@ -463,6 +566,15 @@ pub fn parse_codex_event(v: &Value, st: &mut StreamState) -> Option<Step> {
 /// 单行 stdout 的长度上限（与 MCP 传输同口径 2MB；超限断开按失败处理）
 const MAX_LINE: u64 = 2 * 1024 * 1024;
 
+/// stdout 解析口径（T-114）：Claude=stream-json、Codex=JSONL、Plain=纯文本整段收尾（无步骤流，
+/// pi -p / opencode run 只在结束时给全文）
+#[derive(Clone, Copy, PartialEq)]
+pub enum Parser {
+    Claude,
+    Codex,
+    Plain,
+}
+
 /// spawn 子进程并流式消费 stdout（argv 数组禁 shell、piped stdio、cwd=仓库）。
 /// 提示词经 stdin 传入后立即关闭；取消/超时都走杀子进程，读端以 EOF 收尾
 pub fn run_process(
@@ -472,6 +584,7 @@ pub fn run_process(
     session_id: &str,
     prompt: &str,
     timeout_secs: u64,
+    parser: Parser,
     on_step: &mut dyn FnMut(Step),
 ) -> Result<ExecOutcome, String> {
     let mut child = Command::new(program)
@@ -590,8 +703,17 @@ pub fn run_process(
         if trimmed.is_empty() {
             continue;
         }
+        if parser == Parser::Plain {
+            // 纯文本口径：每行原样进产出（非 JSON 协议，无步骤流）
+            st.assistant_text.push_str(&raw);
+            continue;
+        }
         let Ok(v) = serde_json::from_str::<Value>(trimmed) else { continue };
-        if let Some(step) = parse_event(&v, &mut st) {
+        let step = match parser {
+            Parser::Claude => parse_event(&v, &mut st),
+            _ => parse_codex_event(&v, &mut st),
+        };
+        if let Some(step) = step {
             on_step(step);
         }
     }
@@ -618,7 +740,10 @@ pub fn run_process(
     if st.is_error {
         return Err(st.error_text.clone());
     }
-    let output = st.result_text.clone().unwrap_or(st.assistant_text.clone());
+    let mut output = st.result_text.clone().unwrap_or(st.assistant_text.clone());
+    if parser == Parser::Plain {
+        output = output.trim().to_string();
+    }
     Ok(ExecOutcome { output, tokens_in: st.tokens_in, tokens_out: st.tokens_out, files: st.files })
 }
 
@@ -641,6 +766,86 @@ pub fn under_repo(repo: &str, file: &str) -> bool {
     f.as_bytes()[r.len()] == b'\\'
 }
 
+// ---------- 系统 agent 扫描（T-114）：并发探测 PATH + `--version`（1.5s 超时），结果落 settings ----------
+
+/// 单个探测超时（负责人裁定口径）
+const PROBE_TIMEOUT_MS: u64 = 1500;
+
+/// 扫描结果行（settings.agents_found 的行；ts-rs 经 AppSettings::export_all 带出）
+#[derive(ts_rs::TS, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AgentFound {
+    /// CLI 名（pi / codex / claude / omp / opencode）
+    pub id: String,
+    /// 展示名（Pi / Codex / Claude Code / omp / OpenCode）
+    pub name: String,
+    /// `--version` 短版本号（如 2.1.332）
+    pub version: String,
+    /// 可执行文件路径（.cmd shim 原样）
+    pub path: String,
+}
+
+/// `--version` 首行 → 短版本号：剥 `<id>/` 前缀（omp/19.6.1）、取首个空白段（claude 的
+/// 「2.1.332 (Claude Code)」）、截 24 字符兜底
+fn normalize_version(id: &str, line: &str) -> String {
+    let line = line.trim().strip_prefix(&format!("{id}/")).unwrap_or(line.trim());
+    line.split_whitespace().next().unwrap_or("").chars().take(24).collect()
+}
+
+/// 探测单个 CLI：候选名（`<bin>` → `.cmd` shim → `.exe`）逐个 `--version`；成功返回 (路径, 版本)
+fn probe_cli(id: &str) -> Option<(String, String)> {
+    let mut candidates = vec![id.to_string()];
+    if cfg!(windows) {
+        candidates.push(format!("{id}.cmd"));
+        candidates.push(format!("{id}.exe"));
+    }
+    candidates.into_iter().find_map(|bin| version_once(&bin).map(|v| (bin, v)))
+}
+
+/// 跑一次 `--version`：1.5s 超时杀进程树；成功取首行 stdout
+fn version_once(bin: &str) -> Option<String> {
+    let mut child = Command::new(bin)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let started = Instant::now();
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if started.elapsed() < Duration::from_millis(PROBE_TIMEOUT_MS) => std::thread::sleep(Duration::from_millis(50)),
+            _ => break false, // 超时或 wait 失败：杀掉按探测失败处理
+        }
+    };
+    if !ok {
+        kill_tree(&mut child);
+        return None;
+    }
+    let mut out = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = stdout.read_to_string(&mut out);
+    }
+    let _ = child.wait();
+    let first = out.lines().next().unwrap_or("").trim();
+    (!first.is_empty()).then(|| normalize_version(bin, first))
+}
+
+/// 并发扫描（T-114）：每 id 一线程探测，结果按 AGENT_IDS 顺序收齐（设置页列表与徽标消费）
+pub fn scan_agents() -> Vec<AgentFound> {
+    let handles: Vec<_> = AGENT_IDS
+        .iter()
+        .map(|&id| {
+            std::thread::Builder::new()
+                .name(format!("agent-scan-{id}"))
+                .spawn(move || probe_cli(id).map(|(path, version)| AgentFound { id: id.to_string(), name: agent_name(id), version, path }))
+        })
+        .collect();
+    let mut found: Vec<AgentFound> = handles.into_iter().filter_map(|h| h.ok()).filter_map(|j| j.join().ok()).flatten().collect();
+    found.sort_by_key(|a| AGENT_IDS.iter().position(|&id| id == a.id).unwrap_or(99));
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -654,12 +859,61 @@ mod tests {
         assert_eq!(gateway_of("pi").unwrap().name(), "pi");
         assert_eq!(gateway_of("claude").unwrap().name(), "claude");
         assert_eq!(gateway_of("codex").unwrap().name(), "codex", "T-56：codex 第二个 CLI 适配器入注册表");
+        assert_eq!(gateway_of("pi-cli").unwrap().name(), "pi-cli", "T-114：系统 pi CLI 入注册表（内置 pi 的注册名不变）");
+        assert_eq!(gateway_of("opencode").unwrap().name(), "opencode", "T-114：opencode 入注册表");
+        assert_eq!(gateway_of("omp").unwrap().name(), "omp", "T-114：omp 入注册表（执行协议待定）");
         let err = |rt: &str| match gateway_of(rt) {
             Err(e) => e,
             Ok(_) => panic!("{rt} 应当分派失败"),
         };
-        assert_eq!(err("gemini"), "未知运行时：gemini（仅支持 pi / claude / codex）", "未知取值文案");
-        assert_eq!(err(""), "未知运行时：（仅支持 pi / claude / codex）");
+        assert_eq!(err("gemini"), "未知运行时：gemini（仅支持 pi / pi-cli / claude / codex / omp / opencode）", "未知取值文案");
+        assert_eq!(err(""), "未知运行时：（仅支持 pi / pi-cli / claude / codex / omp / opencode）");
+    }
+
+    #[test]
+    fn omp_execute_is_an_explicit_placeholder_rejection() {
+        // T-114 裁定：omp 探测在位、调用协议待定——显式占位报错，不静默不挂死
+        let ctx = GatewayCtx { run_id: "r".into(), cwd: std::env::temp_dir(), prompt: "p".into(), timeout_secs: 1 };
+        assert_eq!(gateway_of("omp").unwrap().execute(&ctx, &mut |_| {}).unwrap_err(), "omp 的对话调用协议还在接入中：先改用 Claude Code / OpenCode 等其他 Agent");
+    }
+
+    #[test]
+    fn plain_text_args_are_minimal_and_never_bypass() {
+        // T-114：pi / opencode 的非交互参数只做模式选择，不带任何绕过/自动批准旗标
+        let pi = pi_args().join(" ");
+        let oc = opencode_args().join(" ");
+        assert_eq!(pi, "-p");
+        assert_eq!(oc, "run --format default");
+        for joined in [&pi, &oc] {
+            for f in ["--dangerously-skip-permissions", "bypassPermissions", "--auto", "--yolo", "--full-auto", "acceptEdits"] {
+                assert!(!joined.contains(f), "pi/opencode 参数不得含绕过旗标 {f}：{joined}");
+            }
+        }
+    }
+
+    #[test]
+    fn normalize_version_strips_prefix_and_takes_first_token() {
+        assert_eq!(normalize_version("omp", "omp/19.6.1"), "19.6.1");
+        assert_eq!(normalize_version("claude", "2.1.332 (Claude Code)"), "2.1.332");
+        assert_eq!(normalize_version("opencode", "1.18.32"), "1.18.32");
+        assert_eq!(normalize_version("pi", "  2.1.0  "), "2.1.0");
+        assert_eq!(normalize_version("x", ""), "");
+    }
+
+    #[test]
+    fn scan_agents_orders_by_known_ids() {
+        // 真机探测（本机有 claude/omp/opencode；pi/codex 未装）——只断言顺序与清单内 id，不断言装没装
+        let found = scan_agents();
+        let ids: Vec<&str> = found.iter().map(|a| a.id.as_str()).collect();
+        assert!(ids.iter().all(|id| AGENT_IDS.contains(id)));
+        let mut sorted = ids.clone();
+        let rank = |id: &str| AGENT_IDS.iter().position(|&i| i == id).unwrap();
+        sorted.sort_by_key(|id| rank(id));
+        assert_eq!(ids, sorted, "结果按 AGENT_IDS 顺序");
+        for a in &found {
+            assert!(!a.version.is_empty() && !a.path.is_empty(), "版本与路径齐备：{a:?}");
+            assert_eq!(a.name, agent_name(&a.id));
+        }
     }
 
     #[test]
@@ -712,28 +966,15 @@ mod tests {
         for required in ["-p", "--output-format", "stream-json", "--verbose", "--allowedTools"] {
             assert!(args.iter().any(|a| a == required), "缺 {required}：{joined}");
         }
-        assert!(args.last().unwrap().contains("Write"), "白名单含文件工具：{joined}");
-        assert!(!args.last().unwrap().contains("Bash"), "Bash 不进白名单：{joined}");
+        // T-76 红线（FuncTestAgent A4 实证后收窄）：白名单 = 读工具族，写类工具与 Bash 都不进——
+        // 对话级与派活面同参，写盘只走 Diff 确认通道 agent_save_result
+        assert_eq!(args[args.iter().position(|a| a == "--allowedTools").unwrap() + 1], "Read,Glob,Grep", "白名单 = 读工具族：{joined}");
+        // deny 清单压制用户 settings 的 allow 并集（A4 复测实证的并集陷阱兜底）
+        let denied = args[args.iter().position(|a| a == "--disallowedTools").unwrap() + 1].as_str();
+        assert_eq!(denied, DENIED_TOOLS.join(","), "写类工具与 Bash 必须显式进 deny 清单：{joined}");
         let forbidden = ["--dangerously-skip-permissions", "bypassPermissions", "--allow-dangerously-skip-permissions", "acceptEdits", "dontAsk"];
         for f in forbidden {
             assert!(!joined.contains(f), "spawn 参数不得含绕过/放宽旗标 {f}：{joined}");
-        }
-    }
-
-    #[test]
-    fn claude_args_readonly_is_read_only_and_never_bypasses() {
-        let args = claude_args_readonly();
-        let joined = args.join(" ");
-        for required in ["-p", "--output-format", "stream-json", "--verbose", "--allowedTools"] {
-            assert!(args.iter().any(|a| a == required), "缺 {required}：{joined}");
-        }
-        assert_eq!(args.last().unwrap(), "Read,Glob,Grep", "任务面白名单 = 读工具族：{joined}");
-        // T-76 红线：写类工具与 Bash 都不进白名单（CLI 只产文本结果不落盘，写盘走 Diff 确认通道）
-        for tool in ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"] {
-            assert!(!args.last().unwrap().contains(tool), "{tool} 不得进任务面白名单：{joined}");
-        }
-        for f in ["--dangerously-skip-permissions", "bypassPermissions", "acceptEdits"] {
-            assert!(!joined.contains(f), "readonly 参数同样不得含绕过/放宽旗标 {f}：{joined}");
         }
     }
 
@@ -885,7 +1126,7 @@ mod tests {
     fn spawn_fake(mode: &str, cwd: &Path, timeout: u64) -> Result<ExecOutcome, String> {
         let script = fake_script().unwrap();
         let args = vec![script.to_string_lossy().into_owned(), mode.to_string()];
-        run_process("node", &args, cwd, "run-test", "提示词", timeout, &mut |_| {})
+        run_process("node", &args, cwd, "run-test", "提示词", timeout, Parser::Claude, &mut |_| {})
     }
 
     #[test]
@@ -897,7 +1138,7 @@ mod tests {
         let cwd = test_dir("gw-fake-ok");
         let mut steps = Vec::new();
         let args = vec![fake_script().unwrap().to_string_lossy().into_owned(), "ok".into()];
-        let out = run_process("node", &args, &cwd, "run-ok", "提示词", 60, &mut |s| steps.push(s)).unwrap();
+        let out = run_process("node", &args, &cwd, "run-ok", "提示词", 60, Parser::Claude, &mut |s| steps.push(s)).unwrap();
         assert_eq!(out.output, "fake claude 已完成 hello.md 的创建", "产出 = result 事件文本");
         assert_eq!((out.tokens_in, out.tokens_out), (10, 5), "token 数取自 result.usage");
         assert_eq!(out.files.len(), 1, "diff 取自 Write 的 file_path");
@@ -944,7 +1185,7 @@ mod tests {
         let spawner = {
             let cwd = cwd.clone();
             let args = args.clone();
-            std::thread::spawn(move || run_process("node", &args, &cwd, "run-cancel", "p", 120, &mut |_| {}))
+            std::thread::spawn(move || run_process("node", &args, &cwd, "run-cancel", "p", 120, Parser::Claude, &mut |_| {}))
         };
         // 等子进程登记进会话表再取消
         for _ in 0..50 {
@@ -962,7 +1203,7 @@ mod tests {
     #[test]
     fn bad_program_is_a_spawn_error() {
         let cwd = std::env::temp_dir();
-        let err = run_process("nova-definitely-not-a-command-xyz", &[], &cwd, "run-bad", "p", 5, &mut |_| {}).unwrap_err();
+        let err = run_process("nova-definitely-not-a-command-xyz", &[], &cwd, "run-bad", "p", 5, Parser::Claude, &mut |_| {}).unwrap_err();
         assert!(err.contains("无法启动"), "{err}");
     }
     /// T-40：cmd shim 的孙进程也得死——child.kill 只杀 cmd 本体（ping 活满全程），

@@ -58,7 +58,8 @@ export const STEP_DETAIL_MAX = 240
 /** 把工具环记录变成步骤行（详细模式渲染的数据形状）；简易模式不消费这个函数的产物 */
 export function stepRows(steps: AiStep[]): StepRow[] {
   return steps.map(s => ({
-    title: `${s.server} / ${s.tool}`,
+    // UIUX-C2 建议3：agent 网关注册名是内部术语，用户视角只显工具名
+    title: s.server && s.server !== 'agent' ? `${s.server} / ${s.tool}` : s.tool,
     detail: clipStep(s.ok ? s.result : `失败：${s.result}`),
     ok: s.ok,
   }))

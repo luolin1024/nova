@@ -213,6 +213,24 @@ export interface AppSettings {
   auto_update: boolean
   /** 更新源（2026-12-11）：github（默认）/ gitee 国内镜像；Electron 壳按它动态切更新 feed，缺省 = 旧设置文件（回 github） */
   update_source?: 'github' | 'gitee'
+  /** 系统 agent 扫描结果（T-114）：agent_scan 写入；缺省 = 旧设置文件（视为未扫描） */
+  agents_found?: AgentFound[]
+  /** 启用的系统 agent id（后端 sanitize 保证 ⊆ agents_found）；空 = 全走内置 pi */
+  agents_enabled?: string[]
+  /** 默认运行时；null = 内置 pi-sdk */
+  agent_default_runtime?: string | null
+}
+
+/** 一个本机检测到的系统 agent（T-114 扫描结果行；与 Rust AgentFound 一一对应） */
+export interface AgentFound {
+  /** CLI 名（pi / codex / claude / omp / opencode） */
+  id: string
+  /** 展示名（Pi / Codex / Claude Code / omp / OpenCode） */
+  name: string
+  /** `--version` 短版本号（如 2.1.332） */
+  version: string
+  /** 可执行文件路径 */
+  path: string
 }
 /** 一条对话模型条目的状态投影（会话切换器与 piRuntime 消费；端点/协议按条目所在连接） */
 export interface AiProfile {
@@ -299,7 +317,7 @@ export interface AiStatus {
   connections: AiConnectionStatus[]
 }
 
-/** 研究搜索配置状态（设置 → AI → 研究搜索；Key 只在系统钥匙串，这里只有 set 布尔） */
+/** 研究搜索配置状态（设置 → Agents → 研究搜索；Key 只在系统钥匙串，这里只有 set 布尔） */
 export interface ResearchStatus {
   /** 启用引擎链（顺序 = 优先级；六项打磨 2026-12-06） */
   engines: string[]
@@ -425,6 +443,8 @@ export interface ConversationInfo {
   title: string
   created_at: number
   updated_at: number
+  /** 会话级运行时（T-114）：null = 跟随设置默认；值 'pi-sdk' | 系统 agent id */
+  runtime: string | null
 }
 
 export interface ChatRecord {
@@ -1017,6 +1037,8 @@ export interface AgentTaskView {
 export interface AgentTaskEvent {
   task_id: string
   type: 'spawn' | 'step' | 'done' | 'failed' | 'killed'
+  /** 事件来源（T-114）：task = 派活卡；chat = 对话级轮次（只进 transcript，运行卡跳过） */
+  origin?: 'task' | 'chat'
   /** spawn 专属：任务文本与授权库根（坞停止钮据此带对 root 调 agent_kill） */
   task?: string
   root?: string
@@ -1493,8 +1515,9 @@ export const backend = {
     conversationTitle?: string | null,
     /** 运行键（会话 id）：取消登记按会话维度隔离，跨会话并行互不串扰 */
     runKey?: number,
-    /** 会话级覆盖（条 15 快速切换器）：档案 id + 思考深度；null/'default' = 跟随设置里的活跃档案 */
-    aiOverride?: { profileId: string | null; thinking: ThinkingKey },
+    /** 会话级覆盖（条 15 快速切换器）：档案 id + 思考深度；null/'default' = 跟随设置里的活跃档案。
+     *  runtime（T-114）：会话运行时（'pi-sdk' | 系统 agent id | null = 跟随默认），随轮落库 */
+    aiOverride?: { profileId: string | null; thinking: ThinkingKey; runtime?: string | null },
   ): Promise<number | null> {
     if (!isTauri) {
       onEvent({ type: 'error', message: 'AI 只在桌面版可用：需要连接模型服务' })
@@ -1534,6 +1557,8 @@ export const backend = {
             baseUrl: picked?.base_url ?? st.base_url,
             protocol: picked?.api_protocol ?? st.api_protocol,
             profileId: aiOverride?.profileId ?? null,
+            // 会话运行时（T-114）：随轮落库（会话列 NULL = 跟随设置默认）
+            runtime: aiOverride?.runtime ?? null,
             // 档案思考深度键（off/low/mid/high）→ pi 的 ThinkingLevel（mid = medium）；不静态导入 piRuntime（体积）
             thinking: ({ off: 'off', low: 'low', mid: 'medium', high: 'high' })[thinking] as 'off' | 'low' | 'medium' | 'high',
             ctxLimit: picked?.ctx_limit ?? 0,
@@ -1626,7 +1651,7 @@ export const backend = {
     if (!isTauri) return Promise.resolve({ engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, brave_key_set: false, max_sub_questions: 5, max_sources: 10 })
     return invoke<ResearchStatus>('research_set_config', { patch })
   },
-  /** 测试连接（设置 → AI → 研究搜索）；失败 reject 的是已归类的中文文案 */
+  /** 测试连接（设置 → Agents → 研究搜索）；失败 reject 的是已归类的中文文案 */
   researchTestConnection(provider: string): Promise<number> {
     if (!isTauri) return Promise.reject(new Error('研究功能需要桌面版'))
     return invoke<number>('research_test_connection', { provider })
@@ -1865,13 +1890,14 @@ export const backend = {
     return invoke<void>('ai_delete_message_authed', { root, conversationId, messageId })
   },
   /**
-   * 一轮问答的直接落库（/btw 收进会话用；复用 ai_chat_save 命令，hits/steps 为空）。
-   * 返回会话 id（新会话时是新建的 id）。步骤与引用走 Pi 通道的 save，这里不传。
+   * 一轮问答的直接落库（复用 ai_chat_save 命令）：/btw 收进会话用（hits 空、不传 steps/runtime）；
+   * T-114 agent 轮末也直走这里（无引用，带 steps 与会话运行时）。Pi 通道轮末由 piRuntime 的 save 走。
+   * 返回会话 id（新会话时是新建的 id）。
    */
-  aiChatSave(root: string, payload: { question: string; answer: string; conversationId: number | null }): Promise<number | null> {
+  aiChatSave(root: string, payload: { question: string; answer: string; conversationId: number | null; runtime?: string | null; steps?: { server: string; tool: string; args: string; ok: boolean; result: string }[] }): Promise<number | null> {
     if (!isTauri) return Promise.resolve(null)
     return invoke<number | null>('ai_chat_save_authed', {
-      save: { root, question: payload.question, answer: payload.answer, hits: [], steps: [], conversation_id: payload.conversationId },
+      save: { root, question: payload.question, answer: payload.answer, hits: [], steps: payload.steps ?? [], conversation_id: payload.conversationId, runtime: payload.runtime ?? null },
     })
   },
 
@@ -2208,15 +2234,27 @@ export const backend = {
   // ---------- Agent 任务（T-76：派活给 claude/codex CLI，只读白名单；产物经 Diff 确认后唯一落盘） ----------
 
   /** 发起任务：登记 running 立即返回快照；步骤/终态走 `agent-task` 通知行（onAgentTask）。
-   *  runtime 缺省 claude（T-56：codex 未安装由 agent_detect 先行置灰）。超时缺省 Rust 侧 600 看门狗 */
-  agentSpawn(root: string, task: string, timeoutSecs?: number, runtime = 'claude'): Promise<AgentTaskView> {
+   *  runtime 缺省 claude（T-56：codex 未安装由 agent_detect 先行置灰）。超时缺省 Rust 侧 600 看门狗。
+   *  origin：task = 派活卡（缺省）；chat = T-114 对话级轮次（事件只进 transcript） */
+  agentSpawn(root: string, task: string, timeoutSecs?: number, runtime = 'claude', origin: 'task' | 'chat' = 'task'): Promise<AgentTaskView> {
     if (!isTauri) return Promise.reject(new Error('派活功能需要桌面版'))
-    return invoke<AgentTaskView>('agent_spawn', { root, task, timeoutSecs: timeoutSecs ?? null, runtime })
+    return invoke<AgentTaskView>('agent_spawn', { root, task, timeoutSecs: timeoutSecs ?? null, runtime, origin })
   },
   /** 适配器可用性探测（CLI --version 退出码）：派活卡据此把未安装的适配器置灰并提示 */
   async agentDetect(runtime: string): Promise<{ runtime: string; ok: boolean; message: string }> {
     if (!isTauri) return { runtime, ok: false, message: '适配器探测需要桌面版' }
     return invoke('agent_detect', { runtime })
+  },
+  /** 系统 agent 扫描（T-114）：并发探测 `--version`（1.5s 超时），结果落 settings 后回传。
+   *  首扫默认全启用、系统 pi 在场则默认运行时 = pi；重扫保留既有启停 */
+  agentScan(): Promise<{ found: AgentFound[]; enabled: string[]; default: string | null }> {
+    if (!isTauri) return Promise.resolve({ found: [], enabled: [], default: null })
+    return invoke('agent_scan')
+  },
+  /** 会话级运行时（T-114）：切换即存；null = 跟随设置默认 */
+  aiConversationRuntime(root: string, conversationId: number, runtime: string | null): Promise<void> {
+    if (!isTauri) return Promise.resolve()
+    return invoke('ai_conversation_runtime_authed', { root, conversationId, runtime })
   },
   /** 任务快照（未知 id 回 null）：重挂载恢复 / 事件迟到的兜底查询 */
   agentStatus(root: string, id: string): Promise<AgentTaskView | null> {

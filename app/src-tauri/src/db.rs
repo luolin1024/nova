@@ -497,6 +497,9 @@ DROP TABLE IF EXISTS learning_materials;
 /// T-111 工作流统一引擎（V_NEXT 占位，合并时主 Agent 统一重编号）：skill_step / mcp_tool / script
 /// 三类新节点都存在 workflows.definition_json 里，无 schema 变更——版本槽仅保编号纪律。
 const MIGRATION_V_NEXT: &str = "SELECT 1;";
+/// T-114 对话级 Agent 模式（V_NEXT 占位，合并时主 Agent 统一重编号——现槽 25 为 T-111 占用）：
+/// 会话级运行时；NULL = 跟随设置默认（agent_default_runtime），值域 'pi-sdk' | 系统 agent id
+const MIGRATION_V26: &str = "ALTER TABLE ai_conversations ADD COLUMN runtime TEXT;";
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -523,8 +526,9 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (23, MIGRATION_V23),
     (24, MIGRATION_V24),
     (25, MIGRATION_V_NEXT),
+    (26, MIGRATION_V26),
 ];
-const LATEST: i64 = 25;
+const LATEST: i64 = 26;
 
 struct DbHandle {
     root: String,

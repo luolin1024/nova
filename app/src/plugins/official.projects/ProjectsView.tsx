@@ -1520,7 +1520,7 @@ function AiAssistant({ root, project, tasks, onChanged }: { root: string; projec
             else if (e.type === 'done') resolve(out)
             else if (e.type === 'error') reject(new Error(e.message))
           })
-          .catch(() => reject(new Error('模型调用失败，请检查 AI 设置')))
+          .catch(() => reject(new Error('模型调用失败，请检查 Agents 设置')))
       }),
     [root],
   )

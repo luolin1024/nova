@@ -9,7 +9,8 @@
  */
 export const SETTINGS_GROUPS = [
   { key: 'appearance', label: '外观' },
-  { key: 'ai', label: 'AI' },
+  // T-114（2026-12-14 最终裁定）：AI 区块更名「Agents」——模型对接/研究搜索/MCP/技能 + 区块内 Agents 小节
+  { key: 'ai', label: 'Agents' },
   { key: 'account', label: '账号' },
   { key: 'plugins', label: '插件' },
   { key: 'editor', label: '编辑器' },

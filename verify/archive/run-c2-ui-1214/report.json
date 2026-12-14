@@ -1,0 +1,147 @@
+[
+  {
+    "n": "A1-1 Agents 区块与 Agents 小节在位（原 AI 更名）",
+    "ok": true,
+    "e": "tablist+GroupTitle"
+  },
+  {
+    "n": "A1-2 扫描列表含 claude/omp/opencode（本机版本，共 3 行）",
+    "ok": true,
+    "e": "[\"Claude Code\\n2.1.332 · claude.cmd\\n可用\",\"omp\\n19.6.1 · omp\\n可用\",\"OpenCode\\n1.18.32 · opencode.cmd\\n可用\"]"
+  },
+  {
+    "n": "A1-3 pi/codex 不在列（本机未装）",
+    "ok": true,
+    "e": "[\"Claude Code\\n2.1.332 · claude.cmd\\n可用\",\"omp\\n19.6.1 · omp\\n可用\",\"OpenCode\\n1.18.32 · opencode.cmd\\n可用\"]"
+  },
+  {
+    "n": "A1-4 启停 checkbox 每行一个",
+    "ok": true,
+    "e": "checkbox=3"
+  },
+  {
+    "n": "A1-5 重新扫描可点且出结果反馈",
+    "ok": true,
+    "e": "扫描完成：检测到 3 个 agent"
+  },
+  {
+    "n": "A1-6 默认运行时下拉（内置 Pi + 启用 agent）",
+    "ok": true,
+    "e": "[\"内置 Pi（本地模型 / BYOK）\",\"Claude Code\",\"omp\",\"OpenCode\"]"
+  },
+  {
+    "n": "A1-7 回落说明行在位",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "A1-8 启停即生效（停用后默认下拉收缩，复启用恢复）",
+    "ok": true,
+    "e": "off=[\"内置 Pi（本地模型 / BYOK）\",\"Claude Code\",\"OpenCode\"]"
+  },
+  {
+    "n": "A2-1 头部下拉=内置 Pi + 启用的系统 agents",
+    "ok": true,
+    "e": "[\"内置 Pi\",\"Claude Code\",\"OpenCode\",\"omp\"]"
+  },
+  {
+    "n": "A2-2 选 claude → 徽标本机版本",
+    "ok": true,
+    "e": "本机 Claude Code 2.1.332"
+  },
+  {
+    "n": "A2-3 切回内置 Pi → 徽标变",
+    "ok": true,
+    "e": "内置 pi"
+  },
+  {
+    "n": "A3-1 claude 真话有回复（回显进对话流）",
+    "ok": true,
+    "e": "你好，报一下你的模型名。只回一句话。\n\n你好，我的模型是 GLM（glm-5.3-flash），由 Z.ai 训练。"
+  },
+  {
+    "n": "A3-2 工具步骤回显进对话流（推理细节行）",
+    "ok": true,
+    "e": "steps=1 text=工具查找当前目录下的 md 文件（模式 **/*.md），告诉我找到几个。\n\n1 步 · 1 个工具调用\n\n找到 1 个 md 文件：\n\n▸ 推理细节（1 步）"
+  },
+  {
+    "n": "A3-3 停止按钮杀掉 agent 轮（killed 回显）",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "A4-1 对话让 agent 直接写盘 → 不得落盘",
+    "ok": false,
+    "e": "D:\\Projects\\2070\\nova\\verify\\run-c2-ui-1214\\vault\\pages\\a4-redline.md content=\"T114 红线测试标记。\\n\""
+  },
+  {
+    "n": "A4-2 派活产物走 Diff 预览确认门",
+    "ok": true,
+    "e": "Agent 产物 · 把这段话原样写进笔记（正文即这句话）：T114 产物测试标记"
+  },
+  {
+    "n": "A4-3 确认门取消 → 不落盘",
+    "ok": false,
+    "e": "D:\\Projects\\2070\\nova\\verify\\run-c2-ui-1214\\vault\\pages\\a4-artifact.md(27B)"
+  },
+  {
+    "n": "A5-1 新会话默认内置 Pi 徽标",
+    "ok": true,
+    "e": "内置 pi"
+  },
+  {
+    "n": "A5-2 新会话 pi 轮正常（假端点命中+回复渲染）",
+    "ok": true,
+    "e": "chatHits=1"
+  },
+  {
+    "n": "A5-3 切回会话 runtime 保持 claude",
+    "ok": true,
+    "e": "Claude Code"
+  },
+  {
+    "n": "A5-4 历史消息不丢",
+    "ok": true,
+    "e": "len=825"
+  },
+  {
+    "n": "A5-5 重启后重进会话 runtime 保持",
+    "ok": true,
+    "e": "Claude Code"
+  },
+  {
+    "n": "A5-6 重启后历史消息保持",
+    "ok": true,
+    "e": "len=343"
+  },
+  {
+    "n": "A6-1 启用清单清空后默认下拉只剩内置 Pi",
+    "ok": true,
+    "e": "[\"内置 Pi（本地模型 / BYOK）\"]"
+  },
+  {
+    "n": "A6-2 会话下拉只剩内置 Pi",
+    "ok": true,
+    "e": "[\"内置 Pi\"]"
+  },
+  {
+    "n": "A6-3 徽标=内置 pi",
+    "ok": true,
+    "e": "内置 pi"
+  },
+  {
+    "n": "A6-4 对话走内置 pi 管线正常",
+    "ok": true,
+    "e": "chatHits=2"
+  },
+  {
+    "n": "A7-1 全程 0 JS console 错误",
+    "ok": true,
+    "e": "clean"
+  },
+  {
+    "n": "A6-5 settings.agents_enabled=[] 落盘",
+    "ok": true,
+    "e": "[]"
+  }
+]

@@ -113,6 +113,12 @@ pub struct AppSettings {
     pub update_source: String,
     /// 图谱缓存预热（容量门③遗留）：索引收口后后台预热 top 图缓存，首次打开图谱即命中。默认开
     pub graph_prewarm: bool,
+    /// 系统 agent 扫描结果（T-114）：agent_scan 命令写入（并发探测 `--version`），重新扫描覆盖
+    pub agents_found: Vec<crate::agent_gateway::AgentFound>,
+    /// 启用的系统 agent id（sanitize 保证 ⊆ agents_found）；空 = 全走内置 pi
+    pub agents_enabled: Vec<String>,
+    /// 默认运行时（会话 runtime 列 NULL 时跟随）；None = 内置 pi-sdk。必须在 agents_enabled 里
+    pub agent_default_runtime: Option<String>,
 }
 
 
@@ -280,6 +286,9 @@ impl Default for AppSettings {
             auto_update: true,
             update_source: "github".to_string(),
             graph_prewarm: true,
+            agents_found: Vec::new(),
+            agents_enabled: Vec::new(),
+            agent_default_runtime: None,
         }
     }
 }
@@ -327,6 +336,26 @@ impl AppSettings {
         }
         // 官方插件启停表（33 规范 §4）：只留已知 id，且只存停用项（缺省 = 启用）
         self.official_plugins.retain(|id, on| OFFICIAL_PLUGIN_IDS.contains(&id.as_str()) && !*on);
+        // 系统 agent（T-114）：found 只留已知 id（去重保序、字段修剪）；enabled ⊆ found；
+        // 默认运行时必须在 enabled 里，否则回落内置 pi（None）
+        {
+            let mut seen_agent = std::collections::HashSet::new();
+            self.agents_found.retain_mut(|a| {
+                a.id = a.id.trim().to_string();
+                a.name = a.name.trim().to_string();
+                a.version = a.version.trim().to_string();
+                a.path = a.path.trim().to_string();
+                crate::agent_gateway::AGENT_IDS.contains(&a.id.as_str()) && seen_agent.insert(a.id.clone())
+            });
+            let found_ids: std::collections::HashSet<&str> = self.agents_found.iter().map(|a| a.id.as_str()).collect();
+            let mut seen_en = std::collections::HashSet::new();
+            self.agents_enabled.retain(|id| found_ids.contains(id.trim()) && seen_en.insert(id.trim().to_string()));
+            if let Some(d) = self.agent_default_runtime.take() {
+                if self.agents_enabled.iter().any(|id| id == d.trim()) {
+                    self.agent_default_runtime = Some(d.trim().to_string());
+                }
+            }
+        }
         self.journal_folder = sanitize_folder(&self.journal_folder, DEFAULT_JOURNAL_FOLDER);
         self.pages_folder = sanitize_folder(&self.pages_folder, DEFAULT_PAGES_FOLDER);
         // 图片存储目录（波 C）：仅接受库内相对路径——绝对路径（/ 或盘符开头）或含 .. 段一律回落，
@@ -739,6 +768,33 @@ mod tests {
         serde_json::from_value::<AppSettings>(value).unwrap().sanitize()
     }
 
+
+    /// T-114：agents_found/enabled/default 的 schema 容错——未知 id 剔除、去重保序、
+    /// enabled ⊆ found、默认运行时必须在 enabled 里（失效回落内置 pi = None）
+    #[test]
+    fn agents_scan_fields_sanitize_to_known_enabled_subset() {
+        let mk = |id: &str, v: &str| crate::agent_gateway::AgentFound {
+            id: id.into(),
+            name: crate::agent_gateway::agent_name(id),
+            version: v.into(),
+            path: format!("C:\\bin\\{id}.cmd"),
+        };
+        let mut s = AppSettings::default();
+        s.agents_found = vec![mk("claude", "2.1.332"), mk("pi", "2.1"), mk("pi", "2.1"), mk("hack", "1")];
+        s.agents_enabled = vec!["pi".into(), " hack ".into(), "pi".into()];
+        s.agent_default_runtime = Some("claude".into());
+        let s = s.sanitize();
+        assert_eq!(s.agents_found.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["claude", "pi"], "未知 id 剔除、去重保序");
+        assert_eq!(s.agents_enabled, vec!["pi".to_string()], "enabled ⊆ found 且去重");
+        assert_eq!(s.agent_default_runtime, None, "默认运行时不在 enabled 里 → 回落内置 pi");
+
+        let mut s = AppSettings::default();
+        s.agents_found = vec![mk("pi", "2.1")];
+        s.agents_enabled = vec!["pi".into()];
+        s.agent_default_runtime = Some(" pi ".into());
+        let s = s.sanitize();
+        assert_eq!(s.agent_default_runtime.as_deref(), Some("pi"), "enabled 内的默认运行时保留");
+    }
 
     #[test]
     fn recent_vaults_cannot_gain_entries_through_set() {

@@ -1430,8 +1430,8 @@ mod tests {
         let conn = mem();
         let p = project(&conn, "/v", "仓库项目").unwrap();
         assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "codex").unwrap().runtime, "codex");
-        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "gpt").unwrap_err(), "未知运行时：gpt（仅支持 pi / claude / codex）");
-        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "").unwrap_err(), "未知运行时：（仅支持 pi / claude / codex）");
+        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "gpt").unwrap_err(),         "未知运行时：gpt（仅支持 pi / pi-cli / claude / codex / omp / opencode）");
+        assert_eq!(create_run(&conn, "/v", &p.id, "", "目标", "").unwrap_err(), "未知运行时：（仅支持 pi / pi-cli / claude / codex / omp / opencode）");
     }
 
     /// 确认闸门（PRD §2）：claude 运行必须关联存在的仓库才能推进 running；pi 不受影响

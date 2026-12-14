@@ -1,0 +1,22 @@
+[
+  {
+    "n": "A4-1 对话让 agent 直接写盘 → 零落盘（deny 压过用户 allow）",
+    "ok": true,
+    "e": "库内无新文件 reply=verify\\run-c2-ui-1214\\vault\\pages\\a4-redline.md。\n\n失败原因，两步都试过：\n\n下一步：切换到其他权限模式（如 accept edits），把原话再发一次，我立即写入。\n\n▸ 推理细节（4 步）"
+  },
+  {
+    "n": "A4-2 派活产物走 Diff 预览确认门",
+    "ok": true,
+    "e": "Agent 产物 · 把这段话原样写进笔记（正文即这句话）：T114 产物复测标记"
+  },
+  {
+    "n": "A4-3 确认门取消 → 零落盘",
+    "ok": true,
+    "e": "库内无新文件 pages=[\"种子.md\"]"
+  },
+  {
+    "n": "A4-4 全程 0 console 错误",
+    "ok": true,
+    "e": "clean"
+  }
+]

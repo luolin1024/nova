@@ -54,6 +54,8 @@ export interface ChatSavePayload {
   conversation_id: number | null
   /** 新会话的标题覆盖（对齐 Rust ChatSave.title）；普通对话不传 */
   title?: string | null
+  /** 会话级运行时（T-114）：'pi-sdk' | 系统 agent id | null = 跟随设置默认；建会话时写入 runtime 列 */
+  runtime?: string | null
 }
 
 type RelayEvent =
@@ -113,7 +115,11 @@ function relayFetch(state: { error: string | null }, baseUrl: string, profile: s
           } else if (event.type === 'chunk') {
             controller.enqueue(encoder.encode(event.data))
           } else {
-            controller.close()
+            try {
+              controller.close()
+            } catch {
+              // 流已 errored（上游 reject 后再 close 会抛）：功能已终止，吞掉防 pageerror 刷屏
+            }
           }
         }
       },
@@ -315,6 +321,8 @@ export interface ChatTurnInput {
   ctxLimit?: number
   /** 本轮思考深度（档案缺省或会话覆盖；Agent initialState.thinkingLevel 用） */
   thinking?: 'off' | 'low' | 'medium' | 'high'
+  /** 会话级运行时（T-114）：随轮落库（Rust ChatSave.runtime） */
+  runtime?: string | null
   onEvent: (event: AiEvent) => void
 }
 
@@ -418,6 +426,7 @@ export async function runChatTurn(input: ChatTurnInput, deps: ChatTurnDeps): Pro
       steps,
       conversation_id: input.conversationId,
       title: input.conversationTitle ?? null,
+      runtime: input.runtime ?? null,
     })
   } catch (e) {
     onEvent({ type: 'error', message: e instanceof Error ? e.message : String(e) })

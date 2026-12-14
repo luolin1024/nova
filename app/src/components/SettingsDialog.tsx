@@ -8,6 +8,7 @@ import { McpSection } from './settings/MCPSection'
 import { SkillsSection } from './settings/SkillsSection'
 import { TrashSection } from './TrashSection'
 import { AiSection, RESEARCH_EMPTY, ResearchSearchSection, toPatch, type ModelDl, type ResearchDraft } from './settings/AiSection'
+import { AgentsSection } from './settings/AgentsSection'
 import { VISIBLE_TYPE_LABELS } from '../lib/fileTypes'
 import { AccountSection } from './settings/AccountSection'
 import { CloudSyncSection } from './settings/CloudSyncSection'
@@ -47,7 +48,7 @@ const pick = (s: AppSettings): Draft => ({
  * 设置（2026-12-10 Q4=A 曾为内容区全页覆盖层；2026-12-11 负责人反馈高分屏下行左右拉满太宽，改有界弹窗：max-w-5xl 居中 + bg-overlay 遮罩；Esc / 关闭钮返回原界面）。
  * 内部沿用设计波 2026-12-03 双栏（打磨五波 2026-12-04 重组）：左列分组目录（窄列、选中高亮）+ 右列内容滚动，类 VSCode。
  * 目录清单 = lib/settingsGroups（单测锁定完整性）；内容沿用 `settings/` 子组件：
- * AI=AiSection + McpSection + SkillsSection 三个子节（一个菜单完成 AI 全部设置）、
+ * Agents（原 AI，T-114 更名）= AiSection + AgentsSection（扫描/启停/默认运行时，模型配置下方）+ McpSection + SkillsSection、
  * 账号=AccountSection + CloudSyncSection（登录门在组内给引导）、插件=PluginSettings、
  * 编辑器=EditorSection、快捷键=ShortcutsSection、回收站=TrashSection（文件与链接内，网页展望一并在此）。
  */
@@ -435,7 +436,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
           {group === 'ai' && (
             <>
               {/* 六项打磨 2026-12-06：四子节改顶栏页签（内容组件原样挂载，零重写）；页签态不持久化 */}
-              <div role="tablist" aria-label="AI 设置页签" className="mb-3 flex gap-1 border-b border-line-soft">
+              <div role="tablist" aria-label="Agents 设置页签" className="mb-3 flex gap-1 border-b border-line-soft">
                 {AI_TABS.map(t => (
                   <button
                     key={t.key}
@@ -453,6 +454,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                 ))}
               </div>
               {aiTab === 'models' && (
+                <>
                 <AiSection
                   base={base}
                   connections={connections}
@@ -488,6 +490,9 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   onTest={id => void testConnection(id)}
                   onDownloadLocalModel={() => void downloadLocalModel()}
                 />
+                {/* T-114：Agents 小节（扫描/重扫/启停/默认运行时/pi-sdk 回落说明）——模型配置下方，不单独成区 */}
+                <AgentsSection base={base} settings={settings} onSave={onSave} />
+                </>
               )}
               {aiTab === 'research' && (
                 <ResearchSearchSection

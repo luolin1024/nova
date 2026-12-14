@@ -250,12 +250,12 @@ fn save_cites(conn: &Connection, hits: &[ChunkHit], used: &[usize]) -> String {
 /// 空回答（取消且一字未收）只落问题；返回会话 id。
 /// `title` 是会话标题覆盖；空回落问题原文。
 /// `steps` 是本轮工具环步骤（ChatReview PRD §1：随回答落 ai_messages.steps，历史消息同样可展开）
-fn chat_save(conn: &Connection, root: &str, question: &str, answer: &str, hits: &[ChunkHit], steps: &str, conversation_id: Option<i64>, title: Option<&str>) -> Res<Option<i64>> {
+fn chat_save(conn: &Connection, root: &str, question: &str, answer: &str, hits: &[ChunkHit], steps: &str, conversation_id: Option<i64>, title: Option<&str>, runtime: Option<&str>) -> Res<Option<i64>> {
     let used = cited(answer, hits.len());
     let cites = save_cites(conn, hits, &used);
     let id = match conversation_id {
         Some(id) => id,
-        None => conversation_new(conn, root, title.filter(|t| !t.trim().is_empty()).unwrap_or(question))?,
+        None => conversation_new(conn, root, title.filter(|t| !t.trim().is_empty()).unwrap_or(question), runtime)?,
     };
     conversation_append(conn, id, "user", question, "[]", "[]")?;
     if !answer.trim().is_empty() {
@@ -304,6 +304,8 @@ pub struct ConversationInfo {
     pub title: String,
     pub created_at: i64,
     pub updated_at: i64,
+    /// 会话级运行时（T-114）：None = 跟随设置默认；值 'pi-sdk' | 系统 agent id
+    pub runtime: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -317,14 +319,22 @@ pub struct ChatRecord {
     pub steps: String,
 }
 
-/// 新建一个空会话；标题只取第一行，空标题兜底为「新对话」
-pub fn conversation_new(conn: &Connection, vault_root: &str, title: &str) -> Res<i64> {
+/// 会话级运行时的合法取值（T-114）：内置 pi-sdk + 扫描清单的系统 agent id；其余落 NULL（跟随默认）
+const RUNTIMES: [&str; 6] = ["pi-sdk", "pi", "codex", "claude", "omp", "opencode"];
+
+/// 运行时值清洗：空/未知 → None（跟随默认）
+fn sanitize_runtime(runtime: Option<&str>) -> Option<String> {
+    runtime.map(str::trim).filter(|r| !r.is_empty() && RUNTIMES.contains(&r)).map(str::to_string)
+}
+
+/// 新建一个空会话；标题只取第一行，空标题兜底为「新对话」；runtime 缺省 = 跟随设置默认
+pub fn conversation_new(conn: &Connection, vault_root: &str, title: &str, runtime: Option<&str>) -> Res<i64> {
     let title = title.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("新对话");
     let title: String = title.chars().take(40).collect();
     let now = now_secs();
     conn.execute(
-        "INSERT INTO ai_conversations (vault_root, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
-        params![vault_root, title, now],
+        "INSERT INTO ai_conversations (vault_root, title, runtime, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)",
+        params![vault_root, title, sanitize_runtime(runtime), now],
     )
     .map_err(str_err)?;
     Ok(conn.last_insert_rowid())
@@ -346,11 +356,13 @@ pub fn conversation_append(conn: &Connection, id: i64, role: &str, content: &str
 /// /fork（PRD §3）：克隆会话（消息、引用与步骤全量复制）为新会话并返回新 id；原会话保留。
 /// 列表标记落在标题后缀「 ·Fork」（截断时保住标记）
 pub fn conversation_fork(conn: &Connection, id: i64) -> Res<i64> {
-    let (root, title): (String, String) = conn
-        .query_row("SELECT vault_root, title FROM ai_conversations WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+    let (root, title, runtime): (String, String, Option<String>) = conn
+        .query_row("SELECT vault_root, title, runtime FROM ai_conversations WHERE id = ?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
         .map_err(|_| "会话不存在或已被删除".to_string())?;
     let trimmed: String = title.chars().take(34).collect();
-    let new_id = conversation_new(conn, &root, &format!("{trimmed} ·Fork"))?;
+    let new_id = conversation_new(conn, &root, &format!("{trimmed} ·Fork"), runtime.as_deref())?;
     conn.execute(
         "INSERT INTO ai_messages (conversation_id, role, content, cites, steps, created_at)
          SELECT ?1, role, content, cites, steps, created_at FROM ai_messages WHERE conversation_id = ?2 ORDER BY id",
@@ -379,16 +391,29 @@ pub fn conversation_rename(conn: &Connection, id: i64, title: &str) -> Res<()> {
     Ok(())
 }
 
+/// 会话级运行时（T-114）：切换即存；None = 跟随设置默认。未知取值落 NULL（容错）
+pub fn conversation_set_runtime(conn: &Connection, id: i64, runtime: Option<&str>) -> Res<()> {
+    conn.execute(
+        "UPDATE ai_conversations SET runtime = ?2 WHERE id = ?1",
+        params![id, sanitize_runtime(runtime)],
+    )
+    .map_err(str_err)?;
+    Ok(())
+}
+
 /// 某个知识库的会话，最近有消息的在前（秒级时间戳会撞，按最后一条消息的 id 排）
 pub fn conversation_list(conn: &Connection, vault_root: &str) -> Res<Vec<ConversationInfo>> {
     let mut stmt = conn
         .prepare(
-            "SELECT c.id, c.title, c.created_at, c.updated_at FROM ai_conversations c
+            "SELECT c.id, c.title, c.created_at, c.updated_at, c.runtime FROM ai_conversations c
              WHERE c.vault_root = ?1
              ORDER BY COALESCE((SELECT MAX(id) FROM ai_messages WHERE conversation_id = c.id), 0) DESC, c.id DESC",
         )
         .map_err(str_err)?;
-    let rows = stmt.query_map([vault_root], |r| Ok(ConversationInfo { id: r.get(0)?, title: r.get(1)?, created_at: r.get(2)?, updated_at: r.get(3)? })).map_err(str_err)?;
+    let rows = stmt.query_map([vault_root], |r| {
+        Ok(ConversationInfo { id: r.get(0)?, title: r.get(1)?, created_at: r.get(2)?, updated_at: r.get(3)?, runtime: r.get(4)? })
+    })
+    .map_err(str_err)?;
     rows.collect::<rusqlite::Result<_>>().map_err(str_err)
 }
 
@@ -650,6 +675,9 @@ pub struct ChatSave {
     /// 新会话的标题覆盖；缺省 = 问题原文
     #[serde(default)]
     pub title: Option<String>,
+    /// 会话级运行时（T-114）：建会话时写入 runtime 列；缺省/未知 = NULL（跟随设置默认）
+    #[serde(default)]
+    pub runtime: Option<String>,
 }
 
 /// Pi 通道对话的本轮组装：检索（向量失败不拦对话）、技能模板与白名单（N3b）、
@@ -1518,7 +1546,7 @@ pub async fn ai_chat_save(handle: tauri::AppHandle, save: ChatSave) -> Result<Op
 pub fn chat_save_dir(app: &App, save: ChatSave) -> Res<Option<i64>> {
     app.db().with(&save.root, |c| {
         let steps = serde_json::to_string(&save.steps).unwrap_or_else(|_| "[]".into());
-        chat_save(c, &save.root, &save.question, &save.answer, &save.hits, &steps, save.conversation_id, save.title.as_deref())
+        chat_save(c, &save.root, &save.question, &save.answer, &save.hits, &steps, save.conversation_id, save.title.as_deref(), save.runtime.as_deref())
     })
 }
 
@@ -1543,6 +1571,12 @@ pub async fn ai_compact_conversation(handle: tauri::AppHandle, root: String, con
 #[tauri::command]
 pub async fn ai_rename_conversation(handle: tauri::AppHandle, root: String, conversation_id: i64, title: String) -> Result<(), String> {
     state::blocking(handle, move |app| app.db().with(&root, |c| conversation_rename(c, conversation_id, &title))).await
+}
+
+/// 会话级运行时（T-114）：切换即存（NULL = 跟随设置默认）
+#[tauri::command]
+pub async fn ai_conversation_runtime(handle: tauri::AppHandle, root: String, conversation_id: i64, runtime: Option<String>) -> Result<(), String> {
+    state::blocking(handle, move |app| app.db().with(&root, |c| conversation_set_runtime(c, conversation_id, runtime.as_deref()))).await
 }
 
 /// 删除会话里的一条消息（裁定补充节 3：旁注收进轮可删；按 id + 会话双条件，防跨会话误删）
@@ -1907,7 +1941,7 @@ mod tests {
         let hits: Vec<ChunkHit> = hit_rows.iter().cloned().map(ChunkHit::from).collect();
         let steps = r#"[{"server":"nova","tool":"search_notes","args":"{\"query\":\"甲\"}","ok":true,"result":"命中 1 条"}]"#;
 
-        let id = chat_save(&conn, "/v", "[引用:《甲》] 问", "正文见[1]", &hits, steps, None, None).unwrap().unwrap();
+        let id = chat_save(&conn, "/v", "[引用:《甲》] 问", "正文见[1]", &hits, steps, None, None, None).unwrap().unwrap();
         let history = conversation_history(&conn, id).unwrap();
         assert_eq!(history.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(), ["user", "assistant"]);
         assert_eq!(history[0].content, "[引用:《甲》] 问", "落库记原始问题（紧凑标记口径）");
@@ -1919,13 +1953,13 @@ mod tests {
         assert_eq!(history[0].steps, "[]", "用户消息不落步骤");
 
         // 空回答：只落问题；续聊复用会话 id
-        let empty = chat_save(&conn, "/v", "再问", "", &hits, "[]", Some(id), None).unwrap().unwrap();
+        let empty = chat_save(&conn, "/v", "再问", "", &hits, "[]", Some(id), None, None).unwrap().unwrap();
         assert_eq!(empty, id);
         let history = conversation_history(&conn, id).unwrap();
         assert_eq!(history.len(), 3, "空回答不落 assistant 消息");
         assert_eq!(history[2].content, "再问");
         // 标题覆盖：新会话用给定标题；空串回落问题
-        let titled = chat_save(&conn, "/v", "问", "答", &hits, "[]", None, Some("学习：示例书·第一章")).unwrap().unwrap();
+        let titled = chat_save(&conn, "/v", "问", "答", &hits, "[]", None, Some("学习：示例书·第一章"), None).unwrap().unwrap();
         assert_eq!(conversation_list(&conn, "/v").unwrap()[0].title, "学习：示例书·第一章");
         let _ = titled;
     }
@@ -1956,9 +1990,9 @@ mod tests {
     #[test]
     fn conversations_keep_messages_in_order_per_vault() {
         let conn = mem();
-        let a = conversation_new(&conn, "/v", "索引怎么增量更新").unwrap();
-        let b = conversation_new(&conn, "/v", "第二个").unwrap();
-        let other = conversation_new(&conn, "/别的库", "别的库的会话").unwrap();
+        let a = conversation_new(&conn, "/v", "索引怎么增量更新", None).unwrap();
+        let b = conversation_new(&conn, "/v", "第二个", None).unwrap();
+        let other = conversation_new(&conn, "/别的库", "别的库的会话", None).unwrap();
         let cites = r#"[{"path":"a.md","title":"甲","heading":null,"chunk_id":"c1","hash":"h1"}]"#;
         conversation_append(&conn, a, "user", "索引怎么增量更新", "[]", "[]").unwrap();
         conversation_append(&conn, a, "assistant", "只重新索引变化的文件[1]", cites, "[]").unwrap();
@@ -1985,7 +2019,7 @@ mod tests {
     #[test]
     fn fork_clones_messages_steps_and_marks_the_title() {
         let conn = mem();
-        let id = conversation_new(&conn, "/v", "一条很长很长的会话标题，长到超过四十个字符的上限之外还有内容").unwrap();
+        let id = conversation_new(&conn, "/v", "一条很长很长的会话标题，长到超过四十个字符的上限之外还有内容", None).unwrap();
         let steps = r#"[{"server":"nova","tool":"search_notes","args":"q","ok":true,"result":"r"}]"#;
         conversation_append(&conn, id, "user", "问一", "[]", "[]").unwrap();
         conversation_append(&conn, id, "assistant", "答一", "[]", steps).unwrap();
@@ -2012,7 +2046,7 @@ mod tests {
     #[test]
     fn compact_appends_a_summary_row_and_keeps_the_originals() {
         let conn = mem();
-        let id = conversation_new(&conn, "/v", "会话").unwrap();
+        let id = conversation_new(&conn, "/v", "会话", None).unwrap();
         conversation_append(&conn, id, "user", "问一", "[]", "[]").unwrap();
         conversation_append(&conn, id, "assistant", "答一", "[]", "[]").unwrap();
         conversation_compact_save(&conn, id, "此前讨论了问一的结论。").unwrap();
@@ -2029,7 +2063,7 @@ mod tests {
     #[test]
     fn legacy_cli_rows_round_trip_for_downgraded_display() {
         let conn = mem();
-        let id = conversation_new(&conn, "/v", "历史会话").unwrap();
+        let id = conversation_new(&conn, "/v", "历史会话", None).unwrap();
         conversation_append(&conn, id, "user", "问", "[]", "[]").unwrap();
         conversation_append(&conn, id, "cli", "历史遗留的 CLI 产出正文", "[]", "[]").unwrap();
         let history = conversation_history(&conn, id).unwrap();
@@ -2044,7 +2078,7 @@ mod tests {
     #[test]
     fn rename_updates_the_conversation_title() {
         let conn = mem();
-        let id = conversation_new(&conn, "/v", "旧标题").unwrap();
+        let id = conversation_new(&conn, "/v", "旧标题", None).unwrap();
         conversation_rename(&conn, id, "  新标题\n第二行 ").unwrap();
         assert_eq!(conversation_list(&conn, "/v").unwrap()[0].title, "新标题", "只取第一行");
         assert!(conversation_rename(&conn, id, "   \n ").is_err(), "空标题拒绝");
@@ -2056,10 +2090,27 @@ mod tests {
     #[test]
     fn conversation_titles_are_trimmed_to_one_line() {
         let conn = mem();
-        let id = conversation_new(&conn, "/v", "  第一行标题\n还有第二行\n").unwrap();
+        let id = conversation_new(&conn, "/v", "  第一行标题\n还有第二行\n", None).unwrap();
         assert_eq!(conversation_list(&conn, "/v").unwrap()[0].title, "第一行标题", "标题只取第一行");
-        assert_eq!(conversation_new(&conn, "/v", "   \n ").unwrap(), 2);
+        assert_eq!(conversation_new(&conn, "/v", "   \n ", None).unwrap(), 2);
         assert_eq!(conversation_list(&conn, "/v").unwrap()[0].title, "新对话", "空标题有兜底");
+    }
+    /// T-114：会话级运行时落库与清洗——建会话写入、未知值 NULL、切换即存、fork 随行
+    #[test]
+    fn conversation_runtime_roundtrips_and_sanitizes() {
+        let conn = mem();
+        let a = conversation_new(&conn, "/v", "会话A", Some("claude")).unwrap();
+        let b = conversation_new(&conn, "/v", "会话B", Some("不认识的runtime")).unwrap();
+        let list = conversation_list(&conn, "/v").unwrap();
+        assert_eq!(list.iter().find(|c| c.id == a).unwrap().runtime.as_deref(), Some("claude"));
+        assert_eq!(list.iter().find(|c| c.id == b).unwrap().runtime, None, "未知取值落 NULL（跟随默认）");
+        conversation_set_runtime(&conn, a, Some(" pi-sdk ")).unwrap();
+        assert_eq!(conversation_list(&conn, "/v").unwrap().iter().find(|c| c.id == a).unwrap().runtime.as_deref(), Some("pi-sdk"), "切换即存");
+        conversation_set_runtime(&conn, a, None).unwrap();
+        assert_eq!(conversation_list(&conn, "/v").unwrap().iter().find(|c| c.id == a).unwrap().runtime, None);
+        conversation_set_runtime(&conn, a, Some("claude")).unwrap();
+        let forked = conversation_fork(&conn, a).unwrap();
+        assert_eq!(conversation_list(&conn, "/v").unwrap().iter().find(|c| c.id == forked).unwrap().runtime.as_deref(), Some("claude"), "fork 随行运行时");
     }
 
     /// 假钥匙串：把发生过的动作记下来（`set <档案> <key>` / `clear <档案>`），不碰系统

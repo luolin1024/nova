@@ -85,14 +85,9 @@ impl AgentGateway for CliGateway {
         gateway_of(self.runtime)?.detect()
     }
     fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
-        let program = match self.runtime {
-            // claude 任务面白名单收窄为读工具族；codex 本身以 read-only 沙箱为权限边界
-            "claude" => crate::agent_gateway::resolve_program()?,
-            "codex" => crate::agent_gateway::resolve_codex_program()?,
-            other => return Err(format!("运行时 {other} 无 Rust 侧执行段")),
-        };
-        let args = if self.runtime == "claude" { crate::agent_gateway::claude_args_readonly() } else { crate::agent_gateway::codex_args() };
-        crate::agent_gateway::run_process(&program, &args, &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, on_step)
+        let gw = crate::agent_gateway::gateway_of(self.runtime)?;
+        // 统一走网关实现：参数构造与解析口径都在 agent_gateway（T-114 新增 pi-cli/opencode/omp）
+        gw.execute(ctx, on_step)
     }
     fn cancel(&self, session_id: &str) -> bool {
         cancel_session(session_id)
@@ -100,8 +95,9 @@ impl AgentGateway for CliGateway {
 }
 
 /// 发起任务（生产入口）：授权名单由调用方（dispatch authorize）把守，这里验目录与
-/// 适配器 CLI 可用性（claude/codex 各自 detect 文案），登记 running 后立即返回，执行在后台线程。
-pub fn spawn(_app: &crate::state::App, root: &str, task: &str, runtime: &str, timeout_secs: u64) -> Result<TaskView, String> {
+/// 适配器 CLI 可用性（各 CLI 各自 detect 文案），登记 running 后立即返回，执行在后台线程。
+/// `origin` = "task"（派活卡）| "chat"（T-114 对话级轮次：事件只进 transcript，不建运行卡）
+pub fn spawn(_app: &crate::state::App, root: &str, task: &str, runtime: &str, timeout_secs: u64, origin: &str) -> Result<TaskView, String> {
     let task = task.trim();
     if task.is_empty() {
         return Err("任务文本为空".into());
@@ -112,11 +108,11 @@ pub fn spawn(_app: &crate::state::App, root: &str, task: &str, runtime: &str, ti
     }
     let gw = gateway_of(runtime)?;
     gw.detect()?;
-    spawn_hidden(Arc::new(CliGateway { runtime: gw.name() }), cwd, task.to_string(), timeout_secs)
+    spawn_hidden(Arc::new(CliGateway { runtime: gw.name() }), cwd, task.to_string(), timeout_secs, origin)
 }
 
 /// spawn 的芯（测试注入 gateway 直达这里）：登记任务 + 起执行线程，立刻返回快照
-pub fn spawn_hidden(gateway: GatewayArc, cwd: PathBuf, task: String, timeout_secs: u64) -> Result<TaskView, String> {
+pub fn spawn_hidden(gateway: GatewayArc, cwd: PathBuf, task: String, timeout_secs: u64, origin: &str) -> Result<TaskView, String> {
     prune_done();
     let seq = SEQ.fetch_add(1, Ordering::SeqCst);
     let id = format!("agt-{}-{seq}", now_secs());
@@ -134,18 +130,21 @@ pub fn spawn_hidden(gateway: GatewayArc, cwd: PathBuf, task: String, timeout_sec
         ended_at: None,
     }));
     lock(&TASKS).insert(id.clone(), view.clone());
-    // spawn 事件先行广播（T-54 全局运行坞据它建卡：任务文本/库根/起始时刻都在事件里）
+    // spawn 事件先行广播（T-54 全局运行坞据它建卡：任务文本/库根/起始时刻都在事件里；
+    // origin='chat' 的对话轮次前端不建卡，事件只进 transcript）
     emit(json!({
         "type": "spawn",
         "task_id": id,
         "task": task,
         "root": cwd.to_string_lossy(),
         "created_at": lock(&view).created_at,
+        "origin": origin,
     }));
     let run_id = id.clone();
+    let origin = origin.to_string();
     std::thread::Builder::new()
         .name("agent-task".into())
-        .spawn(move || run_task(gateway, &run_id, cwd, task, timeout_secs))
+        .spawn(move || run_task(gateway, &run_id, cwd, task, timeout_secs, origin))
         .map_err(|e| format!("执行线程启动失败：{e}"))?;
     Ok(lock(&view).clone())
 }
@@ -171,12 +170,12 @@ fn prune_done() {
     }
 }
 
-/// 执行线程：网关 spawn + stream-json 逐步回调；终态统一收口（取消=杀进程 → killed）
-fn run_task(gateway: GatewayArc, id: &str, cwd: PathBuf, task: String, timeout_secs: u64) {
+/// 执行线程：网关 spawn + 逐步回调；终态统一收口（取消=杀进程 → killed）
+fn run_task(gateway: GatewayArc, id: &str, cwd: PathBuf, task: String, timeout_secs: u64, origin: String) {
     let ctx = GatewayCtx { run_id: id.to_string(), cwd, prompt: task, timeout_secs };
     let mut step_id = 0u64;
     let outcome = gateway.execute(&ctx, &mut |step| {
-        let payload = json!({ "task_id": id, "type": "step", "step_id": step_id, "step": step });
+        let payload = json!({ "task_id": id, "type": "step", "step_id": step_id, "step": step, "origin": origin });
         if let Some(v) = task_of(id) {
             let mut v = lock(&v);
             v.steps.push(step.clone());
@@ -289,7 +288,7 @@ mod tests {
         fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
             let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-claude.mjs");
             let args = vec![script.to_string_lossy().into_owned(), self.0.to_string()];
-            crate::agent_gateway::run_process("node", &args, &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, on_step)
+            crate::agent_gateway::run_process("node", &args, &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, crate::agent_gateway::Parser::Claude, on_step)
         }
         fn cancel(&self, session_id: &str) -> bool {
             cancel_session(session_id)
@@ -318,7 +317,7 @@ mod tests {
             return;
         }
         let cwd = test_dir("agt-ok");
-        let view = spawn_hidden(Arc::new(FakeGateway("ok")), cwd, "建一个 hello.md".into(), 60).unwrap();
+        let view = spawn_hidden(Arc::new(FakeGateway("ok")), cwd, "建一个 hello.md".into(), 60, "task").unwrap();
         assert_eq!(view.state, "running", "spawn 立即返回 running");
         assert!(view.id.starts_with("agt-"), "{}", view.id);
         let done = wait_done(&view.id);
@@ -337,7 +336,7 @@ mod tests {
             return;
         }
         let cwd = test_dir("agt-kill");
-        let view = spawn_hidden(Arc::new(FakeGateway("sleep")), cwd, "长跑任务".into(), 120).unwrap();
+        let view = spawn_hidden(Arc::new(FakeGateway("sleep")), cwd, "长跑任务".into(), 120, "task").unwrap();
         // 等子进程登记进会话表再杀（run_process 注册时机）
         for _ in 0..50 {
             if kill(&view.id) {
@@ -357,7 +356,7 @@ mod tests {
             return;
         }
         let cwd = test_dir("agt-fail");
-        let view = spawn_hidden(Arc::new(FakeGateway("fail")), cwd, "会失败的任务".into(), 60).unwrap();
+        let view = spawn_hidden(Arc::new(FakeGateway("fail")), cwd, "会失败的任务".into(), 60, "task").unwrap();
         let failed = wait_done(&view.id);
         assert_eq!(failed.state, "failed");
         assert!(failed.error.contains("权限不足"), "{}", failed.error);
@@ -374,7 +373,7 @@ mod tests {
         static GOT: LazyLock<Mutex<Vec<(String, Value)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
         set_event_sink(Arc::new(|event, payload| lock(&GOT).push((event.to_string(), payload))));
         let cwd = test_dir("agt-events");
-        let view = spawn_hidden(Arc::new(FakeGateway("ok")), cwd, "事件流任务".into(), 60).unwrap();
+        let view = spawn_hidden(Arc::new(FakeGateway("ok")), cwd, "事件流任务".into(), 60, "task").unwrap();
         let done = wait_done(&view.id);
         let events = lock(&GOT);
         let mine: Vec<&Value> = events.iter().filter(|(e, p)| e == "agent-task" && p["task_id"] == view.id.as_str()).map(|(_, p)| p).collect();
@@ -388,10 +387,10 @@ mod tests {
     #[test]
     fn spawn_rejects_empty_task_and_missing_dir() {
         let app = crate::state::App::new();
-        assert_eq!(spawn(&app, " wherever ", "", "claude", 600).unwrap_err(), "任务文本为空");
-        assert_eq!(spawn(&app, " wherever ", "  ", "claude", 600).unwrap_err(), "任务文本为空", "纯空白任务同样拒绝");
+        assert_eq!(spawn(&app, " wherever ", "", "claude", 600, "task").unwrap_err(), "任务文本为空");
+        assert_eq!(spawn(&app, " wherever ", "  ", "claude", 600, "task").unwrap_err(), "任务文本为空", "纯空白任务同样拒绝");
         let absent = std::env::temp_dir().join(format!("agt-missing-{}", std::process::id()));
-        let err = spawn(&app, &absent.to_string_lossy(), "t", "claude", RUN_TIMEOUT_SECS).unwrap_err();
+        let err = spawn(&app, &absent.to_string_lossy(), "t", "claude", RUN_TIMEOUT_SECS, "task").unwrap_err();
         assert!(err.contains("仓库路径不可用"), "{err}");
     }
 
@@ -399,8 +398,8 @@ mod tests {
     fn spawn_rejects_unregistered_runtime() {
         let app = crate::state::App::new();
         let tmp = test_dir("agt-runtime");
-        let err = spawn(&app, &tmp.to_string_lossy(), "t", "gemini", RUN_TIMEOUT_SECS).unwrap_err();
-        assert_eq!(err, "未知运行时：gemini（仅支持 pi / claude / codex）", "未登记的运行时被注册表拒绝");
+        let err = spawn(&app, &tmp.to_string_lossy(), "t", "gemini", RUN_TIMEOUT_SECS, "task").unwrap_err();
+        assert_eq!(err, "未知运行时：gemini（仅支持 pi / pi-cli / claude / codex / omp / opencode）", "未登记的运行时被注册表拒绝");
     }
 
     #[test]

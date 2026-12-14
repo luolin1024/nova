@@ -3,9 +3,9 @@ import { backend, onAgentTask, onMcpConfirm, onSkillsChanged, onVaultEvent, type
 import { aiProviderOf, telemetry } from '../lib/telemetry'
 import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
-import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, type AiChatMsg, type AiConversationInfo, type AiSession } from '../lib/store'
+import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, useStore, type AiChatMsg, type AiConversationInfo, type AiSession } from '../lib/store'
 import { takeAiSend } from '../lib/annotations'
-import { agentTitleOf, reduceAgentEvent, takeAgentFocus } from '../lib/agentTasks'
+import { agentTitleOf, beginAgentTurn, endAgentTurn, gatewayIdOf, PI_SDK, reduceAgentEvent, resolveRuntime, runtimeBadge, takeAgentFocus } from '../lib/agentTasks'
 import { buildCitationContext, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
 import { parseMentionToken, rankNotes, removeMention, type MentionToken } from '../lib/noteMatch'
 import { splitFrontmatter } from '../lib/frontmatter'
@@ -152,6 +152,10 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const [memoryDraft, setMemoryDraft] = useState<{ bot: string; before: string; after: string; hash: string } | null>(null)
   /** 本轮是唤醒轮（挂着的 Bot 名）：轮末抽 memory 围栏提出记忆确认 */
   const wakeBot = useRef<string | null>(null)
+  // ---------- T-114 对话级 Agent：设置（启用清单/扫描结果）与进行中的 agent 轮次 task id ----------
+  const settings = useStore().settings
+  /** 当前会话进行中的 agent 轮次（task id；停止钮据此改杀 CLI 子进程而非 pi 流） */
+  const currentAgentTask = useRef<string | null>(null)
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -207,7 +211,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
           if (!cancelled) setMcpTools(s.tools)
         })
         .catch(() => {})
-      // N3b：已启用的技能（`/` 唤起；安装与启停在 设置 → AI → 技能）
+      // N3b：已启用的技能（`/` 唤起；安装与启停在 设置 → Agents → 技能）
       reloadSkills(root)
       // weekly 的 ai_mode：配置了对话模型就按端点归出 local / byok（hosted 是平台密钥，M4+）
       telemetry.setAiMode(st?.configured ? (aiProviderOf(st.base_url) ?? 'byok') : 'none')
@@ -363,7 +367,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const researchDeps = useCallback(
     async (task: ResearchTask, signal: AbortSignal, noteMetaList: NoteMeta[]): Promise<ResearchRunDeps> => {
       const st = await backend.aiStatus().catch(() => null)
-      if (!st?.configured) throw new Error('还没有配置好模型服务：研究需要对话模型（设置 → AI → 模型对接）')
+      if (!st?.configured) throw new Error('还没有配置好模型服务：研究需要对话模型（设置 → Agents → 模型对接）')
       const { complete } = await import('../lib/piRuntime')
       const hooks: ResearchRunDeps['hooks'] = { onTask: updateTask, onStep: step => pushStep(task.id, step), signal }
       return {
@@ -679,7 +683,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     backend
       .agentSpawn(root, form.text, Number.isFinite(secs) && secs > 0 ? secs : undefined, form.runtime)
       .then(v => {
-        setAgentTasks(prev => [...prev, v])
+        // spawn 返回与广播事件同 id：去重合并，避免 T-76 遗留的 duplicate-key console 刷屏
+        setAgentTasks(prev => (prev.some(t => t.id === v.id) ? prev.map(t => (t.id === v.id ? v : t)) : [...prev, v]))
         setAgentForm(null)
       })
       .catch(e => setError(e instanceof Error ? e.message : String(e)))
@@ -818,11 +823,84 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     setRenaming(null)
   }
 
+  // ---------- T-114 对话级 Agent：系统 agent 会话整轮交 CLI（无检索/技能语义），事件回显 transcript ----------
+
+  /** agent-task Step → ai_messages.steps 行（transcript 的「推理细节」行直接复用既有渲染） */
+  // UIUX-C2 打回：详情进 result（stepRows 只渲染 result，args 全界面不显示）——展开才不是空壳
+  const stepToAi = (s: { label: string; detail: string; ok: boolean }) => ({ server: 'agent', tool: s.label, args: s.detail, ok: s.ok, result: s.detail })
+
+  /** 一轮系统 agent 对话：CLI 无状态单轮（T-76 执行段），步骤/产出经 agent-task 事件路由进 transcript，
+   *  轮末走 aiChatSave 同一落库管线（agent 输出里的写库指令不经这里，写盘红线不变：产物仍走 Diff 确认） */
+  const agentAsk = (question: string, runtime: string) => {
+    if (!root || streaming) return
+    setError(null)
+    setNotice(null)
+    setStreaming(true)
+    const convAtStart = conversationId
+    setMessages(prev => [
+      ...prev,
+      { role: 'user', content: question, cites: [], docs: [] },
+      { role: 'assistant', content: '', cites: [], hits: [], steps: [] },
+    ])
+    const fail = (e: unknown) => {
+      setStreaming(false)
+      setError(e instanceof Error ? e.message : String(e))
+      setMessages(prev => (prev.at(-1)?.content ? prev : prev.slice(0, -1)))
+    }
+    backend
+      .agentSpawn(root, question, undefined, gatewayIdOf(runtime), 'chat')
+      .then(tv => {
+        currentAgentTask.current = tv.id
+        beginAgentTurn(tv.id, e => {
+          if (e.task_id !== tv.id) return
+          if (!getState().aiSessions[sessionKey]) return
+          if (e.type === 'step' && e.step) {
+            const step = stepToAi(e.step)
+            aiUpdate(sessionKey, s =>
+              s.streaming ? { ...s, messages: replaceLast(s.messages, m => ({ ...m, steps: [...(m.steps ?? []), step] })) } : s,
+            )
+          } else if (e.type === 'done' || e.type === 'failed' || e.type === 'killed') {
+            endAgentTurn(tv.id)
+            currentAgentTask.current = null
+            const output = e.type === 'done' ? (e.output ?? '') : ''
+            let steps: AiChatMsg['steps'] = []
+            aiUpdate(sessionKey, s => {
+              const last = [...s.messages].reverse().find(m => m.role === 'assistant')
+              steps = last?.steps ?? []
+              return {
+                ...s,
+                streaming: false,
+                error: e.type === 'failed' ? e.error ?? 'Agent 运行失败' : e.type === 'killed' ? 'Agent 任务已停止' : null,
+                messages: replaceLast(s.messages, m => ({ ...m, content: output })),
+              }
+            })
+            // 轮末落库沿 pi 通道同一命令（agent 轮无检索：hits 空；失败轮空回答只落问题，语义同 AI-09）
+            void backend
+              .aiChatSave(root, { question, answer: output, conversationId: convAtStart, runtime, steps })
+              .then(id => {
+                if (id && id !== convAtStart) {
+                  setConversationId(id)
+                  void refreshAiConversations(root)
+                }
+              })
+              .catch(err => setError(err instanceof Error ? err.message : String(err)))
+          }
+        })
+      })
+      .catch(fail)
+  }
+
   /** 一轮普通对话（显式技能 id 由 send 解析后传入；roundNotice = 本轮的前置提示，PRD 未知 /名称 文案）。
    *  历史按 compact 装配（summary + 其后消息），summary 归位 user 注入 */
   const ask = async (text: string, skillId: string, params: Record<string, string> = {}, roundNotice?: string) => {
     const question = text.trim()
     if (!question || !root || streaming) return
+    // T-114：系统 agent 会话整轮交 CLI（技能/检索语义不适用），事件回显 transcript
+    const runtime = resolveRuntime(session.runtimeOverride, settings)
+    if (runtime !== PI_SDK) {
+      agentAsk(question, runtime)
+      return
+    }
     setSkillParams({}) // T-61：参数随本轮消费（显式技能路径在下一次表单提交时重新填）
     setError(null)
     setNotice(roundNotice ?? null)
@@ -900,8 +978,9 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
         botName ? `${BOT_TITLE_PREFIX}${botName}` : null,
         // 运行键 = 会话 id：取消登记按会话维度隔离，跨会话并行互不串扰
         sessionKey,
-        // 会话级覆盖（条 15 快速切换器）：档案 id + 思考深度；缺省 = 跟随设置里的活跃档案
-        { profileId: session.modelOverride, thinking: session.thinkingOverride },
+        // 会话级覆盖（条 15 快速切换器）：档案 id + 思考深度；缺省 = 跟随设置里的活跃档案。
+        // runtime（T-114）：pi 轮也随轮落库（'pi-sdk' / null = 跟随默认），切运行时不重置历史
+        { profileId: session.modelOverride, thinking: session.thinkingOverride, runtime: session.runtimeOverride },
       )
       if (id !== null && id !== conversationId) {
         setConversationId(id)
@@ -1133,6 +1212,10 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const researchReady = !!(status?.research.engines ?? ['duckduckgo']).some(e => e === 'duckduckgo' || e === 'searxng' || (e === 'tavily' && status?.research.tavily_key_set) || (e === 'brave' && status?.research.brave_key_set))
   const previewTask = researchTasks.find(t => t.id === previewTaskId) ?? null
   const agentPreview = agentTasks.find(t => t.id === agentPreviewId) ?? null
+  // T-114：会话运行时的生效值与下拉选项（启用清单 + 内置 Pi；会话覆盖不在清单里也照显，保真不过滤）
+  const resolvedRuntime = resolveRuntime(session.runtimeOverride, settings)
+  const runtimeOptions = [PI_SDK, ...(settings.agents_enabled ?? [])]
+  const agentNames = new Map((settings.agents_found ?? []).map(a => [a.id, a.name]))
 
   // 根元素按表面分化：坞保持 aside[aria-label="AI 坞"]（E2E 与右栏互斥逻辑的锚点）；
   // 会话窗格（对话目的地中央 / 右列）是 section，不是坞——对话目的地内坞不可见（PRD s20.1）
@@ -1444,6 +1527,40 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   </select>
                 </span>
               )}
+              {/* T-114 会话级运行时：轻量下拉（消费设置里的启用清单 + 内置 Pi）+ 当前徽标；
+                  切换即存本会话（ai_conversations.runtime），对话历史不重置。配置归 设置 → Agents */}
+              {root && (
+                <span className="ml-1 flex items-center gap-1">
+                  <select
+                    aria-label="会话运行时"
+                    value={resolvedRuntime}
+                    onChange={e => {
+                      const rt = e.target.value
+                      setAiOverride(sessionKey, { runtimeOverride: rt })
+                      if (conversationId) void backend.aiConversationRuntime(root, conversationId, rt).catch(() => {})
+                    }}
+                    className="h-7 max-w-30 rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
+                    title="会话运行时（切换即存本会话，历史保留；配置在 设置 → Agents）"
+                  >
+                    <option value={PI_SDK}>内置 Pi</option>
+                    {runtimeOptions.filter(id => id !== PI_SDK).map(id => (
+                      <option key={id} value={id}>
+                        {id === 'omp' ? `${agentNames.get(id) ?? id}（待接入）` : agentNames.get(id) ?? id}
+                      </option>
+                    ))}
+                    {!runtimeOptions.includes(resolvedRuntime) && <option value={resolvedRuntime}>{agentNames.get(resolvedRuntime) ?? resolvedRuntime}</option>}
+                  </select>
+                  {/* UIUX-C2 建议6：内置态与下拉同义重复，徽标仅系统 agent 覆盖态出现 */}
+                  {runtimeBadge(resolvedRuntime, settings.agents_found) && (
+                    <span
+                      className="max-w-36 truncate rounded-full border border-line bg-paper-deep px-2 py-0.5 text-caption text-faint"
+                      title="当前生效的运行时（会话覆盖 → 设置默认 → 内置 Pi）"
+                    >
+                      {runtimeBadge(resolvedRuntime, settings.agents_found)}
+                    </span>
+                  )}
+                </span>
+              )}
               {/* T-52 Bots：切换器 + 唤醒 + 新建（浮卡，避开派活运行卡区域）；普通对话 = 不挂 Bot */}
               {root && <BotsView root={root} bot={session.bot} streaming={streaming} onSelect={pickBot} onWake={wake} onError={msg => setError(msg)} />}
               {streaming && (
@@ -1452,7 +1569,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                 </span>
               )}
               <span className="ml-auto flex items-center gap-1">
-                {/* N3a：MCP 工具徽标——设置 → AI → MCP 里连接与授权 */}
+                {/* N3a：MCP 工具徽标——设置 → Agents → MCP 里连接与授权 */}
                 {mcpTools > 0 && (
                   <span
                     className="flex-none rounded-full border border-line bg-paper-deep px-2 py-0.5 text-caption text-accent-ink"
@@ -1867,12 +1984,12 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   ))}
                 </div>
               )}
-              {/* 技能选择器（N3b）：选中的技能本轮生效——提示词模板注入 + 工具白名单收窄；管理在 设置 → AI → 技能。
+              {/* 技能选择器（N3b）：选中的技能本轮生效——提示词模板注入 + 工具白名单收窄；管理在 设置 → Agents → 技能。
                   常驻可见（打磨六波 5）：没有已启用的技能时置灰并指路，不再整行消失 */}
               <div className="mb-1.5 flex items-center gap-1.5">
                 {/* W1 研究开关：激活后发送即建研究任务。两源 Key 全空时入口置灰样式、仍可点——
                     点了就按 PRD 报错文案表给出带「去设置」直达的引导（验收 1：2 秒内直达研究搜索子节）。
-                    技能下拉已移除（skills 交互重做 PRD 裁定 1）：输入 / 唤起补全，管理在 设置 → AI → 技能 */}
+                    技能下拉已移除（skills 交互重做 PRD 裁定 1）：输入 / 唤起补全，管理在 设置 → Agents → 技能 */}
                 <button
                   type="button"
                   role="switch"
@@ -1880,7 +1997,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   title={
                     researchReady
                       ? '研究模式：发送即发起研究（拆解 → 检索 → 报告 → 确认落盘）；/knowledge-research 同样生效'
-                      : '已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → AI → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。'
+                      : '已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → Agents → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。'
                   }
                   onClick={() => {
                     // W2：研究技能选中也会点亮研究——从技能切出研究时一并退回，否则开关看着关不掉
@@ -1888,7 +2005,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                     setResearchMode(next)
                     if (!next && skill === RESEARCH_SKILL_ID) setSkill('')
                     if (!researchReady) {
-                      setError('已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → AI → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。')
+                      setError('已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → Agents → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。')
                     } else {
                       setError(null)
                     }
@@ -1922,7 +2039,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                     {slashOptions.length === 0 && (
                       <p className="px-2 py-1.5 text-small leading-relaxed text-faint">
                         {skills.length === 0
-                          ? `没有匹配「${slash.query}」的命令或技能：把含 SKILL.md 的文件夹放进 库/.pi/skills/ 即装即用；或到 设置 → AI → 技能 安装。`
+                          ? `没有匹配「${slash.query}」的命令或技能：把含 SKILL.md 的文件夹放进 库/.pi/skills/ 即装即用；或到 设置 → Agents → 技能 安装。`
                           : `没有匹配「${slash.query}」的命令或技能。`}
                       </p>
                     )}
@@ -2057,7 +2174,15 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                       : '语义索引就绪'}
                 </span>
                 {streaming ? (
-                  <button type="button" onClick={() => void backend.aiCancelChat(sessionKey).catch(() => {})} className={cls(primaryButton, 'ml-auto')}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // T-114：agent 轮停止 = 杀 CLI 子进程（终态 killed 由 Rust 收口）；pi 轮照旧 abort 流
+                      if (currentAgentTask.current && root) void backend.agentKill(root, currentAgentTask.current).catch(() => {})
+                      else void backend.aiCancelChat(sessionKey).catch(() => {})
+                    }}
+                    className={cls(primaryButton, 'ml-auto')}
+                  >
                     停止
                   </button>
                 ) : (

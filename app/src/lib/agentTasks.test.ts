@@ -1,9 +1,39 @@
 // 运行：node --test src/lib/agentTasks.test.ts
 // T-76 Agent 派活纯函数契约：agent-task 事件归并（步骤追加/封顶、终态收口与幂等、未知 id 不串卡）
 // 与产物标题（首行 / 去路径敌对字符 / 截 30 / 空回落）。
+// agentTasks.ts 现在有运行时 import（onAgentTask，T-114 事件路由管道）→ 拖进 backend.ts（读 window）。
+// Node 里先补最小存根 + register 补 .ts 后缀的 resolve 钩子（源码相对 import 不带扩展名，打包器口径），
+// 再动态 import——与 store.test.ts 同款（静态 import 会先于 register 求值，必须动态）。
+import { register } from 'node:module'
+register(
+  'data:text/javascript,' +
+    encodeURIComponent(`
+export async function resolve(specifier, context, nextResolve) {
+  try {
+    return await nextResolve(specifier, context)
+  } catch (e) {
+    if (e && e.code === 'ERR_MODULE_NOT_FOUND' && /^[.\\/]/.test(specifier)) {
+      try {
+        return await nextResolve(specifier + '.ts', context)
+      } catch {
+        // 不是缺扩展名：按原始错误抛
+      }
+    }
+    throw e
+  }
+}`),
+  import.meta.url,
+)
+
+const g = globalThis as Record<string, unknown>
+g.window = g
+g.dispatchEvent = () => true
+g.document = { documentElement: { dataset: {} } }
+
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { agentTitleOf, reduceAgentEvent } from './agentTasks.ts'
+import test from 'node:test'
+
+const { agentTitleOf, gatewayIdOf, PI_SDK, reduceAgentEvent, resolveRuntime, runtimeBadge } = await import('./agentTasks.ts')
 import type { AgentTaskEvent, AgentTaskView } from './backend.ts'
 
 const task = (over: Partial<AgentTaskView> = {}): AgentTaskView => ({
@@ -89,3 +119,34 @@ test('产物标题：首行、去路径敌对字符、截 30 字、空回落', (
   assert.equal(agentTitleOf('一'.repeat(40)), '一'.repeat(30))
   assert.equal(agentTitleOf('  \n  '), 'Agent 任务')
 })
+// ---------- T-114：会话级运行时解析 / 徽标 / 网关 id 映射 / 对话轮次不建卡 ----------
+
+test('resolveRuntime：会话覆盖 > 设置默认（须在启用清单里）> 内置 pi-sdk', () => {
+  const s = { agent_default_runtime: 'pi', agents_enabled: ['pi', 'claude'] }
+  assert.equal(resolveRuntime(null, s), 'pi', '无覆盖跟随设置默认')
+  assert.equal(resolveRuntime('claude', s), 'claude', '会话覆盖优先')
+  assert.equal(resolveRuntime(null, { agent_default_runtime: 'pi', agents_enabled: ['claude'] }), PI_SDK, '默认不在启用清单 → 回落内置')
+  assert.equal(resolveRuntime(null, { agent_default_runtime: null, agents_enabled: [] }), PI_SDK, '全无 agent → 内置 pi-sdk')
+  assert.equal(resolveRuntime(null, undefined), PI_SDK, '设置未带回（旧后端）→ 内置 pi-sdk')
+})
+
+test('runtimeBadge：系统 agent = 本机 <名> <版本>；内置 = 空串（UIUX-C2 建议6：内置态徽标不渲染，与下拉同义重复）', () => {
+  const found = [{ id: 'pi', name: 'Pi', version: '2.1', path: 'pi' }]
+  assert.equal(runtimeBadge('pi', found), '本机 Pi 2.1')
+  assert.equal(runtimeBadge(PI_SDK, found), '', '内置态 = 空串，调用方条件渲染')
+  assert.equal(runtimeBadge('claude', undefined), '', '未扫描/未知值兜底空串（徽标不渲染）')
+})
+
+test('gatewayIdOf：系统 pi 映射 pi-cli（内置 pi 的注册名不变），其余同名', () => {
+  assert.equal(gatewayIdOf('pi'), 'pi-cli')
+  assert.equal(gatewayIdOf('claude'), 'claude')
+  assert.equal(gatewayIdOf('opencode'), 'opencode')
+})
+
+test('origin=chat 的事件整条跳过：对话级轮次只进 transcript，不建运行卡', () => {
+  const chatEvt = { ...evt({ type: 'spawn', task_id: 'agt-3-1', task: '对话轮', root: 'D:/v', created_at: 7 }), origin: 'chat' as const }
+  assert.equal(reduceAgentEvent([], chatEvt).length, 0, 'spawn 不建卡')
+  const late = { ...evt({ task_id: 'agt-3-1', type: 'step', step: step('Read') }), origin: 'chat' as const }
+  assert.equal(reduceAgentEvent([task()], late)[0].steps.length, 0, 'step 也不串进任何卡')
+})
+
