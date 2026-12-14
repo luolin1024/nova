@@ -2568,7 +2568,18 @@ fn msg_channel_test(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcErro
         .ok_or_else(|| RpcError::business("该通道还没有配置凭据，先保存凭据再测试"))?;
     let (ok, message) = match messaging::transport_of(&kind).and_then(|t| t.detect(&creds)) {
         Ok(()) => (true, "连接成功".to_string()),
-        Err(e) => (false, e),
+        Err(e) => {
+            // 上游原始错误（hint 数组/完整 URL/调试信息）不进 toast：给人话首因，细节落日志备查
+            tracing::warn!("msg_channel_test {kind}/{id} 失败：{e}");
+            let first = e
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("连接失败")
+                .chars()
+                .take(120)
+                .collect::<String>();
+            (false, format!("连接失败：{first}"))
+        }
     };
     to_plain(json!({ "ok": ok, "message": message }))
 }
@@ -2608,8 +2619,8 @@ fn msg_inbound_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErro
 fn msg_inbound_claim(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let conversation_id = param_i64(p, "conversation_id")?;
-    to_plain(json!({ "claimed": messaging::claim(&root, conversation_id) }))
+    let event_id = param_str(p, "event_id")?;
+    to_plain(json!({ "claimed": messaging::claim(&root, &event_id) }))
 }
 
 /// 回复发回渠道（AI 环收尾调用）：载荷只有回复文本本身（零采集红线）
@@ -3160,26 +3171,33 @@ mod tests {
             json!({ "root": root, "limit": 10, "offset": 0 }),
         );
         assert!(response["result"].as_array().unwrap().is_empty());
-        // 认领：首次 true、重复 false；未授权 root 拒绝
+        // 认领：首次 true、重复 false、新事件 id 再 true（终审 B1：同会话第二条要能认领）；未授权 root 拒绝
         let response = call(
             &app,
             &home,
             "msg_inbound_claim",
-            json!({ "root": root, "conversation_id": 42 }),
+            json!({ "root": root, "event_id": "evt-42" }),
         );
         assert_eq!(response["result"]["claimed"], true);
         let response = call(
             &app,
             &home,
             "msg_inbound_claim",
-            json!({ "root": root, "conversation_id": 42 }),
+            json!({ "root": root, "event_id": "evt-42" }),
         );
         assert_eq!(response["result"]["claimed"], false);
         let response = call(
             &app,
             &home,
             "msg_inbound_claim",
-            json!({ "root": "D:/elsewhere", "conversation_id": 1 }),
+            json!({ "root": root, "event_id": "evt-43" }),
+        );
+        assert_eq!(response["result"]["claimed"], true, "同会话第二条消息要能重新认领");
+        let response = call(
+            &app,
+            &home,
+            "msg_inbound_claim",
+            json!({ "root": "D:/elsewhere", "event_id": "evt-42" }),
         );
         assert_eq!(err_code(&response), BUSINESS);
     }

@@ -130,6 +130,8 @@ pub struct InboundMsg {
     pub sender: String,
     pub text: String,
     pub reply: ReplyCtx,
+    /// 渠道侧消息 id（认领去重键；终审 B1：会话级键会吞同会话第二条消息）
+    pub event_id: String,
 }
 
 /// 回复定位（按渠道序列化进 msg_peers.reply_json，回复时读回）：飞书 = chat_id；
@@ -271,11 +273,16 @@ fn frame_id() -> String {
 fn ws_loop(
     mut ws: WsStream,
     timeout_secs: u64,
+    stop: &AtomicBool,
     mut on_text: impl FnMut(&mut WsStream, &Value) -> Res<()>,
     mut keepalive: impl FnMut(&mut WsStream),
 ) -> Result<(), String> {
     ws_read_timeout(&ws, timeout_secs);
     loop {
+        // 停机信号在循环顶检查：停用/删除/重启后阻塞读立即退出（终审 B2）
+        if stop.load(Ordering::SeqCst) {
+            return Err("通道已停用".into());
+        }
         match ws.read() {
             Ok(Message::Text(t)) => {
                 let v: Value = match serde_json::from_slice(t.as_bytes()) {
@@ -374,7 +381,7 @@ impl ChannelTransport for FeishuChannel {
         creds: &Creds,
         on_status: &dyn Fn(&str),
         on_inbound: &mut dyn FnMut(InboundMsg),
-        _stop: &AtomicBool,
+        stop: &AtomicBool,
     ) -> Result<(), String> {
         if !creds.complete() {
             return Err("凭据不完整：需要 App ID 与 App Secret".into());
@@ -422,6 +429,7 @@ impl ChannelTransport for FeishuChannel {
         ws_loop(
             ws,
             READ_TIMEOUT_SECS,
+            stop,
             |ws, v| {
                 idle_ticks.set(0);
                 match v.get("type").and_then(Value::as_str) {
@@ -556,12 +564,13 @@ fn feishu_event(v: &Value) -> Option<InboundMsg> {
         reply: ReplyCtx {
             peer: peer.clone(),
             group,
-            msg_id,
+            msg_id: msg_id.clone(),
         },
         peer,
         group,
         sender,
         text,
+        event_id: msg_id,
     })
 }
 
@@ -647,7 +656,7 @@ impl ChannelTransport for QqChannel {
         creds: &Creds,
         on_status: &dyn Fn(&str),
         on_inbound: &mut dyn FnMut(InboundMsg),
-        _stop: &AtomicBool,
+        stop: &AtomicBool,
     ) -> Result<(), String> {
         if !creds.complete() {
             return Err("凭据不完整：需要 AppID 与 AppSecret".into());
@@ -677,6 +686,7 @@ impl ChannelTransport for QqChannel {
         ws_loop(
             ws,
             READ_TIMEOUT_SECS.min(((interval / 1000).clamp(5, 60)) as u64),
+            stop,
             |_ws, v| {
                 match v.get("op").and_then(Value::as_i64) {
                     Some(0) => {
@@ -783,6 +793,7 @@ fn qq_dispatch(v: &Value, group: bool) -> Option<InboundMsg> {
         group,
         sender,
         text,
+        event_id: msg_id.clone(),
         reply: ReplyCtx {
             peer,
             group,
@@ -1056,11 +1067,12 @@ fn wx_bridge_event(m: &Value) -> Option<InboundMsg> {
         .get("group")
         .and_then(Value::as_bool)
         .unwrap_or(peer.ends_with("@chatroom"));
+    let bridge_msg_id = m.get("id").and_then(Value::as_i64).unwrap_or(0).to_string();
     Some(InboundMsg {
         reply: ReplyCtx {
             peer: peer.clone(),
             group,
-            msg_id: m.get("id").and_then(Value::as_i64).unwrap_or(0).to_string(),
+            msg_id: bridge_msg_id.clone(),
         },
         peer,
         sender: m
@@ -1070,6 +1082,7 @@ fn wx_bridge_event(m: &Value) -> Option<InboundMsg> {
             .to_string(),
         group,
         text,
+        event_id: bridge_msg_id,
     })
 }
 
@@ -1346,7 +1359,6 @@ fn ingest(
     }
     let s = settings::load_dir(home);
     let Some(root) = s.last_vault.clone() else {
-        eprintln!("MSG-DBG 没有库根");
         tracing::warn!(
             "messaging: 收到 {} 消息但没有已打开的知识库，消息未处理",
             cfg.id
@@ -1385,7 +1397,6 @@ fn ingest(
     let (conv_id, runtime) = match opened {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("MSG-DBG 入库失败：{e}");
             tracing::error!("messaging: 入站入库失败（{kind}）：{e}");
             return;
         }
@@ -1400,6 +1411,7 @@ fn ingest(
             "peer": msg.peer,
             "sender": msg.sender,
             "text": text,
+            "event_id": msg.event_id,
             "conversation_id": conv_id,
             "runtime": runtime,
         }),
@@ -1418,9 +1430,16 @@ fn short_peer(sender: &str, peer: &str) -> String {
     }
 }
 
-/// 认领一条入站消息（前端多窗口去重）：true = 由本次调用负责跑 AI 环
-pub fn claim(root: &str, conversation_id: i64) -> bool {
-    lock(&CLAIMED).insert(format!("{root}#{conversation_id}"))
+/// 认领一条入站消息（前端多窗口去重）：true = 由本次调用负责跑 AI 环。
+/// 键 = root#event_id（终审 B1：会话级键会让同会话第二条消息永不认领）；
+/// 渠道没给消息 id 时退化为一次性键——宁可多窗口重复也不吞消息
+pub fn claim(root: &str, event_id: &str) -> bool {
+    let key = if event_id.is_empty() {
+        format!("{root}#anon#{}", now_secs())
+    } else {
+        format!("{root}#{event_id}")
+    };
+    lock(&CLAIMED).insert(key)
 }
 
 /// msg_peers 里 (channel, peer) → 会话 id
@@ -2114,6 +2133,7 @@ mod tests {
             group: false,
             sender: "ou_7".into(),
             text: "第一条".into(),
+            event_id: "om_7".into(),
             reply: ReplyCtx {
                 peer: "oc_7".into(),
                 group: false,
@@ -2223,6 +2243,7 @@ mod tests {
                 group: false,
                 sender: "s".into(),
                 text: "t".into(),
+                event_id: String::new(),
                 reply: ReplyCtx::default(),
             },
         );

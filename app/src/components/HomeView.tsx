@@ -67,6 +67,15 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, metas, aiConvs, onOp
   const [journalDays, setJournalDays] = useState<ReadonlySet<string>>(new Set())
   const [cfg, setCfg] = useState<HomeWidgetConfig>(loadWidgetConfig)
   const [editing, setEditing] = useState(false)
+  // Esc 收起编辑卡片 popover（与 FloatCard 同口径；UIUX 批3 打回项）
+  useEffect(() => {
+    if (!editing) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEditing(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [editing])
 
   // 进行中运行 / 待确认经验：挂载先 run_sweep 清扫上次进程留下的执行中运行，再拉 home_overview
   useEffect(() => {

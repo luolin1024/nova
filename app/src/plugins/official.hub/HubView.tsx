@@ -132,6 +132,11 @@ export function HubView({ root }: { root: string }) {
       toast('RSS 源需以 https:// 开头')
       return
     }
+    // GitHub 页签前置判形（owner/repo）：不合格式在入列时就拦下，不等拉取才报错
+    if (tab === 'github' && !githubEndpoints(url)) {
+      toast('仓库格式应为 owner/repo（如 octocat/Hello-World）')
+      return
+    }
     const [src] = parseSources([
       { id: Date.now().toString(36), kind: tab, url, folder: draft.folder, minutes: draft.minutes },
     ])

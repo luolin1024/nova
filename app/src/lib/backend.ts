@@ -2328,9 +2328,9 @@ export const backend = {
     return invoke('msg_inbound_list', { root, limit, offset })
   },
   /** 入站认领（多窗口去重）：true = 由本窗口负责跑 AI 环 */
-  msgInboundClaim(root: string, conversationId: number): Promise<boolean> {
+  msgInboundClaim(root: string, eventId: string): Promise<boolean> {
     if (!isTauri) return Promise.resolve(false)
-    return invoke<{ claimed: boolean }>('msg_inbound_claim', { root, conversationId }).then(r => r.claimed)
+    return invoke<{ claimed: boolean }>("msg_inbound_claim", { root, eventId }).then(r => r.claimed)
   },
   /** 回复发回渠道（AI 环收尾；载荷只有回复文本本身） */
   msgReply(root: string, channelId: string, conversationId: number, text: string): Promise<void> {
@@ -2395,6 +2395,8 @@ export interface MsgInboundEvent {
   peer: string
   sender: string
   text: string
+  /** 渠道侧消息 id：认领去重键（同会话第二条消息靠它重新认领） */
+  event_id: string
   conversation_id: number
   /** 会话 runtime 列值（null = 跟随设置默认；前端 resolveRuntime 解析） */
   runtime: string | null

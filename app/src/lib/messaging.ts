@@ -23,7 +23,7 @@ export function handleInbound(p: MsgInboundEvent): Promise<void> {
 
 async function processInbound(p: MsgInboundEvent): Promise<void> {
   // 多窗口同库都收到事件：先认领者跑环，其余窗口直接跳过
-  if (!(await backend.msgInboundClaim(p.root, p.conversation_id))) return
+  if (!(await backend.msgInboundClaim(p.root, p.event_id))) return
   const runtime = resolveRuntime(p.runtime, getState().settings)
   try {
     const answer = runtime === PI_SDK ? await piTurn(p, runtime) : await agentTurn(p, runtime)
