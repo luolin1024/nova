@@ -1,15 +1,18 @@
-import { useState } from 'react'
-import { backend, type ApiProtocol, type AiProfile, type AiStatus, type ResearchConfigPatch, type ResearchStatus } from '../../lib/backend'
+import { backend, type ApiProtocol, type AiConnection, type AiModelEntry, type ResearchConfigPatch, type ResearchStatus } from '../../lib/backend'
 import { cls } from '../../lib/store'
+import { useState } from 'react'
 import { Later, Row, inputClass } from './shared'
 
-/** 思考深度（档案字段；对话请求按档透传 reasoning） */
-const THINKING_OPTIONS: { key: AiProfile['thinking']; text: string }[] = [
+/** 思考深度（chat 条目字段；对话请求按档透传 reasoning） */
+const THINKING_OPTIONS: { key: AiModelEntry['thinking']; text: string }[] = [
   { key: 'off', text: '关闭' },
   { key: 'low', text: '低' },
   { key: 'mid', text: '中' },
   { key: 'high', text: '高' },
 ]
+
+/** 条目行收起态的摘要（思考深度 + 上下文上限） */
+const THINKING_TEXT: Record<AiModelEntry['thinking'], string> = { off: '思考关', low: '思考低', mid: '思考中', high: '思考高' }
 
 /** 内置向量模型下载进度（ADR-048；只响应用户点按钮，永不自动） */
 export interface ModelDl {
@@ -24,140 +27,281 @@ const selectClass =
 
 interface Props {
   base: string
-  /** 档案草稿（主对话框持有；保存随设置整对象落盘） */
-  profiles: AiProfile[]
-  activeProfileId: string
-  /** 正在编辑的档案 id（列表单选） */
-  editId: string
-  /** 编辑中档案的 Key 草稿（留空 = 保持钥匙串现值；永进设置文件） */
-  keyDraft: string
-  setKeyDraft(v: string): void
-  onPatch(id: string, patch: Partial<AiProfile>): void
-  onSelect(id: string): void
-  onNew(): void
-  onDelete(id: string): void
-  onSetDefault(id: string): void
+  /** 连接草稿（保存随 settings.ai_connections 整对象落盘） */
+  connections: AiConnection[]
+  /** 模型条目草稿（chat + embed 同清单，kind 区分） */
+  entries: AiModelEntry[]
+  activeChatId: string
+  /** 活跃向量条目；null = 内置本地 */
+  activeEmbedId: string | null
+  /** 各连接的 has_key（aiStatus 投影；Key 本体只进钥匙串） */
+  hasKey: Record<string, boolean>
+  /** 各连接的 Key 草稿（留空 = 保持钥匙串现值，永不进设置文件） */
+  keyDrafts: Record<string, string>
+  setKeyDraft(id: string, v: string): void
+  /** 展开的连接（模型条目清单可见；默认展开活跃连接） */
+  openConn: string | null
+  setOpenConn(id: string | null): void
+  /** 正在编辑凭据的连接（key/protocol/base_url 表单展开） */
+  credConn: string | null
+  setCredConn(id: string | null): void
+  /** 正在行内编辑的模型条目（收起态只显名字，点编辑才展开） */
+  openModel: string | null
+  setOpenModel(id: string | null): void
+  /** 处于「再点一次确认清除 Key」态的连接 */
+  clearArm: string | null
+  onPatchConnection(id: string, patch: Partial<AiConnection>): void
+  onPatchEntry(id: string, patch: Partial<AiModelEntry>): void
+  onAddConnection(): void
+  onAddModel(connectionId: string): void
+  onAddEmbed(): void
+  onDeleteConnection(id: string): void
+  onDeleteEntry(id: string): void
+  onSetActiveChat(id: string): void
+  onSetActiveEmbed(id: string | null): void
+  onClearKey(connectionId: string): void
   offline: boolean
   onOffline(v: boolean): void
-  aiStatus: AiStatus | null
-  models: string[]
+  /** 最近一次「测试连接」拿到的模型清单（datalist 建议） */
+  suggestions: string[]
   aiMsg: { ok: boolean; text: string } | null
   modelDl: ModelDl
   localModel: { downloaded: boolean; bytes: number } | null
-  confirmingKeyClear: boolean
-  onTest(): void
-  onClearKey(): void
+  onTest(connectionId: string): void
   onDownloadLocalModel(): void
 }
 
-/** Agents 分组 · AI 模型对接（多模型档案制 2026-12-09）：档案列表（新建/编辑/删/设默认）
- *  + 编辑表单（含思考深度 / 上下文上限）。active = 实际对话使用的档案；Key 按档案 alias 分存钥匙串 */
-export function AiSection({ base, profiles, activeProfileId, editId, keyDraft, setKeyDraft, onPatch, onSelect, onNew, onDelete, onSetDefault, offline, onOffline, aiStatus, models, aiMsg, modelDl, localModel, confirmingKeyClear, onTest, onClearKey, onDownloadLocalModel }: Props) {
-  const edit = profiles.find(p => p.id === editId)
-  const editHasKey = aiStatus?.profiles.find(p => p.id === editId)?.has_key ?? false
-  const hasKey = !!(keyDraft.trim() || editHasKey)
+/** Agents 分组 · AI 模型对接（凭据/模型分离 T-109）：上区「对话模型」= 连接列表（凭据层）跨连接聚合
+ *  模型条目；下区「向量模型」= 内置本地卡 + 远端向量条目。Key 按连接 id 分存钥匙串 */
+export function AiSection({ base, connections, entries, activeChatId, activeEmbedId, hasKey, keyDrafts, setKeyDraft, openConn, setOpenConn, credConn, setCredConn, openModel, setOpenModel, clearArm, onPatchConnection, onPatchEntry, onAddConnection, onAddModel, onAddEmbed, onDeleteConnection, onDeleteEntry, onSetActiveChat, onSetActiveEmbed, onClearKey, offline, onOffline, suggestions, aiMsg, modelDl, localModel, onTest, onDownloadLocalModel }: Props) {
+  const chatEntries = entries.filter(e => e.kind === 'chat')
+  const embedEntries = entries.filter(e => e.kind === 'embed')
+  const localDownloadHint =
+    (modelDl.phase === 'error' && modelDl.message) ||
+    (localModel?.downloaded ? '已就绪，语义检索自动使用本地推理' : '本地中文小模型（约 24 MB），按需下载，不随安装包分发')
   return (
     <>
-      {/* 档案列表：单选行 = 正在编辑的档案；active 徽标 = 实际对话使用的档案 */}
-      <div role="radiogroup" aria-label="模型档案" className="mb-1 flex flex-col gap-1">
-        {profiles.map(p => (
-          <div key={p.id} className={cls('flex items-center gap-2 rounded-sm border px-2 py-1.5 text-small', p.id === editId ? 'border-accent bg-accent-soft/40' : 'border-line-soft')}>
-            <button type="button" role="radio" aria-checked={p.id === editId} onClick={() => onSelect(p.id)} className="min-w-0 flex-1 text-left" title="编辑这个档案">
-              <span className="font-medium text-ink">{p.name}</span>
-              <span className="ml-2 text-caption text-faint">{p.chat_model || '未填对话模型'}</span>
-              {p.id === activeProfileId && <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink">默认</span>}
-              <span className="ml-2 text-caption text-faint">{p.base_url || '未填地址'}</span>
-            </button>
-            {p.id !== activeProfileId && (
-              <button type="button" onClick={() => onSetDefault(p.id)} className="text-caption text-muted hover:text-accent-ink" title="设为对话默认档案">
-                设默认
-              </button>
-            )}
-            {profiles.length > 1 && (
-              <button type="button" onClick={() => onDelete(p.id)} className={cls('text-caption', p.id === activeProfileId ? 'text-faint' : 'text-muted hover:text-danger')} disabled={p.id === activeProfileId} title={p.id === activeProfileId ? '先设别的档案为默认，再删除' : '删除档案（钥匙串里的 Key 一并清除）'}>
-                删除
-              </button>
-            )}
-          </div>
-        ))}
-        <button type="button" onClick={onNew} className="self-start rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
-          ＋ 新建档案
+      <p className="text-label font-semibold text-faint">对话模型</p>
+      <div aria-label="模型连接" className="mt-1 flex flex-col gap-1.5">
+        {connections.length === 0 && (
+          <p className="text-caption text-faint">还没有模型连接：先加一条（本机 Ollama 或云服务商），再在其下挂对话模型。</p>
+        )}
+        {connections.map(c => {
+          const open = openConn === c.id
+          const credOpen = credConn === c.id
+          const connEntries = chatEntries.filter(e => e.connection_id === c.id)
+          const keyId = `${base}-conn-${c.id}-key`
+          return (
+            <div key={c.id} className={cls('rounded-sm border', open ? 'border-line' : 'border-line-soft')}>
+              {/* 连接头：名字 + 地址；展开 = 其下模型条目清单 */}
+              <div className="flex items-center gap-2 px-2 py-1.5 text-small">
+                <button type="button" aria-expanded={open} onClick={() => setOpenConn(open ? null : c.id)} className="min-w-0 flex-1 text-left" title={open ? '收起这条连接' : '展开模型条目'}>
+                  <span className="font-medium text-ink">{c.name}</span>
+                  <span className="ml-2 text-caption text-faint">{c.base_url || '未填地址'}</span>
+                  {!open && connEntries.length > 0 && (
+                    <span className="ml-2 flex-none text-caption text-faint">
+                      {connEntries.length} 条模型 · 默认 {(connEntries.find(e => e.id === activeChatId) ?? connEntries[0]).model}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={credOpen}
+                  onClick={() => {
+                    setCredConn(credOpen ? null : c.id)
+                    setOpenConn(c.id)
+                  }}
+                  className="text-caption text-muted hover:text-accent-ink"
+                >
+                  编辑凭据
+                </button>
+                {connections.length > 1 && (
+                  <button type="button" onClick={() => onDeleteConnection(c.id)} className="text-caption text-muted hover:text-danger" title="删除连接（其下模型条目与钥匙串里的 Key 一并删除）">
+                    删除
+                  </button>
+                )}
+              </div>
+              {open && (
+                <div className="flex flex-col gap-1.5 border-t border-line-soft px-2 py-2">
+                  {/* 凭据编辑（编辑凭据钮展开）：name / base_url / 协议 / Key；Key 只进钥匙串 */}
+                  {credOpen && (
+                    <div className="mb-1 flex flex-col gap-2 rounded-sm bg-paper-deep p-2">
+                      <div className="flex items-center gap-2">
+                        <label htmlFor={`${base}-conn-${c.id}-name`} className="w-14 flex-none text-caption text-muted">
+                          名称
+                        </label>
+                        <input id={`${base}-conn-${c.id}-name`} spellCheck={false} value={c.name} onChange={e => onPatchConnection(c.id, { name: e.target.value })} className={inputClass} />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label htmlFor={`${base}-conn-${c.id}-url`} className="w-14 flex-none text-caption text-muted">
+                          地址
+                        </label>
+                        <input
+                          id={`${base}-conn-${c.id}-url`}
+                          spellCheck={false}
+                          value={c.base_url}
+                          onChange={e => onPatchConnection(c.id, { base_url: e.target.value })}
+                          placeholder="http://localhost:11434/v1"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label htmlFor={`${base}-conn-${c.id}-protocol`} className="w-14 flex-none text-caption text-muted">
+                          协议
+                        </label>
+                        <select
+                          id={`${base}-conn-${c.id}-protocol`}
+                          value={c.api_protocol}
+                          onChange={e => onPatchConnection(c.id, { api_protocol: e.target.value as ApiProtocol })}
+                          className={selectClass}
+                          title="Anthropic 无向量接口，向量模型请用内置本地"
+                        >
+                          <option value="openai">OpenAI 兼容（默认）</option>
+                          <option value="anthropic">Anthropic</option>
+                        </select>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label htmlFor={keyId} className="w-14 flex-none text-caption text-muted">
+                          API Key
+                        </label>
+                        <div className="min-w-0 flex-1">
+                          <input
+                            id={keyId}
+                            type="password"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={keyDrafts[c.id] ?? ''}
+                            onChange={e => setKeyDraft(c.id, e.target.value)}
+                            placeholder={hasKey[c.id] ? '已保存；留空保持不变' : '本机服务不用填'}
+                            className={inputClass}
+                          />
+                          {hasKey[c.id] && (
+                            <button
+                              type="button"
+                              onClick={() => onClearKey(c.id)}
+                              className={cls('mt-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard', clearArm === c.id ? 'font-medium text-danger' : 'text-muted hover:text-ink')}
+                            >
+                              {clearArm === c.id ? '再点一次确认清除' : '清除已保存的 Key'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  {/* 模型条目行：收起态只显名字，点编辑才展开表单 */}
+                  {connEntries.map(e => (
+                    <div key={e.id} data-entry-row className="rounded-sm border border-line-soft px-2 py-1.5">
+                      {openModel === e.id ? (
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center gap-2">
+                            <input
+                              aria-label="模型名"
+                              list={`${base}-ai-models`}
+                              spellCheck={false}
+                              value={e.model}
+                              onChange={ev => onPatchEntry(e.id, { model: ev.target.value })}
+                              placeholder="qwen2.5:7b"
+                              className={inputClass}
+                            />
+                            <button type="button" onClick={() => setOpenModel(null)} className="flex-none text-caption text-muted hover:text-ink">
+                              收起
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <select aria-label="思考深度" value={e.thinking} onChange={ev => onPatchEntry(e.id, { thinking: ev.target.value as AiModelEntry['thinking'] })} className={selectClass} title="推理强度随对话请求发送；供应商不支持时按报错改回「关闭」">
+                              {THINKING_OPTIONS.map(o => (
+                                <option key={o.key} value={o.key}>
+                                  {o.text}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              aria-label="上下文上限（字符）"
+                              type="number"
+                              min={0}
+                              max={400000}
+                              step={1000}
+                              value={e.ctx_limit}
+                              onChange={ev => onPatchEntry(e.id, { ctx_limit: Math.min(400000, Math.max(0, Math.round(Number(ev.target.value) || 0))) })}
+                              title="会话历史窗口的字符数上限，超限自动裁掉最旧的消息；0 = 不裁剪"
+                              className={cls(inputClass, 'w-28 flex-none')}
+                            />
+                            <span className="flex-none text-caption text-faint">字上限</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={ev => {
+                              const row = ev.currentTarget.closest('[data-entry-row]')
+                              setOpenModel(e.id)
+                              requestAnimationFrame(() => row?.scrollIntoView({ block: 'nearest' }))
+                            }}
+                            className="min-w-0 flex-1 text-left"
+                            title="编辑这个模型条目"
+                          >
+                            <span className={cls('truncate', e.model ? 'text-ink' : 'text-faint')}>{e.model || '未命名模型'}</span>
+                            {e.model && (
+                              <span className="ml-2 text-caption text-faint">
+                                {THINKING_TEXT[e.thinking]} · {e.ctx_limit > 0 ? `${e.ctx_limit.toLocaleString()}字` : '不限'}
+                              </span>
+                            )}
+                          </button>
+                          {e.id === activeChatId ? (
+                            <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink">默认</span>
+                          ) : (
+                            <button type="button" onClick={() => onSetActiveChat(e.id)} className="text-caption text-muted hover:text-accent-ink" title="设为对话默认模型">
+                              设默认
+                            </button>
+                          )}
+                          <button type="button" onClick={() => setOpenModel(e.id)} className="text-caption text-muted hover:text-accent-ink">
+                            编辑
+                          </button>
+                          <button type="button" onClick={() => onDeleteEntry(e.id)} className="text-caption text-muted hover:text-danger" title="删除模型条目">
+                            删除
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <div className="flex items-center gap-3">
+                    <button type="button" onClick={() => onAddModel(c.id)} className="rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
+                      ＋ 模型
+                    </button>
+                    <button type="button" onClick={() => onTest(c.id)} className="rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
+                      测试连接
+                    </button>
+                    {aiMsg && (
+                      <p role="status" className={cls('min-w-0 flex-1 truncate text-right text-caption', aiMsg.ok ? 'text-faint' : 'text-danger')}>
+                        {aiMsg.text}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })}
+        <button type="button" onClick={onAddConnection} className="self-start rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
+          ＋ 连接
         </button>
       </div>
 
-      {edit && (
-        <>
-          <Row label="档案名称" labelledBy={`${base}-ai-name`} hint="列表与对话内切换器里显示的名字">
-            <input id={`${base}-ai-name`} spellCheck={false} value={edit.name} onChange={e => onPatch(edit.id, { name: e.target.value })} className={inputClass} />
-          </Row>
-          <Row label="服务地址" labelledBy={`${base}-ai-url`} hint="OpenAI 兼容基址，按服务商文档原样填（Ollama 填 http://localhost:11434/v1；智谱填 https://open.bigmodel.cn）">
-            <input id={`${base}-ai-url`} spellCheck={false} value={edit.base_url} onChange={e => onPatch(edit.id, { base_url: e.target.value })} placeholder="http://localhost:11434/v1" className={inputClass} />
-          </Row>
-          <Row label="API Key" labelledBy={`${base}-ai-key`} hint="按档案分存系统钥匙串，不进配置文件与日志；本机服务不用填">
-            <div>
-              <input
-                id={`${base}-ai-key`}
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={keyDraft}
-                onChange={e => setKeyDraft(e.target.value)}
-                placeholder={hasKey ? '已保存；留空保持不变' : '本机服务不用填'}
-                className={inputClass}
-              />
-              {editHasKey && (
-                <button
-                  type="button"
-                  onClick={onClearKey}
-                  className={cls('mt-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard', confirmingKeyClear ? 'font-medium text-danger' : 'text-muted hover:text-ink')}
-                >
-                  {confirmingKeyClear ? '再点一次确认清除' : '清除已保存的 Key'}
-                </button>
-              )}
-            </div>
-          </Row>
-          <Row label="接口协议" labelledBy={`${base}-ai-protocol`} hint="OpenAI 兼容（默认）或 Anthropic（POST {基址}/v1/messages，Claude 同款网关；智谱填 https://open.bigmodel.cn/api/anthropic）。Anthropic 无向量接口，向量模型请留空用内置本地模型">
-            <select id={`${base}-ai-protocol`} value={edit.api_protocol} onChange={e => onPatch(edit.id, { api_protocol: e.target.value as ApiProtocol })} className={selectClass}>
-              <option value="openai">OpenAI 兼容（默认）</option>
-              <option value="anthropic">Anthropic</option>
-            </select>
-          </Row>
-          <Row label="对话模型" labelledBy={`${base}-ai-chat`} hint="回答与划线改写用的模型">
-            <input id={`${base}-ai-chat`} list={`${base}-ai-models`} spellCheck={false} value={edit.chat_model} onChange={e => onPatch(edit.id, { chat_model: e.target.value })} placeholder="qwen2.5:7b" className={inputClass} />
-          </Row>
-          <Row label="向量模型" labelledBy={`${base}-ai-embed`} hint="语义检索与引用定位用的模型；留空时用下面的内置本地模型">
-            <input id={`${base}-ai-embed`} list={`${base}-ai-models`} spellCheck={false} value={edit.embed_model} onChange={e => onPatch(edit.id, { embed_model: e.target.value })} placeholder="bge-m3" className={inputClass} />
-          </Row>
-          <Row label="思考深度" labelledBy={`${base}-ai-thinking`} hint="推理强度按档随对话请求发送（关闭 = 普通对话）；供应商不支持时按报错改回「关闭」">
-            <select id={`${base}-ai-thinking`} value={edit.thinking} onChange={e => onPatch(edit.id, { thinking: e.target.value as AiProfile['thinking'] })} className={selectClass}>
-              {THINKING_OPTIONS.map(o => (
-                <option key={o.key} value={o.key}>
-                  {o.text}
-                </option>
-              ))}
-            </select>
-          </Row>
-          <Row label="上下文上限（字符）" labelledBy={`${base}-ai-ctx`} hint="会话历史窗口的字符数上限，超限自动裁掉最旧的消息（留新）；0 = 不裁剪">
-            <input
-              id={`${base}-ai-ctx`}
-              type="number"
-              min={0}
-              max={400000}
-              step={1000}
-              value={edit.ctx_limit}
-              onChange={e => onPatch(edit.id, { ctx_limit: Math.min(400000, Math.max(0, Math.round(Number(e.target.value) || 0))) })}
-              className={inputClass}
-            />
-          </Row>
-          <datalist id={`${base}-ai-models`}>
-            {models.map(m => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </>
-      )}
-      <Row label="内置向量模型" labelledBy={`${base}-ai-local`} hint={modelDl.phase === 'downloading' ? `正在下载 ${modelDl.total > 0 ? `${Math.min(100, Math.round((modelDl.received / modelDl.total) * 100))}%` : ''}` : (modelDl.phase === 'error' && modelDl.message) || (localModel?.downloaded ? '已就绪，语义检索自动使用本地推理' : '本地中文小模型（约 24 MB），按需下载，不随安装包分发')}>
+      <p className="pb-0 pt-4 text-label font-semibold text-faint">向量模型</p>
+      {/* 内置本地卡：状态 / 下载 / 重新下载（现功能原样）；未选远端向量条目时它就是默认来源 */}
+      <Row label="内置本地模型" labelledBy={`${base}-ai-local`} hint={modelDl.phase === 'downloading' ? `正在下载 ${modelDl.total > 0 ? `${Math.min(100, Math.round((modelDl.received / modelDl.total) * 100))}%` : ''}` : localDownloadHint}>
         <div>
+          <div className="mb-1 flex items-center gap-2 text-small">
+            {activeEmbedId == null ? (
+              <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink">默认</span>
+            ) : (
+              <button type="button" onClick={() => onSetActiveEmbed(null)} className="text-caption text-muted hover:text-accent-ink" title="语义检索改用内置本地推理">
+                设默认
+              </button>
+            )}
+            {localModel?.downloaded && <span className="text-caption text-faint">已下载（可重新下载）</span>}
+          </div>
           <button type="button" disabled={modelDl.phase === 'downloading'} onClick={onDownloadLocalModel} className="h-8 w-full rounded-sm border border-line bg-paper text-label text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45">
             {localModel?.downloaded ? (modelDl.phase === 'downloading' ? '下载中…' : '已下载（可重新下载）') : '下载（约 24 MB）'}
           </button>
@@ -168,20 +312,86 @@ export function AiSection({ base, profiles, activeProfileId, editId, keyDraft, s
           )}
         </div>
       </Row>
-      <Row label="只用本机模型" labelledBy={`${base}-ai-offline`} hint="开启后拦截对非本机地址的模型请求（127.0.0.1 除外）；对所有档案生效">
+      {/* 远端向量条目：kind=embed，绑定一条连接 */}
+      <div aria-label="远端向量模型" className="mt-1 flex flex-col gap-1.5">
+        {embedEntries.map(e => {
+          const conn = connections.find(c => c.id === e.connection_id)
+          return (
+            <div key={e.id} className="rounded-sm border border-line-soft px-2 py-1.5">
+              {openModel === e.id ? (
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      aria-label="向量模型名"
+                      list={`${base}-ai-models`}
+                      spellCheck={false}
+                      value={e.model}
+                      onChange={ev => onPatchEntry(e.id, { model: ev.target.value })}
+                      placeholder="bge-m3"
+                      className={inputClass}
+                    />
+                    <button type="button" onClick={() => setOpenModel(null)} className="flex-none text-caption text-muted hover:text-ink">
+                      收起
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label htmlFor={`${base}-embed-${e.id}-conn`} className="flex-none text-caption text-muted">
+                      连接
+                    </label>
+                    <select id={`${base}-embed-${e.id}-conn`} aria-label="所属连接" value={e.connection_id} onChange={ev => onPatchEntry(e.id, { connection_id: ev.target.value })} className={selectClass}>
+                      {connections.map(c => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => setOpenModel(e.id)} className="min-w-0 flex-1 text-left" title="编辑这个向量模型条目">
+                    <span className={cls('truncate', e.model ? 'text-ink' : 'text-faint')}>{e.model || '未命名向量模型'}</span>
+                    <span className="ml-2 text-caption text-faint">@ {conn?.name ?? '未绑定连接'}</span>
+                  </button>
+                  {e.id === activeEmbedId ? (
+                    <>
+                      <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink">默认</span>
+                      <button type="button" onClick={() => onSetActiveEmbed(null)} className="text-caption text-muted hover:text-accent-ink" title="改用内置本地模型">
+                        取消默认
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={() => onSetActiveEmbed(e.id)} className="text-caption text-muted hover:text-accent-ink" title="语义检索改用这个远端向量模型">
+                      设默认
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setOpenModel(e.id)} className="text-caption text-muted hover:text-accent-ink">
+                    编辑
+                  </button>
+                  <button type="button" onClick={() => onDeleteEntry(e.id)} className="text-caption text-muted hover:text-danger" title="删除向量模型条目">
+                    删除
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        })}
+        {embedEntries.length === 0 && <p className="text-caption text-faint">未配远端向量模型：语义检索用内置本地模型。</p>}
+        {connections.length > 0 && (
+          <button type="button" onClick={onAddEmbed} className="self-start rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
+            ＋ 向量模型
+          </button>
+        )}
+      </div>
+      <Row label="只用本机模型" labelledBy={`${base}-ai-offline`} hint="开启后拦截对非本机地址的模型请求（127.0.0.1 除外）；对所有连接生效">
         <input id={`${base}-ai-offline`} type="checkbox" checked={offline} onChange={e => onOffline(e.target.checked)} className="accent-(--nova-color-accent-default)" />
       </Row>
-      <div className="flex items-center justify-end gap-3 py-3">
-        {aiMsg && (
-          <p role="status" className={`min-w-0 flex-1 truncate text-right text-caption ${aiMsg.ok ? 'text-faint' : 'text-danger'}`}>
-            {aiMsg.text}
-          </p>
-        )}
-        <button type="button" onClick={onTest} className="rounded-sm border border-line bg-paper px-3 py-1.5 text-small font-medium text-ink hover:border-accent hover:text-accent-ink">
-          测试连接
-        </button>
-      </div>
-      <Later>测试连接按「正在编辑的档案」直测（草稿 Key 只用于这一次请求，不落盘）。智能体（多步任务、批量整理）按路线在后续里程碑提供。</Later>
+      <Later>测试连接按连接的草稿直测（草稿 Key 只用于这一次请求，不落盘）。向量条目可与对话不同连接；Anthropic 连接没有向量接口。</Later>
+      <datalist id={`${base}-ai-models`}>
+        {suggestions.map(m => (
+          <option key={m} value={m} />
+        ))}
+      </datalist>
     </>
   )
 }

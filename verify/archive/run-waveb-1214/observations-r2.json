@@ -1,0 +1,58 @@
+[
+  {
+    "k": "reset",
+    "v": "editor closed"
+  },
+  {
+    "k": "set-default-count",
+    "v": 1
+  },
+  {
+    "k": "ai-chat-error",
+    "v": "locator.click: Error: strict mode violation: getByRole('button', { name: '测试连接' }) resolved to 2 elements:\n    1) <button type=\"button\" title=\"收起这条连接\" aria-expanded=\"true\" class=\"min-w-0 flex-1 text-left\">…</button> aka getByRole('button', { name: '测"
+  },
+  {
+    "k": "embed-cancel-visible",
+    "v": 1
+  },
+  {
+    "k": "editor-open",
+    "v": 1
+  },
+  {
+    "k": "copy-on-disk",
+    "v": false
+  },
+  {
+    "k": "close-hint",
+    "v": 1
+  },
+  {
+    "k": "saved-status",
+    "v": [
+      "已保存"
+    ]
+  },
+  {
+    "k": "invalid-save-toast",
+    "v": [
+      "SKILL.md 校验失败：缺少 frontmatter 或 name，未保存"
+    ]
+  },
+  {
+    "k": "editor-closed-clean",
+    "v": true
+  },
+  {
+    "k": "badge-error",
+    "v": "ENOENT: no such file or directory, open 'D:\\Projects\\2070\\nova\\verify\\run-waveb-1214\\uiux-home\\sample-library\\.nova\\skills\\knowledge-summary\\manifest.json'"
+  },
+  {
+    "k": "new-skill-error",
+    "v": "locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: '新建技能' })\u001b[22m\n"
+  },
+  {
+    "k": "cleanup",
+    "v": []
+  }
+]

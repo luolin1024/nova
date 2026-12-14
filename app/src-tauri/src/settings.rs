@@ -85,7 +85,16 @@ pub struct AppSettings {
     /// 崩溃报告上传（MemCrashDiag 上报缺口）：opt-in 默认关；实际出网还需遥测同意门放行
     /// （crash.rs 双门 fail-closed）。本地 crash 日志不受此开关影响（本地优先，明细只落本地）。
     pub crash_report: bool,
-    /// AI 模型档案（多模型档案制 2026-12-09）：至少一条；active_profile_id 必指向现存档案
+    /// AI 连接（凭据/模型分离 T-109）：端点凭据层（base_url + 协议），一条连接挂 N 条模型条目；
+    /// Key 按连接 id 分存系统钥匙串（`ai/mod.rs`），不进配置文件
+    pub ai_connections: Vec<AiConnection>,
+    /// 模型条目：chat（对话）/ embed（向量），各挂一条连接；thinking/ctx_limit 按 chat 条目
+    pub ai_models: Vec<AiModelEntry>,
+    /// 活跃对话模型条目 id；sanitize 保证指向现存 chat 条目（失效回落首个 chat，无 chat = 空）
+    pub active_chat_model_id: String,
+    /// 活跃向量模型条目 id；None = 用内置本地向量模型（可空语义）
+    pub active_embed_model_id: Option<String>,
+    /// 遗留输入（多模型档案制 2026-12-09 → T-109 分离）：只被迁移消费，sanitize 清空后不再落盘
     pub ai_profiles: Vec<AiProfile>,
     pub active_profile_id: String,
     /// 编辑器偏好（条 12）：正文字号 px（12–28，默认 17）、行高倍数（1.2–3.0，默认 1.85）、
@@ -106,9 +115,10 @@ pub struct AppSettings {
 }
 
 
-/// 一个 AI 模型档案（多模型档案制 2026-12-09）：端点 + 模型三件套 + 思考深度 + 上下文上限。
-/// Key 不在这里——按档案 id（alias）分存系统钥匙串（`ai/mod.rs`）；旧单配置经 read_file
-/// 的迁移落成首个档案（id 固定 `default`，旧 Key 走钥匙串 fallback，见 ai::key_for_profile）
+/// 遗留输入（多模型档案制 2026-12-09 → 凭据/模型分离 T-109）：只在 sanitize 的迁移里消费，
+/// 读入即拆成「连接 + chat/embed 条目」并清空（连接 id 沿用档案 id，钥匙串 ai-key:<id> 零迁移）。
+/// 旧单配置经 read_file 的迁移落成首个档案（id 固定 `default`，旧 Key 走钥匙串 fallback，
+/// 见 ai::key_for_profile）
 #[derive(TS, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AiProfile {
@@ -135,6 +145,56 @@ impl Default for AiProfile {
             chat_model: String::new(),
             embed_model: String::new(),
             api_protocol: String::new(),
+            thinking: "off".to_string(),
+            ctx_limit: 0,
+        }
+    }
+}
+
+/// 一条模型连接（凭据/模型分离 T-109）：端点凭据层——base_url + 接口协议，一条连接挂 N 条
+/// 模型条目。Key 不在这里——按连接 id（alias）分存系统钥匙串（`ai/mod.rs`）；旧档案经 sanitize
+/// 迁移落成连接（id 沿用档案 id，钥匙串 Key 零迁移）
+#[derive(TS, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiConnection {
+    pub id: String,
+    pub name: String,
+    pub base_url: String,
+    /// 接口协议：openai（默认）/ anthropic（字符串 + sanitize 校验——未知值回落 openai，
+    /// 不让枚举反序列化炸掉整份 settings.json）
+    pub api_protocol: String,
+}
+
+impl Default for AiConnection {
+    fn default() -> Self {
+        Self { id: String::new(), name: String::new(), base_url: String::new(), api_protocol: String::new() }
+    }
+}
+
+/// 一条模型条目（T-109）：挂在某条连接下的一个模型——chat（对话）或 embed（向量）。
+/// 凭据都在连接上；thinking/ctx_limit 只有 chat 条目消费
+#[derive(TS, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiModelEntry {
+    pub id: String,
+    /// 所属连接 id；sanitize 剔除指向不存在连接的条目
+    pub connection_id: String,
+    /// chat = 对话 / embed = 向量；未知值回落 chat
+    pub kind: String,
+    pub model: String,
+    /// 思考深度（chat 条目随对话请求透传 reasoning）：off / low / mid / high；未知值回落 off
+    pub thinking: String,
+    /// 会话历史窗口的字符上限（超限裁旧留新，piRuntime::trimHistory）；0 = 不裁剪
+    pub ctx_limit: u32,
+}
+
+impl Default for AiModelEntry {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            connection_id: String::new(),
+            kind: "chat".to_string(),
+            model: String::new(),
             thinking: "off".to_string(),
             ctx_limit: 0,
         }
@@ -206,6 +266,10 @@ impl Default for AppSettings {
             left_pane: "files".to_string(),
             open_links_in: "browser".to_string(),
             crash_report: false,
+            ai_connections: Vec::new(),
+            ai_models: Vec::new(),
+            active_chat_model_id: String::new(),
+            active_embed_model_id: None,
             ai_profiles: Vec::new(),
             active_profile_id: "default".to_string(),
             editor_font_size: 17.0,
@@ -282,36 +346,54 @@ impl AppSettings {
         self.ai_width = self.ai_width.clamp(280.0, 600.0);
         self.account = self.account.sanitize();
         self.mcp = self.mcp.sanitize();
-        // AI 档案（多模型档案制）：字段修剪、思考深度枚举、上下文上限夹取、id 去重补位、
-        // 名字兜底；空清单 = 旧配置或首装，回落一条空档案（端点由用户在设置里填）
-        let mut seen_ids = std::collections::HashSet::new();
-        for (i, p) in self.ai_profiles.iter_mut().enumerate() {
-            p.id = p.id.trim().to_string();
-            if p.id.is_empty() || !seen_ids.insert(p.id.clone()) {
-                p.id = format!("p{}", i + 1);
-                seen_ids.insert(p.id.clone());
+        // AI 配置（凭据/模型分离 T-109）：先迁移遗留档案输入（连接 id 沿用档案 id，钥匙串零迁移），
+        // 再对连接与条目做修剪校验；迁移后清空 ai_profiles 防重放
+        migrate_legacy_profiles(&mut self);
+        // 连接：字段修剪、协议枚举、id 去重补位、名字兜底
+        let mut seen_conn = std::collections::HashSet::new();
+        for (i, c) in self.ai_connections.iter_mut().enumerate() {
+            c.id = c.id.trim().to_string();
+            if c.id.is_empty() || !seen_conn.insert(c.id.clone()) {
+                c.id = format!("c{}", i + 1);
+                seen_conn.insert(c.id.clone());
             }
-            p.name = p.name.trim().to_string();
-            if p.name.is_empty() {
-                p.name = format!("模型 {}", i + 1);
+            c.name = c.name.trim().to_string();
+            if c.name.is_empty() {
+                c.name = format!("连接 {}", i + 1);
             }
-            p.base_url = p.base_url.trim().to_string();
-            p.chat_model = p.chat_model.trim().to_string();
-            p.embed_model = p.embed_model.trim().to_string();
-            if !matches!(p.thinking.as_str(), "off" | "low" | "mid" | "high") {
-                p.thinking = "off".to_string();
+            c.base_url = c.base_url.trim().to_string();
+            if !matches!(c.api_protocol.as_str(), "openai" | "anthropic") {
+                c.api_protocol = "openai".to_string();
             }
-            if !matches!(p.api_protocol.as_str(), "openai" | "anthropic") {
-                p.api_protocol = "openai".to_string();
-            }
-            p.ctx_limit = p.ctx_limit.clamp(0, 400_000);
         }
-        if self.ai_profiles.is_empty() {
-            self.ai_profiles.push(AiProfile { id: "default".to_string(), name: "默认".to_string(), ..AiProfile::default() });
+        // 条目：connection_id 必须存在（悬空剔除）；字段修剪、kind/thinking 未知值回落、上限夹取、id 去重补位
+        let conn_ids: std::collections::HashSet<&str> = self.ai_connections.iter().map(|c| c.id.as_str()).collect();
+        self.ai_models.retain(|m| conn_ids.contains(m.connection_id.trim()));
+        let mut seen_model = std::collections::HashSet::new();
+        for (i, m) in self.ai_models.iter_mut().enumerate() {
+            m.id = m.id.trim().to_string();
+            if m.id.is_empty() || !seen_model.insert(m.id.clone()) {
+                m.id = format!("m{}", i + 1);
+                seen_model.insert(m.id.clone());
+            }
+            m.connection_id = m.connection_id.trim().to_string();
+            m.model = m.model.trim().to_string();
+            if m.kind != "embed" {
+                m.kind = "chat".to_string();
+            }
+            if !matches!(m.thinking.as_str(), "off" | "low" | "mid" | "high") {
+                m.thinking = "off".to_string();
+            }
+            m.ctx_limit = m.ctx_limit.clamp(0, 400_000);
         }
-        if !self.ai_profiles.iter().any(|p| p.id == self.active_profile_id) {
-            self.active_profile_id = self.ai_profiles[0].id.clone();
+        // 活跃对话条目必须存在（失效回落首个 chat；没有 chat = 空）；活跃向量条目必须存在（失效回落内置本地）
+        if !self.ai_models.iter().any(|m| m.kind == "chat" && m.id == self.active_chat_model_id) {
+            self.active_chat_model_id = self.ai_models.iter().find(|m| m.kind == "chat").map(|m| m.id.clone()).unwrap_or_default();
         }
+        if self.active_embed_model_id.as_deref().is_some_and(|id| !self.ai_models.iter().any(|m| m.kind == "embed" && m.id == id)) {
+            self.active_embed_model_id = None;
+        }
+        self.ai_profiles.clear();
         // 编辑器偏好（条 12）：越界夹回默认区间；字体族只去首尾空白（自定义栈原样信任）
         self.editor_font_size = self.editor_font_size.clamp(12.0, 28.0);
         self.editor_line_height = self.editor_line_height.clamp(1.2, 3.0);
@@ -326,11 +408,82 @@ impl AppSettings {
         self.last_vault = Some(root.to_string());
     }
 
+    /// 按 id 找连接
+    pub fn connection(&self, id: &str) -> Option<&AiConnection> {
+        self.ai_connections.iter().find(|c| c.id == id)
+    }
 
+    /// 活跃对话条目及其所在连接（read_file 统一过 sanitize，active_chat_model_id 恒有效）
+    pub fn active_chat(&self) -> Option<(&AiConnection, &AiModelEntry)> {
+        let m = self.ai_models.iter().find(|m| m.kind == "chat" && m.id == self.active_chat_model_id)?;
+        Some((self.connection(&m.connection_id)?, m))
+    }
+
+    /// 活跃向量条目及其所在连接；None = 用内置本地向量模型
+    pub fn active_embed(&self) -> Option<(&AiConnection, &AiModelEntry)> {
+        let m = self.ai_models.iter().find(|m| m.kind == "embed" && self.active_embed_model_id.as_deref() == Some(m.id.as_str()))?;
+        Some((self.connection(&m.connection_id)?, m))
+    }
 }
 
-impl AiProfile {
-    /// 档案 → 请求协议（sanitize 后恒为枚举内值；缺省 openai）
+/// 遗留档案输入的迁移（凭据/模型分离 T-109，sanitize 内调用）：ai_connections 还没有内容而
+/// ai_profiles 有值时，每档案拆成「连接（id 沿用档案 id——钥匙串 ai-key:<id> 零迁移）+ chat 条目 +
+/// embed 条目（embed_model 空则不建）」；active_profile_id → active_chat_model_id，活跃档案的
+/// embed → active_embed_model_id。connections 已有内容时档案是过期输入，直接忽略
+fn migrate_legacy_profiles(settings: &mut AppSettings) {
+    if !settings.ai_connections.is_empty() || settings.ai_profiles.is_empty() {
+        return;
+    }
+    let profiles = std::mem::take(&mut settings.ai_profiles);
+    let mut used = std::collections::HashSet::new();
+    for (i, p) in profiles.iter().enumerate() {
+        let mut id = p.id.trim().to_string();
+        if id.is_empty() || !used.insert(id.clone()) {
+            // 空档/撞名沿 p{n} 找真正空位（ReviewWaveB N2：手改文件双 p2 也能各自成连接，sanitize 兜底）
+            let mut n = i + 1;
+            while !used.insert(format!("p{n}")) {
+                n += 1;
+            }
+            id = format!("p{n}");
+        }
+        let name = p.name.trim().to_string();
+        settings.ai_connections.push(AiConnection {
+            id: id.clone(),
+            name: if name.is_empty() { format!("连接 {}", i + 1) } else { name },
+            base_url: p.base_url.trim().to_string(),
+            api_protocol: if matches!(p.api_protocol.as_str(), "openai" | "anthropic") { p.api_protocol.clone() } else { "openai".to_string() },
+        });
+        settings.ai_models.push(AiModelEntry {
+            id: format!("{id}-chat"),
+            connection_id: id.clone(),
+            kind: "chat".to_string(),
+            model: p.chat_model.trim().to_string(),
+            thinking: if matches!(p.thinking.as_str(), "off" | "low" | "mid" | "high") { p.thinking.clone() } else { "off".to_string() },
+            ctx_limit: p.ctx_limit.clamp(0, 400_000),
+        });
+        if !p.embed_model.trim().is_empty() {
+            settings.ai_models.push(AiModelEntry {
+                id: format!("{id}-embed"),
+                connection_id: id,
+                kind: "embed".to_string(),
+                model: p.embed_model.trim().to_string(),
+                thinking: "off".to_string(),
+                ctx_limit: 0,
+            });
+        }
+    }
+    let active = settings.active_profile_id.trim().to_string();
+    settings.active_chat_model_id = format!("{active}-chat");
+    // 旧活跃档案的向量模型 = 活跃向量条目；未配 = None（内置本地）
+    settings.active_embed_model_id = profiles
+        .iter()
+        .find(|p| p.id.trim() == active)
+        .filter(|p| !p.embed_model.trim().is_empty())
+        .map(|_| format!("{active}-embed"));
+}
+
+impl AiConnection {
+    /// 连接 → 请求协议（sanitize 后恒为枚举内值；缺省 openai）
     pub(crate) fn protocol(&self) -> crate::ai::provider::ApiProtocol {
         match self.api_protocol.as_str() {
             "anthropic" => crate::ai::provider::ApiProtocol::Anthropic,
@@ -490,12 +643,12 @@ pub fn set_dir(dir: &std::path::Path, settings: AppSettings) -> Res<AppSettings>
     keep_authorized_recent(&mut settings, &persisted);
     // MCP 配置只由 `mcp::*` 命令维护：前端整对象保存原样保留这一段，避免旧前端数据抹掉 Server 列表
     preserve_mcp(&mut settings, &persisted);
-    // 档案删除 → 钥匙串随档清 Key（多模型档案制）：按差集清，失败不拦保存
+    // 连接删除 → 钥匙串随连清 Key（凭据/模型分离 T-109）：按差集清，失败不拦保存
     let removed: Vec<String> = persisted
-        .ai_profiles
+        .ai_connections
         .iter()
-        .filter(|p| !settings.ai_profiles.iter().any(|q| q.id == p.id))
-        .map(|p| p.id.clone())
+        .filter(|c| !settings.ai_connections.iter().any(|q| q.id == c.id))
+        .map(|c| c.id.clone())
         .collect();
     write_file(&path, &settings)?;
     for id in removed {
@@ -605,7 +758,7 @@ mod tests {
 
     #[test]
     fn missing_fields_default_and_invalid_values_fall_back() {
-        assert_eq!(parse(serde_json::json!({})), AppSettings::default().sanitize(), "空对象 = 全默认（sanitize 兜底一条空档案）");
+        assert_eq!(parse(serde_json::json!({})), AppSettings::default().sanitize(), "空对象 = 全默认（首装零连接零条目）");
 
         let s = parse(serde_json::json!({
             "mode": "vault", "theme": "dark", "sidebar_width": 5000.5, "panel_width": 1,
@@ -630,36 +783,78 @@ mod tests {
         assert_eq!(AppSettings::default().update_source, "github");
     }
 
-    /// 档案制 sanitize：空清单兜底一条空档案、active 回落首档、思考深度/协议/上限夹取
+    /// 编辑器偏好（条 12）：越界夹回默认区间；随整对象读写序列化（T-109 起含连接/条目字段）
     #[test]
-    fn ai_profiles_sanitize_defaults_and_fall_back() {
-        let s = parse(serde_json::json!({}));
-        assert_eq!(s.ai_profiles.len(), 1, "空清单兜底一条空档案（首装形态）");
-        assert_eq!(s.ai_profiles[0].id, "default");
-        assert_eq!(s.active_profile_id, "default");
-
-        let s = parse(serde_json::json!({
-            "ai_profiles": [
-                { "id": "a", "name": "主力", "base_url": " https://api.x.com ", "chat_model": " m ", "thinking": "high", "ctx_limit": 4294967295u64 },
-                { "id": "", "thinking": "boost" },
-                { "id": "a", "name": "重号" }
-            ],
-            "active_profile_id": "gone"
-        }));
-        assert_eq!(s.ai_profiles.len(), 3, "重号不改条数，id 去重靠补位");
-        assert_eq!((s.ai_profiles[0].base_url.as_str(), s.ai_profiles[0].chat_model.as_str()), ("https://api.x.com", "m"), "字段修剪");
-        assert_eq!((s.ai_profiles[0].thinking.as_str(), s.ai_profiles[0].ctx_limit), ("high", 400_000), "思考深度枚举 + 上限夹取");
-        assert_eq!(s.ai_profiles[1].id, "p2", "空 id 按位补号");
-        assert_eq!((s.ai_profiles[1].thinking.as_str(), s.ai_profiles[1].ctx_limit), ("off", 0), "非法思考深度回落 off，缺省上限 0 = 不裁剪");
-        assert_eq!(s.ai_profiles[1].name, "模型 2", "空名字按位兜底");
-        assert_eq!(s.ai_profiles[2].id, "p3", "重号 id 顺延补位");
-        assert_eq!(s.active_profile_id, "a", "指向不存在的档案回落首档");
-
+    fn editor_preferences_clamp_and_serialize() {
         let s = parse(serde_json::json!({ "editor_font_size": 99.0, "editor_line_height": 0.5, "editor_font_family": "  Georgia  " }));
         assert_eq!((s.editor_font_size, s.editor_line_height), (28.0, 1.2), "编辑器偏好越界夹回");
         assert_eq!(s.editor_font_family, "Georgia", "字体族只去首尾空白");
         let text = serde_json::to_string(&AppSettings::default()).unwrap();
-        assert!(text.contains("\"ai_profiles\":[]") && text.contains("\"editor_font_size\":17.0"), "档案与编辑器偏好随整对象读写序列化");
+        assert!(text.contains("\"editor_font_size\":17.0"), "编辑器偏好随整对象读写序列化");
+        assert!(text.contains("\"ai_connections\":[]") && text.contains("\"ai_models\":[]") && text.contains("\"active_embed_model_id\":null"), "连接与条目随整对象读写序列化");
+    }
+
+    /// T-109 凭据/模型分离：连接与条目的 sanitize 容错——悬空条目剔除、未知值回落、id 去重补位、
+    /// 活跃条目失效回落；首装零配置（不再兜底空档案，空态由设置页「+连接」引导）
+    #[test]
+    fn ai_connections_sanitize_defaults_and_fall_back() {
+        let s = parse(serde_json::json!({}));
+        assert!(s.ai_connections.is_empty() && s.ai_models.is_empty(), "首装零连接零条目");
+        assert_eq!(s.active_chat_model_id, "");
+        assert_eq!(s.active_embed_model_id, None);
+
+        let s = parse(serde_json::json!({
+            "ai_connections": [
+                { "id": "a", "name": "主力", "base_url": " https://api.x.com ", "api_protocol": "anthropic" },
+                { "id": "", "api_protocol": "grpc" },
+                { "id": "a", "name": "重号" }
+            ],
+            "ai_models": [
+                { "id": "m1", "connection_id": "a", "kind": "chat", "model": " m ", "thinking": "high", "ctx_limit": 4294967295u64 },
+                { "id": "", "connection_id": "gone", "kind": "chat", "model": "悬空" },
+                { "id": "m1", "connection_id": "a", "kind": "bogus", "model": "重号", "thinking": "boost" }
+            ],
+            "active_chat_model_id": "gone",
+            "active_embed_model_id": "nope"
+        }));
+        assert_eq!(s.ai_connections.len(), 3, "重号不改条数，id 去重靠补位");
+        assert_eq!((s.ai_connections[0].base_url.as_str(), s.ai_connections[0].api_protocol.as_str()), ("https://api.x.com", "anthropic"), "字段修剪 + 协议原样");
+        assert_eq!((s.ai_connections[1].id.as_str(), s.ai_connections[1].name.as_str(), s.ai_connections[1].api_protocol.as_str()), ("c2", "连接 2", "openai"), "空 id 补位、空名兜底、未知协议回落");
+        assert_eq!(s.ai_connections[2].id, "c3", "重号 id 顺延补位");
+        assert_eq!(s.ai_models.len(), 2, "connection_id 不存在的条目剔除");
+        assert_eq!((s.ai_models[0].model.as_str(), s.ai_models[0].thinking.as_str(), s.ai_models[0].ctx_limit), ("m", "high", 400_000), "字段修剪 + 思考枚举 + 上限夹取");
+        assert_eq!((s.ai_models[1].id.as_str(), s.ai_models[1].kind.as_str(), s.ai_models[1].thinking.as_str()), ("m2", "chat", "off"), "重号 id 补位、未知 kind/thinking 回落");
+        assert_eq!(s.active_chat_model_id, "m1", "失效活跃回落首个 chat");
+        assert_eq!(s.active_embed_model_id, None, "失效活跃向量回落内置本地");
+    }
+
+    /// T-109 迁移（sanitize 内）：遗留档案 → 连接 + chat/embed 条目；连接 id 沿用档案 id
+    /// （钥匙串 ai-key:<id> 零迁移）；active_profile_id → active_chat_model_id、活跃档案的
+    /// embed → active_embed_model_id；迁移后清空 ai_profiles 防重放
+    #[test]
+    fn legacy_profiles_migrate_to_connection_and_entries() {
+        let s = parse(serde_json::json!({
+            "ai_profiles": [
+                { "id": "qa", "name": "问答", "base_url": " https://api.q.com ", "chat_model": " qwen ", "embed_model": "bge", "api_protocol": "anthropic", "thinking": "mid", "ctx_limit": 500000 },
+                { "id": "p2", "name": "纯对话", "base_url": "https://api.p.com", "chat_model": "glm", "embed_model": "" }
+            ],
+            "active_profile_id": "qa"
+        }));
+        assert_eq!(s.ai_connections.len(), 2, "两档案 → 两连接");
+        assert_eq!(s.ai_models.len(), 3, "chat 条目两条 + embed 条目一条（embed_model 空则不建）");
+        let conn = &s.ai_connections[0];
+        assert_eq!((conn.id.as_str(), conn.name.as_str(), conn.base_url.as_str(), conn.api_protocol.as_str()), ("qa", "问答", "https://api.q.com", "anthropic"), "连接 id/名字/端点/协议沿档案（钥匙串 ai-key:qa 零迁移）");
+        assert_eq!((s.ai_models[0].id.as_str(), s.ai_models[0].connection_id.as_str(), s.ai_models[0].kind.as_str()), ("qa-chat", "qa", "chat"), "chat 条目挂原档案的连接");
+        assert_eq!((s.ai_models[0].model.as_str(), s.ai_models[0].thinking.as_str(), s.ai_models[0].ctx_limit), ("qwen", "mid", 400_000), "模型/思考/上限沿档案（夹取）");
+        assert_eq!((s.ai_models[1].id.as_str(), s.ai_models[1].kind.as_str(), s.ai_models[1].model.as_str()), ("qa-embed", "embed", "bge"), "embed 条目按档案 embed_model 建");
+        assert_eq!((s.ai_models[2].id.as_str(), s.ai_models[2].connection_id.as_str()), ("p2-chat", "p2"), "纯对话档案只有 chat 条目");
+        assert_eq!(s.active_chat_model_id, "qa-chat", "活跃档案 → 活跃对话条目");
+        assert_eq!(s.active_embed_model_id.as_deref(), Some("qa-embed"), "活跃档案的向量模型 → 活跃向量条目");
+        assert!(s.ai_profiles.is_empty(), "迁移后清空遗留输入（防重放）");
+
+        // 二次 sanitize（保存/重启再读）恒等：connections 已在位，档案不再触发迁移
+        let again = serde_json::from_str::<AppSettings>(&serde_json::to_string(&s).unwrap()).unwrap().sanitize();
+        assert_eq!(again, s, "迁移幂等");
     }
     #[test]
     fn account_api_base_falls_back_to_placeholder_and_trims_slash() {

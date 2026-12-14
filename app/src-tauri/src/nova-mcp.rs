@@ -560,8 +560,8 @@ impl NovaMcp {
 
     fn remote_query_vector(&self, model: &str, query: &str) -> Result<Vec<f32>, String> {
         let home = self.home.as_deref().ok_or("未设置 NOVA_HOME")?;
-        let config = ai::Config::load(home);
-        let provider = config.provider(ai::key_for_active(home))?;
+        // 向量与对话可分属不同连接：远端向量走活跃向量条目所在连接
+        let provider = ai::embed_remote_provider(home).ok_or("活跃向量条目缺少可用的连接")?;
         let mut vectors = provider.embed(model, &[query.to_string()]).map_err(|e| e.message())?;
         vectors.pop().ok_or_else(|| "向量服务没有返回结果".to_string())
     }

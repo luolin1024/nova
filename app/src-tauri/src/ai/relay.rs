@@ -92,32 +92,33 @@ fn relay_body(body: &str) -> Result<(), String> {
     }
 }
 
-/// 中继 profile → 目标（多模型档案制 2026-12-09）：`chat` = 活跃档案；`chat:<id>` = 指定档案
-/// （会话内快速切换器覆盖时由前端带上档案 id，URL 与 Key 仍全由 Rust 决定，前端永不提供）。
-/// Key 按档案 alias 从钥匙串取；未配置好的报错与 [`crate::ai::ready`] 同口径
+/// 中继 profile → 目标（凭据/模型分离 T-109）：`chat` = 活跃对话条目；`chat:<id>` = 指定对话条目
+/// （会话内快速切换器覆盖时由前端带上条目 id，URL 与 Key 仍全由 Rust 决定，前端永不提供）。
+/// 端点/协议/Key 按条目所在连接取；未配置好的报错与 [`crate::ai::ready`] 同口径
 fn profile_target(config_dir: &std::path::Path, profile: &str) -> Result<provider::Provider, String> {
-    let id = match profile.strip_prefix("chat:") {
-        Some(id) => id.to_string(),
-        None if profile == "chat" => crate::settings::load_dir(config_dir).active_profile_id,
+    let settings = crate::settings::load_dir(config_dir);
+    let not_ready = || "还没有配置好模型服务：请在 AI 面板里填写对话模型（本机的模型服务不用填 Key）；向量模型可选，留空时用内置本地模型".to_string();
+    let (conn, entry) = match profile.strip_prefix("chat:") {
+        Some(id) => settings
+            .ai_models
+            .iter()
+            .find(|m| m.kind == "chat" && m.id == id)
+            .and_then(|m| settings.connection(&m.connection_id).map(|c| (c, m)))
+            .ok_or_else(|| format!("没有找到模型条目「{id}」"))?,
+        None if profile == "chat" => settings.active_chat().ok_or_else(not_ready)?,
         None => return Err(format!("未知的中继 profile「{profile}」")),
     };
-    let settings = crate::settings::load_dir(config_dir);
-    let p = settings
-        .ai_profiles
-        .iter()
-        .find(|p| p.id == id)
-        .ok_or_else(|| format!("没有找到模型档案「{id}」"))?;
-    let key = crate::ai::key_for_profile(&p.id);
+    let key = crate::ai::key_for_profile(&conn.id);
     let config = crate::ai::Config {
-        base_url: p.base_url.clone(),
-        chat_model: p.chat_model.clone(),
-        embed_model: p.embed_model.clone(),
-        api_protocol: p.protocol(),
+        base_url: conn.base_url.clone(),
+        chat_model: entry.model.clone(),
+        embed_model: String::new(),
+        api_protocol: conn.protocol(),
         offline: crate::ai::GlobalAi::load(config_dir).offline,
         research: crate::ai::research::ResearchSettings::default(),
     };
     if !config.usable(key.as_deref()) {
-        return Err("还没有配置好模型服务：请在 AI 面板里填写对话模型（本机的模型服务不用填 Key）；向量模型可选，留空时用内置本地模型".into());
+        return Err(not_ready());
     }
     config.provider(key)
 }

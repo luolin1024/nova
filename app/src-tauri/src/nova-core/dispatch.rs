@@ -464,7 +464,7 @@ fn ai_list_models(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> 
     let _ = app;
     to_value(ai::list_models_dir(
         home,
-        param_opt_str(p, "profile_id").as_deref(),
+        param_opt_str(p, "connection_id").as_deref(),
         param_opt_str(p, "base_url").as_deref(),
         param_opt_str(p, "chat_model").as_deref(),
         from_param(p, "api_protocol").ok(),
@@ -1394,6 +1394,69 @@ fn skills_sync_vault(app: &App, home: &Path, p: &Value) -> Result<Value, RpcErro
     to_plain(synced)
 }
 
+// ---- Skills copy-on-edit（T-110：内置只读模板 → 库级 .nova/skills 用户副本，编辑落副本）----
+
+/// skills_edit_copy → skills::edit_copy_dir（已有副本直接返回；写库面，B4 授权同 sync_vault）
+fn skills_edit_copy(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let copy = skills::edit_copy_dir(skills::pkg_src(), home, &root, &param_str(p, "id")?)?;
+    crate::notify("skills-changed", json!({}));
+    to_plain(copy.to_string_lossy().into_owned())
+}
+
+/// skills_files → skills::files_dir（副本内文件清单）
+fn skills_files(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(skills::files_dir(&root, &param_str(p, "id")?))
+}
+
+/// skills_read_file → skills::read_file_dir（副本内一个文件的 UTF-8 正文）
+fn skills_read_file(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(skills::read_file_dir(&root, &param_str(p, "id")?, &param_str(p, "rel")?))
+}
+
+/// skills_write_file → skills::write_file_dir（SKILL.md 校验失败整笔不落盘；首次写前快照在 Rust）。
+/// 写 SKILL.md 会改清单展示（name/description），照 skills_install 口径广播 skills-changed
+fn skills_write_file(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let rel = param_str(p, "rel")?;
+    skills::write_file_dir(&root, &param_str(p, "id")?, &rel, &param_str(p, "content")?)?;
+    if rel == "SKILL.md" {
+        crate::notify("skills-changed", json!({}));
+    }
+    to_plain(())
+}
+
+/// skills_new → skills::new_dir（模板骨架落 <库>/.nova/skills/<新id>，返回新 id）
+fn skills_new(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let id = skills::new_dir(&root, &param_str(p, "name")?, &param_opt_str(p, "description").unwrap_or_default())?;
+    crate::notify("skills-changed", json!({}));
+    to_plain(id)
+}
+
+/// skills_discard_copy → skills::discard_copy_dir（删库级副本，load 随即回落内置/原版）
+fn skills_discard_copy(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    skills::discard_copy_dir(&root, &param_str(p, "id")?)?;
+    crate::notify("skills-changed", json!({}));
+    to_plain(())
+}
+
+/// skills_newer_version → skills::newer_version_dir（行尾「有新版」徽标的唯一依据）
+fn skills_newer_version(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(skills::newer_version_dir(skills::pkg_src(), &root, &param_str(p, "id")?))
+}
+
 // ---- Skills Workflow（T-61 技能编排：定义/执行/历史，库内 .nova/workflows/）----
 
 /// skills_workflow_list → orchestrator::wf_list（定义都是小 JSON 全量读；坏文件汇总 errors）
@@ -1841,6 +1904,7 @@ fn bootstrap(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     if let Some(resources) = param_opt_str(p, "resources").map(PathBuf::from) {
         plugin::ensure_official_dir(&resources.join("official-plugins"), home);
         skills::autostart_dir(Some(&resources.join("skills")), home);
+        skills::set_pkg_src(resources.join("skills"));
         let dll = resources.parent().map(|r| r.join("nova-ort-link").join("onnxruntime.dll"));
         if let Some(dll) = dll.filter(|d| d.is_file()) {
             ai::local::set_dll_path(dll);
@@ -2035,6 +2099,13 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("skills_set_enabled", skills_set_enabled);
     put("skills_uninstall", skills_uninstall);
     put("skills_sync_vault", skills_sync_vault);
+    put("skills_edit_copy", skills_edit_copy);
+    put("skills_files", skills_files);
+    put("skills_read_file", skills_read_file);
+    put("skills_write_file", skills_write_file);
+    put("skills_new", skills_new);
+    put("skills_discard_copy", skills_discard_copy);
+    put("skills_newer_version", skills_newer_version);
     put("plugin_list", plugin_list);
     put("plugin_install", plugin_install);
     put("plugin_uninstall", plugin_uninstall);
@@ -2236,6 +2307,83 @@ mod tests {
         let response = call(&app, &home, "get_local_graph", json!({ "root": root, "path": "a.md" }));
         let sub = response["result"].as_object().unwrap();
         assert!(sub.get("nodes").is_some(), "已索引的笔记返回子图");
+    }
+
+    /// T-110 copy-on-edit 分发契约：copy 幂等（副本改动不被覆盖）/ 路径穿越拒绝 / SKILL.md 校验
+    /// 不落盘 / 弃用副本回落内置 / 有新版判定 / 未授权 root 拒绝
+    #[test]
+    fn skills_copy_on_edit_dispatch_flow() {
+        let dir = temp_dir("skills-edit-dispatch");
+        let app = build_vault(&dir);
+        let home = temp_dir("skills-edit-dispatch-home");
+        let root = root_of(&dir);
+        // 已装技能（skills/，1.0.0）+ 随包目录（2.0.0）：源取已装副本
+        let skills = home.join("skills");
+        let put_skill = |base: &Path, id: &str, version: &str| {
+            let d = base.join(id);
+            std::fs::create_dir_all(d.join("prompts")).unwrap();
+            std::fs::write(d.join("SKILL.md"), format!("---\nname: {id}\ndescription: 测试技能\ntriggers:\n  - 测\n---\n\n【{id}】提示词 {{{{query}}}}")).unwrap();
+            std::fs::write(d.join("prompts/main.md"), "hi {{query}}").unwrap();
+            std::fs::write(
+                d.join("manifest.json"),
+                json!({ "schemaVersion": "1.0", "id": id, "name": id, "version": version, "entry": { "type": "prompt", "file": "prompts/main.md" } }).to_string(),
+            )
+            .unwrap();
+        };
+        put_skill(&skills, "demo", "1.0.0");
+        let pkg = temp_dir("skills-edit-dispatch-pkg");
+        put_skill(&pkg, "demo", "2.0.0");
+        skills::set_pkg_src(pkg);
+
+        // 未授权 root 拒绝
+        let denied = call(&app, &home, "skills_edit_copy", json!({ "root": "D:/not-granted", "id": "demo" }));
+        assert_eq!(err_code(&denied), BUSINESS);
+        assert!(denied["err"]["message"].as_str().unwrap().contains("未授权"));
+
+        // copy → 幂等：改副本再 copy 不覆盖；清单三文件
+        let first = call(&app, &home, "skills_edit_copy", json!({ "root": root, "id": "demo" }));
+        assert!(first["result"].as_str().unwrap().contains(".nova"), "返回副本目录路径：{}", first["result"]);
+        let copy = dir.join(".nova").join("skills").join("demo");
+        std::fs::write(copy.join("SKILL.md"), "---\nname: 用户改版\n---\n").unwrap();
+        let again = call(&app, &home, "skills_edit_copy", json!({ "root": root, "id": "demo" }));
+        assert_eq!(again["result"], first["result"], "已有副本直接返回同一路径");
+        let re_read = call(&app, &home, "skills_read_file", json!({ "root": root, "id": "demo", "rel": "SKILL.md" }));
+        assert!(re_read["result"].as_str().unwrap().contains("用户改版"), "副本改动未被覆盖");
+        let files = call(&app, &home, "skills_files", json!({ "root": root, "id": "demo" }))["result"]
+            .as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(files, ["SKILL.md", "manifest.json", "prompts/main.md"]);
+
+        // 路径穿越拒绝（业务错误）；SKILL.md 缺 name 校验失败不落盘
+        let escape = call(&app, &home, "skills_write_file", json!({ "root": root, "id": "demo", "rel": "../evil.md", "content": "x" }));
+        assert_eq!(err_code(&escape), BUSINESS);
+        let bad = call(&app, &home, "skills_write_file", json!({ "root": root, "id": "demo", "rel": "SKILL.md", "content": "没有 frontmatter" }));
+        assert!(bad["err"]["message"].as_str().unwrap().contains("校验失败"));
+        let re_read = call(&app, &home, "skills_read_file", json!({ "root": root, "id": "demo", "rel": "SKILL.md" }));
+        assert!(re_read["result"].as_str().unwrap().contains("用户改版"), "副本改动未被覆盖");
+
+        // 弃用副本：回落 skills/ 已装（生效者不再来自 vault_nova）；重删幂等成功
+        assert_eq!(call(&app, &home, "skills_discard_copy", json!({ "root": root, "id": "demo" }))["result"], Value::Null);
+        assert_eq!(call(&app, &home, "skills_discard_copy", json!({ "root": root, "id": "demo" }))["result"], Value::Null);
+        let list = call(&app, &home, "skills_list", json!({ "root": root }))["result"].as_object().unwrap().clone();
+        let rows = list["skills"].as_array().unwrap().iter().filter(|s| s["id"] == "demo").collect::<Vec<_>>();
+        assert_eq!(rows.len(), 1, "副本删干净，只剩已装：{:?}", rows);
+        assert_eq!(rows[0]["origin"], "installed");
+
+        // 有新版：包 2.0.0 > 已装 1.0.0，但无副本 = false；copy 后 = true
+        assert_eq!(call(&app, &home, "skills_newer_version", json!({ "root": root, "id": "demo" }))["result"], false);
+        call(&app, &home, "skills_edit_copy", json!({ "root": root, "id": "demo" }));
+        assert_eq!(call(&app, &home, "skills_newer_version", json!({ "root": root, "id": "demo" }))["result"], true);
+        call(&app, &home, "skills_discard_copy", json!({ "root": root, "id": "demo" }));
+
+        // 新建技能：骨架即装载（vault_nova 源、enabled），重名自动后缀
+        let made = call(&app, &home, "skills_new", json!({ "root": root, "name": "周报助手", "description": "每周汇总" }));
+        let new_id = made["result"].as_str().unwrap().to_string();
+        let list = call(&app, &home, "skills_list", json!({ "root": root }))["result"].as_object().unwrap().clone();
+        let row = list["skills"].as_array().unwrap().iter().find(|s| s["id"] == new_id.as_str()).unwrap();
+        assert_eq!((row["origin"].as_str().unwrap(), row["enabled"].as_bool().unwrap()), ("vault_nova", true));
+        let re_create = call(&app, &home, "skills_new", json!({ "root": root, "name": "周报助手", "description": "" }));
+        let second = re_create["result"].as_str().unwrap();
+        assert_ne!(second, new_id, "撞名后缀化不报错");
     }
 
     /// T-98② Webhook 分发契约：命中 = {started:[...]} 对象（壳据此 202），token 不命中 = null（壳 401）

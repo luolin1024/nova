@@ -30,9 +30,9 @@ fn str_err(e: rusqlite::Error) -> String {
     e.to_string()
 }
 
-/// 运行时投影：活跃档案（settings.json 的 ai_profiles/active_profile_id）+ 全局段（ai.json 的
-/// offline/research）。模型三件套与协议自此以档案为准（多模型档案制 2026-12-09）；
-/// 字段形状不变，检索/索引/对话的调用面零迁移。不含密钥：Key 按档案 alias 在系统钥匙串
+/// 运行时投影：活跃对话/向量条目及其所在连接（settings.json，凭据/模型分离 T-109）+ 全局段
+/// （ai.json 的 offline/research）。embed 与 chat 可分属不同连接（负责人裁定语义）；
+/// 字段形状不变，检索/索引/对话的调用面零迁移。不含密钥：Key 按连接 id 在系统钥匙串
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -83,22 +83,17 @@ impl GlobalAi {
 }
 
 impl Config {
-    /// 读配置：档案来自 settings.json（同一条 read_file/迁移管线，旧单配置在迁移里落成首个档案），
-    /// offline 与 research 来自 ai.json。地址不合法回落默认地址
+    /// 读配置：对话 = 活跃对话条目及其连接，向量 = 活跃向量条目及其连接（同一条 read_file/迁移
+    /// 管线；旧档案在迁移里落成连接与条目），offline 与 research 来自 ai.json。地址不合法回落默认地址
     pub fn load(dir: &Path) -> Config {
         let settings = crate::settings::load_dir(dir);
-        let profile = settings
-            .ai_profiles
-            .iter()
-            .find(|p| p.id == settings.active_profile_id)
-            .cloned()
-            .unwrap_or_else(|| settings.ai_profiles.first().cloned().unwrap_or_default());
+        let chat = settings.active_chat();
         let global = GlobalAi::load(dir);
         let mut config = Config {
-            api_protocol: profile.protocol(),
-            base_url: profile.base_url,
-            chat_model: profile.chat_model,
-            embed_model: profile.embed_model,
+            base_url: chat.map(|(c, _)| c.base_url.clone()).unwrap_or_default(),
+            chat_model: chat.map(|(_, m)| m.model.clone()).unwrap_or_default(),
+            embed_model: settings.active_embed().map(|(_, m)| m.model.clone()).unwrap_or_default(),
+            api_protocol: chat.map_or(provider::ApiProtocol::Openai, |(c, _)| c.protocol()),
             offline: global.offline,
             research: global.research,
         };
@@ -124,9 +119,9 @@ impl Config {
 // ---------- 密钥：系统钥匙串 ----------
 
 const KEY_SERVICE: &str = "Nova";
-/// 单配置时代的账户名：迁移后只作 `default` 档案（迁移来的首个档案）的 fallback 读；写入一律走 ai-key:<id>
+/// 单配置时代的账户名：迁移后只作 `default` 连接（迁移来的首个连接）的 fallback 读；写入一律走 ai-key:<id>
 const KEY_ACCOUNT_LEGACY: &str = "ai-api-key";
-/// 档案 id → 钥匙串账户前缀（Key 按档案 alias 分存；档案删除时随档清）
+/// 连接 id → 钥匙串账户前缀（Key 按连接 alias 分存；连接删除时随档清）
 const KEY_ACCOUNT_PREFIX: &str = "ai-key:";
 
 fn key_entry(account: &str) -> Result<keyring::Entry, String> {
@@ -138,7 +133,7 @@ fn key_account(id: &str) -> String {
     format!("{KEY_ACCOUNT_PREFIX}{id}")
 }
 
-/// 取档案的 API Key：先查档案专属账户；`default` 档案再回落旧单配置账户（迁移零副作用、可回滚）。
+/// 取连接的 API Key：先查连接专属账户；`default` 连接再回落旧单配置账户（迁移零副作用、可回滚）。
 /// 没存过或钥匙串不可用时为 None
 pub fn key_for_profile(id: &str) -> Option<String> {
     let own = key_entry(&key_account(id)).ok().and_then(|e| e.get_password().ok()).filter(|k| !k.trim().is_empty());
@@ -149,17 +144,17 @@ pub fn key_for_profile(id: &str) -> Option<String> {
     })
 }
 
-/// 活跃档案的 Key（nova-mcp 等以目录为上下文的复用面用）
+/// 活跃对话条目所在连接的 Key（nova-mcp 等以目录为上下文的复用面用）
 pub fn key_for_active(dir: &Path) -> Option<String> {
-    key_for_profile(&crate::settings::load_dir(dir).active_profile_id)
+    key_for_profile(&crate::settings::load_dir(dir).active_chat()?.0.id)
 }
 
-/// 存档案的 API Key；Key 不进日志，错误信息里也不带它
+/// 存连接的 API Key；Key 不进日志，错误信息里也不带它
 pub fn profile_key_set(id: &str, key: &str) -> Res<()> {
     key_entry(&key_account(id))?.set_password(key).map_err(|_| "无法写入系统钥匙串".to_string())
 }
 
-/// 清档案的 Key（档案删除时 settings::set 按差集调用）；`default` 连旧账户一并清。
+/// 清连接的 Key（连接删除时 settings::set 按差集调用）；`default` 连旧账户一并清。
 /// 没存过 / 钥匙串不可用都算清理完成（清理不拦保存）
 pub fn profile_key_clear(id: &str) {
     if let Ok(entry) = key_entry(&key_account(id)) {
@@ -700,9 +695,9 @@ fn chat_prepare_with(
     skill_params: Option<&std::collections::HashMap<String, String>>,
     cite_titles: &[String],
 ) -> Res<ChatPrepare> {
-    let (provider, config) = ready_dir(dir)?;
+    let (_, config) = ready_dir(dir)?;
     let mut notices: Vec<String> = Vec::new();
-    let hits = match retrieve(app, &provider, &config, &dir.join("models"), root, stored_question, DEFAULT_HITS) {
+    let hits = match retrieve(app, &config, dir, &dir.join("models"), root, stored_question, DEFAULT_HITS) {
         Ok(hits) => hits,
         Err(_) => {
             notices.push(VECTOR_DOWN.to_string());
@@ -748,18 +743,28 @@ fn chat_prepare_with(
     })
 }
 
-/// 一个档案在状态里的投影（设置页档案列表；Key 只给 has_key 布尔）
+/// 一条对话模型条目在状态里的投影（会话切换器与 piRuntime 消费；端点/协议按条目所在连接）
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct AiProfileStatus {
     pub id: String,
+    /// 展示名 = 模型名；空模型回落连接名
     pub name: String,
     pub base_url: String,
     pub chat_model: String,
-    pub embed_model: String,
     pub api_protocol: provider::ApiProtocol,
     pub thinking: String,
     pub ctx_limit: u32,
-    /// 钥匙串里存着可用的 Key（`default` 档案含旧账户 fallback）
+    /// 钥匙串里存着所在连接可用的 Key（`default` 连接含旧账户 fallback）
+    pub has_key: bool,
+}
+
+/// 一条连接在状态里的投影（设置页凭据层；Key 只给 has_key 布尔）
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct AiConnectionStatus {
+    pub id: String,
+    pub name: String,
+    pub base_url: String,
+    pub api_protocol: provider::ApiProtocol,
     pub has_key: bool,
 }
 
@@ -781,9 +786,11 @@ pub struct AiStatus {
     pub local_model_bytes: u64,
     /// W1 Research：研究搜索子节的状态（provider / 两把 Key 是否已存 / 上限参数）
     pub research: research::ResearchStatus,
-    /// 模型档案清单与活跃档案 id（多模型档案制）；顶层 base_url/chat_model/… = 活跃档案的投影
+    /// 对话模型条目清单与活跃条目 id（会话切换器消费）；顶层 base_url/chat_model/… = 活跃条目的投影
     pub profiles: Vec<AiProfileStatus>,
     pub active_profile_id: String,
+    /// 连接清单（设置页凭据层）
+    pub connections: Vec<AiConnectionStatus>,
 }
 
 #[derive(Serialize)]
@@ -804,14 +811,14 @@ pub struct ModelList {
     pub code: Option<&'static str>,
 }
 
-/// 界面提交的 AI 配置补丁（多模型档案制）：`offline` 写 ai.json 全局段；Key 三态按档案写钥匙串
-/// ——`profile_id` 缺省 = 活跃档案；`api_key` 缺失/空白 = 保持现值，非空才写入；删除须显式
-/// `clear_api_key: true`。模型三件套/协议/思考深度随 settings.json 的档案清单整对象保存，不走这里
+/// 界面提交的 AI 配置补丁（凭据/模型分离 T-109）：`offline` 写 ai.json 全局段；Key 三态按连接写
+/// 钥匙串——`connection_id` 缺省 = 活跃对话条目所在连接；`api_key` 缺失/空白 = 保持现值，非空才
+/// 写入；删除须显式 `clear_api_key: true`。连接/模型条目随 settings.json 整对象保存，不走这里
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub struct AiConfig {
     pub offline: Option<bool>,
-    pub profile_id: Option<String>,
+    pub connection_id: Option<String>,
     pub api_key: Option<String>,
     pub clear_api_key: Option<bool>,
 }
@@ -859,7 +866,7 @@ fn key_action(config: &AiConfig) -> KeyAction {
     }
 }
 
-/// 钥匙串的读写面（档案账户粒度）：正式实现走系统钥匙串，测试注入假存储验证 Key 不会被误删误写
+/// 钥匙串的读写面（连接账户粒度）：正式实现走系统钥匙串，测试注入假存储验证 Key 不会被误删误写
 trait KeyStore {
     fn set_for(&self, id: &str, key: &str) -> Res<()>;
     fn clear_for(&self, id: &str);
@@ -877,7 +884,7 @@ impl KeyStore for OsKeyStore {
 }
 
 /// 保存补丁：`offline` 写 ai.json 全局段（落盘成功才动钥匙串——设置没保存成，Key 也不动）；
-/// Key 三态写目标档案的钥匙串账户。旧「Key 绑定地址主机」校验（S17④）随档案制退役：
+/// Key 三态写目标连接的钥匙串账户。旧「Key 绑定地址主机」校验（S17④）随档案制退役：
 /// Key 与端点不再原子同存，换端点后的连通性由「测试连接」验证（HANDOFF 登记替代口径）
 fn apply_config(dir: &Path, config: &AiConfig, store: &dyn KeyStore) -> Res<()> {
     if let Some(off) = config.offline {
@@ -885,10 +892,13 @@ fn apply_config(dir: &Path, config: &AiConfig, store: &dyn KeyStore) -> Res<()> 
         global.offline = off;
         global.save(dir)?;
     }
-    let target = match config.profile_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let target = match config.connection_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(id) => id.to_string(),
-        None => crate::settings::load_dir(dir).active_profile_id,
+        None => crate::settings::load_dir(dir).active_chat().map(|(c, _)| c.id.clone()).unwrap_or_default(),
     };
+    if target.is_empty() && !matches!(key_action(config), KeyAction::Keep) {
+        return Err("还没有模型连接：请先在设置里添加".into());
+    }
     match key_action(config) {
         KeyAction::Keep => {}
         KeyAction::Set(key) => store.set_for(&target, &key)?,
@@ -901,24 +911,39 @@ fn apply_config(dir: &Path, config: &AiConfig, store: &dyn KeyStore) -> Res<()> 
 pub fn status_dir(dir: &std::path::Path) -> Res<AiStatus> {
     let settings = crate::settings::load_dir(dir);
     let config = Config::load(dir);
-    let key = key_for_profile(&settings.active_profile_id);
     let models = dir.join("models");
     let embed_ready = !matches!(embed_source(&config, &models), EmbedSource::None);
+    // 会话切换器消费的对话条目投影：端点/协议/Key 按条目所在连接（悬空条目已被 sanitize 剔除）
     let profiles = settings
-        .ai_profiles
+        .ai_models
         .iter()
-        .map(|p| AiProfileStatus {
-            id: p.id.clone(),
-            name: p.name.clone(),
-            base_url: p.base_url.clone(),
-            chat_model: p.chat_model.clone(),
-            embed_model: p.embed_model.clone(),
-            api_protocol: p.protocol(),
-            thinking: p.thinking.clone(),
-            ctx_limit: p.ctx_limit,
-            has_key: key_for_profile(&p.id).is_some(),
+        .filter(|m| m.kind == "chat")
+        .filter_map(|m| {
+            let conn = settings.connection(&m.connection_id)?;
+            Some(AiProfileStatus {
+                id: m.id.clone(),
+                name: if m.model.trim().is_empty() { conn.name.clone() } else { m.model.clone() },
+                base_url: conn.base_url.clone(),
+                chat_model: m.model.clone(),
+                api_protocol: conn.protocol(),
+                thinking: m.thinking.clone(),
+                ctx_limit: m.ctx_limit,
+                has_key: key_for_profile(&conn.id).is_some(),
+            })
         })
         .collect();
+    let connections = settings
+        .ai_connections
+        .iter()
+        .map(|c| AiConnectionStatus {
+            id: c.id.clone(),
+            name: c.name.clone(),
+            base_url: c.base_url.clone(),
+            api_protocol: c.protocol(),
+            has_key: key_for_profile(&c.id).is_some(),
+        })
+        .collect();
+    let key = key_for_profile(&settings.active_chat().map(|(c, _)| c.id.as_str()).unwrap_or_default());
     Ok(AiStatus {
         configured: config.usable(key.as_deref()),
         base_url: config.base_url,
@@ -932,7 +957,8 @@ pub fn status_dir(dir: &std::path::Path) -> Res<AiStatus> {
         local_model_bytes: local::total_bytes(),
         research: research::status_dir(dir)?,
         profiles,
-        active_profile_id: settings.active_profile_id,
+        active_profile_id: settings.active_chat_model_id.clone(),
+        connections,
     })
 }
 
@@ -984,9 +1010,25 @@ fn embed_model_name(source: &EmbedSource) -> String {
     }
 }
 
+/// 活跃向量通道的远端 Provider（embed 与 chat 可分属不同连接——负责人裁定语义）：
+/// 地址/协议/Key 全按活跃向量条目所在连接；地址不合法回落默认地址（与 [`Config::load`] 同口径）。
+/// `pub` 供 nova-mcp 复用同一语义
+pub fn embed_remote_provider(dir: &Path) -> Option<provider::Provider> {
+    let settings = crate::settings::load_dir(dir);
+    let (conn, _) = settings.active_embed()?;
+    let mut provider = provider::Provider::new(
+        &provider::normalize_base_url(&conn.base_url).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string()),
+        key_for_profile(&conn.id).filter(|k| !k.trim().is_empty()),
+        GlobalAi::load(dir).offline,
+    )
+    .ok()?;
+    provider.protocol = conn.protocol();
+    Some(provider)
+}
+
 /// 检索：先把正文变过的笔记补上切片，再走向量 + 全文两路。
 /// 向量来源按配置降级（远端 → 内置本地 → 仅关键词）；远端/本地调用失败把错误交给调用方处置
-fn retrieve(app: &App, provider: &provider::Provider, config: &Config, models: &Path, root: &str, query: &str, k: usize) -> Res<Vec<Hit>> {
+fn retrieve(app: &App, config: &Config, dir: &Path, models: &Path, root: &str, query: &str, k: usize) -> Res<Vec<Hit>> {
     let question = query.trim();
     if question.is_empty() {
         return Ok(Vec::new());
@@ -1001,6 +1043,8 @@ fn retrieve(app: &App, provider: &provider::Provider, config: &Config, models: &
     let model = embed_model_name(&source);
     let vector = match source {
         EmbedSource::Remote(name) => {
+            // 远端向量走活跃向量条目所在连接（embed 与 chat 可分属不同连接）
+            let provider = embed_remote_provider(dir).ok_or("活跃向量条目缺少可用的连接")?;
             let mut vectors = provider.embed(&name, &[question.to_string()]).map_err(|e| e.message())?;
             vectors.pop().ok_or("向量服务没有返回结果")?
         }
@@ -1015,8 +1059,8 @@ fn retrieve(app: &App, provider: &provider::Provider, config: &Config, models: &
 
 /// search_notes 的执行（N4）：与 [`retrieve`] 同一条混合检索管线（标题加权生效），
 /// 把 Top-K 排成「序号. 路径 ｜ 标题 ｜ 小节 + 摘要」的文本给模型；摘要与整体都截断防 token 爆炸
-fn search_notes(app: &App, provider: &provider::Provider, config: &Config, models: &Path, root: &str, query: &str) -> Res<String> {
-    let hits = retrieve(app, provider, config, models, root, query, DEFAULT_HITS)?;
+fn search_notes(app: &App, config: &Config, dir: &Path, models: &Path, root: &str, query: &str) -> Res<String> {
+    let hits = retrieve(app, config, dir, models, root, query, DEFAULT_HITS)?;
     if hits.is_empty() {
         return Ok(format!("知识库里没有检索到与「{query}」相关的笔记；可换更具体的实体名、日期或目录词再试一次。"));
     }
@@ -1224,8 +1268,8 @@ pub(crate) fn retrieve_hits(app: &App, rt: &AiRt, root: &str, query: &str, k: us
 
 /// dir 形态的混合检索（nova-core sidecar）：与 [`retrieve_hits`] 同一条管线，向量按配置降级
 pub fn retrieve_dir(app: &App, dir: &std::path::Path, root: &str, query: &str, k: usize) -> Res<Vec<ChunkHit>> {
-    let (provider, config) = ready_dir(dir)?;
-    Ok(retrieve(app, &provider, &config, &dir.join("models"), root, query, k)?
+    let (_, config) = ready_dir(dir)?;
+    Ok(retrieve(app, &config, dir, &dir.join("models"), root, query, k)?
         .into_iter()
         .map(ChunkHit::from)
         .collect())
@@ -1264,41 +1308,53 @@ fn model_list(chat_model: &str, protocol: provider::ApiProtocol, provider: &prov
 }
 
 /// 「测试连接」的目标解析（纯函数，测试直验）：显式端点+模型 = 编辑中的草稿（协议缺省 openai）；
-/// 缺省回落指定档案（无 id = 活跃档案）的已存值。Key 显式带 = 草稿直测不落盘；缺省 = 档案钥匙串现值
+/// 缺省回落指定连接（无 id = 活跃对话条目所在连接）的已存端点与其首个 chat 条目的模型。
+/// Key 显式带 = 草稿直测不落盘；缺省 = 连接钥匙串现值
 fn test_target(
     settings: &crate::settings::AppSettings,
-    profile_id: Option<&str>,
+    connection_id: Option<&str>,
     base_url: Option<&str>,
     chat_model: Option<&str>,
     protocol: Option<provider::ApiProtocol>,
     api_key: Option<&str>,
 ) -> Res<(String, String, provider::ApiProtocol, Option<String>)> {
-    let id = profile_id.unwrap_or(&settings.active_profile_id);
-    let profile = settings.ai_profiles.iter().find(|p| p.id == id);
-    let (url, model, proto) = match (base_url, chat_model) {
-        (Some(u), Some(m)) => (u.trim().to_string(), m.trim().to_string(), protocol.unwrap_or(provider::ApiProtocol::Openai)),
-        _ => profile
-            .map(|p| (p.base_url.clone(), p.chat_model.clone(), protocol.unwrap_or(p.protocol())))
-            .ok_or_else(|| format!("没有找到模型档案「{id}」"))?,
+    let key_input = api_key.map(str::trim).filter(|k| !k.is_empty()).map(String::from);
+    // 草稿直测优先（UIUX-B F1）：显式端点+模型时端点/模型/协议全取草稿——未保存的新连接也能测；
+    // Key 仍回落到草稿所指的已存连接（重开设置只改端点不重填 Key，ReviewWaveB B1），查不到连接才是纯草稿
+    if let (Some(u), Some(m)) = (base_url.map(str::trim).filter(|s| !s.is_empty()), chat_model.map(str::trim).filter(|s| !s.is_empty())) {
+        let conn = match connection_id.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(id) => settings.connection(id),
+            None => settings.active_chat().map(|(c, _)| c),
+        };
+        let key = key_input.or_else(|| conn.and_then(|c| key_for_profile(&c.id)));
+        return Ok((u.to_string(), m.to_string(), protocol.unwrap_or(provider::ApiProtocol::Openai), key));
+    }
+    let conn = match connection_id.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(id) => Some(settings.connection(id).ok_or_else(|| "没有找到这条模型连接（可能已被删除）：请重新选择连接".to_string())?),
+        None => settings.active_chat().map(|(c, _)| c),
     };
-    let key = match api_key.map(str::trim).filter(|k| !k.is_empty()) {
-        Some(k) => Some(k.to_string()),
-        None => key_for_profile(id),
-    };
-    Ok((url, model, proto, key))
+    let conn = conn.ok_or("还没有可测试的模型连接：请先在设置里添加")?;
+    let model = settings
+        .ai_models
+        .iter()
+        .find(|m| m.kind == "chat" && m.connection_id == conn.id)
+        .map(|m| m.model.clone())
+        .unwrap_or_default();
+    let key = key_input.or_else(|| key_for_profile(&conn.id));
+    Ok((conn.base_url.clone(), model, protocol.unwrap_or(conn.protocol()), key))
 }
 
 #[tauri::command]
 pub async fn ai_list_models(
     handle: tauri::AppHandle,
-    profile_id: Option<String>,
+    connection_id: Option<String>,
     base_url: Option<String>,
     chat_model: Option<String>,
     api_protocol: Option<provider::ApiProtocol>,
     api_key: Option<String>,
 ) -> Result<ModelList, String> {
     state::blocking(handle.clone(), move |_| {
-        list_models_dir(&config_dir(&handle)?, profile_id.as_deref(), base_url.as_deref(), chat_model.as_deref(), api_protocol, api_key.as_deref())
+        list_models_dir(&config_dir(&handle)?, connection_id.as_deref(), base_url.as_deref(), chat_model.as_deref(), api_protocol, api_key.as_deref())
     })
     .await
 }
@@ -1306,14 +1362,14 @@ pub async fn ai_list_models(
 /// dir 形态的模型列表（nova-core sidecar）：test_target + model_list，与 [`ai_list_models`] 同管线
 pub fn list_models_dir(
     dir: &std::path::Path,
-    profile_id: Option<&str>,
+    connection_id: Option<&str>,
     base_url: Option<&str>,
     chat_model: Option<&str>,
     api_protocol: Option<provider::ApiProtocol>,
     api_key: Option<&str>,
 ) -> Res<ModelList> {
     let settings = crate::settings::load_dir(dir);
-    let (url, model, protocol, key) = test_target(&settings, profile_id, base_url, chat_model, api_protocol, api_key)?;
+    let (url, model, protocol, key) = test_target(&settings, connection_id, base_url, chat_model, api_protocol, api_key)?;
     let provider = provider::Provider::new(&url, key, GlobalAi::load(dir).offline)?;
     Ok(model_list(&model, protocol, &provider))
 }
@@ -1369,7 +1425,7 @@ pub fn ai_index_dir(app: &App, home: &std::path::Path, root: &str) -> Res<AiInde
     let config = Config::load(home);
     let models = home.join("models");
     let embedder = match embed_source(&config, &models) {
-        EmbedSource::Remote(name) => Embedder::Remote { provider: config.provider(key_for_active(home))?, model: name },
+        EmbedSource::Remote(name) => Embedder::Remote { provider: embed_remote_provider(home).ok_or("活跃向量条目缺少可用的连接")?, model: name },
         EmbedSource::Local => Embedder::Local { models: models.clone() },
         EmbedSource::None => return Ok(AiIndexStatus { configured: false, done: 0, queued: 0 }),
     };
@@ -1403,9 +1459,9 @@ pub async fn ai_index(handle: tauri::AppHandle, root: String) -> Result<AiIndexS
 #[tauri::command]
 pub async fn ai_retrieve(handle: tauri::AppHandle, root: String, query: String, k: Option<usize>) -> Result<Vec<ChunkHit>, String> {
     state::blocking(handle.clone(), move |app| {
-        let (provider, config) = ready(&handle)?;
+        let (_, config) = ready(&handle)?;
         let models = models_dir(&handle)?;
-        Ok(retrieve(app, &provider, &config, &models, &root, &query, k.unwrap_or(DEFAULT_HITS))?
+        Ok(retrieve(app, &config, &config_dir(&handle)?, &models, &root, &query, k.unwrap_or(DEFAULT_HITS))?
             .into_iter()
             .map(ChunkHit::from)
             .collect())
@@ -1507,9 +1563,9 @@ pub async fn ai_delete_message(handle: tauri::AppHandle, root: String, conversat
 #[tauri::command]
 pub async fn ai_search_notes(handle: tauri::AppHandle, root: String, query: String) -> Result<String, String> {
     state::blocking(handle.clone(), move |app| {
-        let (provider, config) = ready(&handle)?;
+        let (_, config) = ready(&handle)?;
         let models = models_dir(&handle)?;
-        search_notes(app, &provider, &config, &models, &root, &query)
+        search_notes(app, &config, &config_dir(&handle)?, &models, &root, &query)
     })
     .await
 }
@@ -1563,15 +1619,45 @@ mod tests {
 
     // ---------- 配置 ----------
 
-    /// 给测试目录种一个档案（settings.json 直写；走 read_file/sanitize 同一条管线）
-    fn seed_profile(dir: &Path, id: &str, base_url: &str, chat_model: &str, protocol: &str) {
+    /// 给测试目录种一套新 schema（settings.json 直写；走 read_file/sanitize 同一条管线）：
+    /// 两条连接各挂一条 chat 条目，c1 的 m1 活跃；端点/模型/协议落在 c1
+    fn seed_models(dir: &Path, base_url: &str, chat_model: &str, protocol: &str) {
         fs::write(
             dir.join("settings.json"),
             format!(
-                r#"{{"ai_profiles":[{{"id":"{id}","name":"测试","base_url":"{base_url}","chat_model":"{chat_model}","embed_model":"","api_protocol":"{protocol}","thinking":"off","ctx_limit":0}}],"active_profile_id":"{id}"}}"#
+                r#"{{"ai_connections":[{{"id":"c1","name":"一","base_url":"{base_url}","api_protocol":"{protocol}"}},{{"id":"c2","name":"二","base_url":"http://localhost:11434/v1","api_protocol":"openai"}}],"ai_models":[{{"id":"m1","connection_id":"c1","kind":"chat","model":"{chat_model}","thinking":"off","ctx_limit":0}},{{"id":"m2","connection_id":"c2","kind":"chat","model":"qwen","thinking":"off","ctx_limit":0}}],"active_chat_model_id":"m1","active_embed_model_id":null}}"#
             ),
         )
         .unwrap();
+    }
+
+    /// T-109 运行时收口的正向守护：手写新 schema（连接 + 对话条目 + 向量条目 + 活跃 id），
+    /// Config::load 投影出端点/对话模型/协议/向量模型——embed 与 chat 可分属不同连接
+    #[test]
+    fn config_load_projects_the_active_entries_from_the_new_schema() {
+        let dir = test_dir("ai-config-new-schema");
+        fs::write(
+            dir.join("settings.json"),
+            r#"{
+                "ai_connections": [
+                    {"id":"cloud","name":"云","base_url":"https://api.cloud.example","api_protocol":"anthropic"},
+                    {"id":"local","name":"本地","base_url":"http://localhost:11434/v1","api_protocol":"openai"}
+                ],
+                "ai_models": [
+                    {"id":"m1","connection_id":"cloud","kind":"chat","model":"glm-5.3","thinking":"mid","ctx_limit":60000},
+                    {"id":"e1","connection_id":"local","kind":"embed","model":"bge-m3","thinking":"off","ctx_limit":0}
+                ],
+                "active_chat_model_id":"m1",
+                "active_embed_model_id":"e1"
+            }"#,
+        )
+        .unwrap();
+        let config = Config::load(&dir);
+        assert_eq!(config.base_url, "https://api.cloud.example", "端点 = 活跃对话条目所在连接");
+        assert_eq!(config.chat_model, "glm-5.3");
+        assert_eq!(config.api_protocol, provider::ApiProtocol::Anthropic, "协议随对话连接");
+        assert_eq!(config.embed_model, "bge-m3", "向量模型 = 活跃向量条目（另一条连接）");
+        assert!(Config::load(&test_dir("ai-config-new-schema-empty")).embed_model.is_empty(), "没有活跃向量条目 = 内置本地语义");
     }
 
     #[test]
@@ -1584,15 +1670,15 @@ mod tests {
         fs::write(dir.join("ai.json"), "{ not json").unwrap();
         assert_eq!(Config::load(&dir), fresh, "全局段损坏时回落默认值");
 
-        // 档案制（2026-12-09）：模型三件套来自 settings.json 的活跃档案；ai.json 只剩 offline/research
-        seed_profile(&dir, "default", "http://localhost:1234/v1", "qwen", "openai");
+        // 条目制（T-109）：模型三件套来自 settings.json 的活跃条目及其连接；ai.json 只剩 offline/research
+        seed_models(&dir, "http://localhost:1234/v1", "qwen", "openai");
         fs::write(dir.join("ai.json"), r#"{"offline":true,"base_url":"ignored","chat_model":"also-ignored"}"#).unwrap();
         let saved = Config::load(&dir);
         assert_eq!(saved.base_url, "http://localhost:1234/v1", "地址按原样使用（ADR-055 不自动补 /v1）");
         assert_eq!(saved.chat_model, "qwen");
         assert!(saved.offline, "offline 仍走 ai.json 全局段，旧字段忽略");
 
-        seed_profile(&dir, "default", "nonsense", "qwen", "openai");
+        seed_models(&dir, "nonsense", "qwen", "openai");
         assert_eq!(Config::load(&dir).base_url, "http://localhost:11434/v1", "不合法的地址回落默认值");
     }
 
@@ -1608,17 +1694,16 @@ mod tests {
         assert_eq!(GlobalAi::load(&dir), global);
     }
 
-    /// 协议随档案走（字符串 + sanitize 校验）：anthropic 往返，未知值回落 openai 不炸整份设置
+    /// 协议随连接走（字符串 + sanitize 校验）：anthropic 往返，未知值回落 openai 不炸整份设置
     #[test]
-    fn api_protocol_comes_from_the_profile_and_falls_back_on_unknown_values() {
+    fn api_protocol_comes_from_the_connection_and_falls_back_on_unknown_values() {
         let mut settings = crate::settings::AppSettings::default();
-        settings.ai_profiles.push(crate::settings::AiProfile { id: "p1".into(), name: "一".into(), api_protocol: "anthropic".into(), ..crate::settings::AiProfile::default() });
-        settings.ai_profiles.push(crate::settings::AiProfile { id: "p2".into(), name: "二".into(), api_protocol: "grpc".into(), ..crate::settings::AiProfile::default() });
-        settings.active_profile_id = "p1".into();
+        settings.ai_connections.push(crate::settings::AiConnection { id: "p1".into(), name: "一".into(), api_protocol: "anthropic".into(), ..crate::settings::AiConnection::default() });
+        settings.ai_connections.push(crate::settings::AiConnection { id: "p2".into(), name: "二".into(), api_protocol: "grpc".into(), ..crate::settings::AiConnection::default() });
         let s = settings.sanitize();
-        assert_eq!(s.ai_profiles[0].protocol(), provider::ApiProtocol::Anthropic, "anthropic 原样");
-        assert_eq!(s.ai_profiles[1].protocol(), provider::ApiProtocol::Openai, "未知值回落 openai");
-        assert_eq!(s.ai_profiles[1].api_protocol, "openai", "sanitize 改写落盘值");
+        assert_eq!(s.ai_connections[0].protocol(), provider::ApiProtocol::Anthropic, "anthropic 原样");
+        assert_eq!(s.ai_connections[1].protocol(), provider::ApiProtocol::Openai, "未知值回落 openai");
+        assert_eq!(s.ai_connections[1].api_protocol, "openai", "sanitize 改写落盘值");
     }
 
     /// 保存补丁：offline 写 ai.json 全局段（带值才更新，缺省保持）
@@ -1991,12 +2076,12 @@ mod tests {
         }
     }
 
-    /// B2 回归（档案制口径）：保存设置不得误删已存的 Key——`api_key` 缺失或空白都不动作，
-    /// 非空才写入；目标档案 = `profile_id`，缺省 = 活跃档案（无 settings.json 的目录 = default）；
-    /// 显式清除才删除
+    /// B2 回归（连接制口径）：保存设置不得误删已存的 Key——`api_key` 缺失或空白都不动作，
+    /// 非空才写入；目标连接 = `connection_id`，缺省 = 活跃对话条目所在连接；显式清除才删除
     #[test]
     fn saving_config_keeps_the_saved_key_unless_told_otherwise() {
         let dir = test_dir("ai-key-three-state");
+        seed_models(&dir, "http://localhost:11434/v1", "qwen", "openai");
         let apply = |config: &AiConfig| {
             let store = FakeKeyStore::default();
             apply_config(&dir, config, &store).unwrap();
@@ -2012,48 +2097,62 @@ mod tests {
         let ops = apply(&AiConfig { api_key: Some("   ".into()), ..AiConfig::default() });
         assert!(ops.is_empty(), "空白 api_key 不得动钥匙串：{ops:?}");
 
-        // 带了新 Key：写进活跃档案（无 settings.json = default），顺手去首尾空白
+        // 带了新 Key：写进活跃对话条目所在连接（种子里的 c1），顺手去首尾空白
         let ops = apply(&AiConfig { api_key: Some(" sk-new ".into()), ..AiConfig::default() });
-        assert_eq!(ops, ["set default sk-new"]);
+        assert_eq!(ops, ["set c1 sk-new"]);
 
-        // profile_id 指向：Key 写进指定档案，不串档
-        let ops = apply(&AiConfig { profile_id: Some("p2".into()), api_key: Some("sk-p2".into()), ..AiConfig::default() });
-        assert_eq!(ops, ["set p2 sk-p2"]);
+        // connection_id 指向：Key 写进指定连接，不串连接
+        let ops = apply(&AiConfig { connection_id: Some("c2".into()), api_key: Some("sk-c2".into()), ..AiConfig::default() });
+        assert_eq!(ops, ["set c2 sk-c2"]);
 
-        // 显式清除：删除指定档案
-        let ops = apply(&AiConfig { profile_id: Some("p2".into()), clear_api_key: Some(true), ..AiConfig::default() });
-        assert_eq!(ops, ["clear p2"], "只有 clear_api_key = true 才删除");
+        // 显式清除：删除指定连接
+        let ops = apply(&AiConfig { connection_id: Some("c2".into()), clear_api_key: Some(true), ..AiConfig::default() });
+        assert_eq!(ops, ["clear c2"], "只有 clear_api_key = true 才删除");
 
         // 同时带新 Key 与清除：清除优先（显式意图）
         let ops = apply(&AiConfig { api_key: Some("sk-2".into()), clear_api_key: Some(true), ..AiConfig::default() });
-        assert_eq!(ops, ["clear default"]);
+        assert_eq!(ops, ["clear c1"]);
     }
 
-    /// 「测试连接」的目标解析：显式端点+模型 = 草稿（协议缺省 openai）；缺省 = 档案已存值；
-    /// 指向不存在的档案报错
+    /// 「测试连接」的目标解析：显式端点+模型 = 草稿（协议缺省 openai）；缺省 = 指定连接的已存
+    /// 端点与其首个 chat 条目；指向不存在的连接报错
     #[test]
-    fn test_target_resolves_draft_over_profile_and_rejects_unknown_ids() {
+    fn test_target_resolves_draft_over_connection_and_rejects_unknown_ids() {
         let mut settings = crate::settings::AppSettings::default();
-        settings.ai_profiles.push(crate::settings::AiProfile {
+        settings.ai_connections.push(crate::settings::AiConnection {
             id: "p1".into(),
             name: "一".into(),
             base_url: "https://api.p1.example".into(),
-            chat_model: "m1".into(),
             api_protocol: "anthropic".into(),
-            ..crate::settings::AiProfile::default()
+            ..crate::settings::AiConnection::default()
         });
-        settings.active_profile_id = "p1".into();
+        settings.ai_models.push(crate::settings::AiModelEntry {
+            id: "m1".into(),
+            connection_id: "p1".into(),
+            kind: "chat".into(),
+            model: "glm-5.3".into(),
+            ..crate::settings::AiModelEntry::default()
+        });
+        settings.active_chat_model_id = "m1".into();
 
-        // 缺省 = 活跃档案；Key 显式带（单测不触真实钥匙串）
+        // 缺省 = 活跃对话条目所在连接（端点/协议/首条 chat 条目）；Key 显式带（单测不触真实钥匙串）
         let (url, model, proto, key) = test_target(&settings, None, None, None, None, Some("sk-t")).unwrap();
-        assert_eq!((url.as_str(), model.as_str(), proto, key.as_deref()), ("https://api.p1.example", "m1", provider::ApiProtocol::Anthropic, Some("sk-t")));
+        assert_eq!((url.as_str(), model.as_str(), proto, key.as_deref()), ("https://api.p1.example", "glm-5.3", provider::ApiProtocol::Anthropic, Some("sk-t")));
 
         // 草稿端点优先；协议缺省 openai
         let (url, model, proto, _) = test_target(&settings, Some("p1"), Some("https://draft.example"), Some("m-draft"), None, Some("k")).unwrap();
         assert_eq!((url.as_str(), model.as_str(), proto), ("https://draft.example", "m-draft", provider::ApiProtocol::Openai));
 
-        // 指向不存在档案（且无草稿）：报错
+        // 指向不存在连接（且无草稿）：报错
         assert!(test_target(&settings, Some("nope"), None, None, None, Some("k")).is_err());
+
+        // 草稿直测不查端点库（UIUX-B F1）：未保存的新连接 id + 草稿端点/模型 → 照测，Key 取草稿输入
+        let (url, model, proto, key) = test_target(&settings, Some("unsaved"), Some("https://new.example"), Some("m-new"), None, Some("kd")).unwrap();
+        assert_eq!((url.as_str(), model.as_str(), proto, key.as_deref()), ("https://new.example", "m-new", provider::ApiProtocol::Openai, Some("kd")));
+
+        // 草稿指向已存连接：端点取草稿，Key 回落该连接的钥匙串（ReviewWaveB B1 回归锁）
+        let (url, _, _, key) = test_target(&settings, Some("p1"), Some("https://draft.example"), Some("m-draft"), None, None).unwrap();
+        assert_eq!((url.as_str(), key.as_deref()), ("https://draft.example", None));
     }
 
     /// 会往系统钥匙串写一条测试用的 Key 再删掉，所以默认不跑；需要时 `cargo test -- --ignored key_round`

@@ -1,0 +1,33 @@
+[
+  {
+    "k": "test-conn-feedback",
+    "v": [
+      "561 字·日志流·索引就绪·已保存Ctrl+K 搜索 · Ctrl+\\ 日志/知识库 · Ctrl+Shift+Enter 专注",
+      "没有找到模型连接「cmxmzf3la」"
+    ]
+  },
+  {
+    "k": "copy-version-downgraded",
+    "v": "0.9.0"
+  },
+  {
+    "k": "newer-badge",
+    "v": 1
+  },
+  {
+    "k": "copy-after-discard",
+    "v": false
+  },
+  {
+    "k": "new-skill-editor-open",
+    "v": 1
+  },
+  {
+    "k": "new-skill-editor-title",
+    "v": "编辑技能：UIUX测试技能"
+  },
+  {
+    "k": "cleanup-skills",
+    "v": []
+  }
+]

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { aiListModelsCoded, backend, isTauri, onAiModelEvent, type AiModelEvent, type AiStatus, type AppSettings, type AiProfile } from '../lib/backend'
+import { aiListModelsCoded, backend, isTauri, onAiModelEvent, type AiConnection, type AiModelEntry, type AiModelEvent, type AiStatus, type AppSettings } from '../lib/backend'
 import { aiConfigChanged, cls, installReadyUpdate, reindexAi, setUpdateReady, useStore } from '../lib/store'
 import { AI_TABS, SETTINGS_GROUPS, type AiTabKey, type GroupKey } from '../lib/settingsGroups'
 import { telemetry, type AiTestResult } from '../lib/telemetry'
@@ -56,12 +56,19 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
   const [group, setGroup] = useState<GroupKey>('appearance')
   const account = useStore().account // 云同步目录项按登录态给引导（登录态经 store 动作实时更新）
   const [draft, setDraft] = useState<Draft>(() => pick(settings))
-  /** 档案草稿（保存随 settings.ai_profiles 整对象落盘）；active = 实际对话使用的档案 */
-  const [profiles, setProfiles] = useState<AiProfile[]>([])
-  const [activeProfileId, setActiveProfileId] = useState('')
-  const [aiEditId, setAiEditId] = useState('')
-  /** 各档案的 Key 草稿（id → 输入值；留空 = 保持钥匙串现值，永不进设置文件） */
+  /** 连接与模型条目草稿（保存随 settings.ai_connections/ai_models 整对象落盘）；凭据/模型分离 T-109 */
+  const [connections, setConnections] = useState<AiConnection[]>([])
+  const [entries, setEntries] = useState<AiModelEntry[]>([])
+  const [activeChatId, setActiveChatId] = useState('')
+  const [activeEmbedId, setActiveEmbedId] = useState<string | null>(null)
+  /** 各连接的 Key 草稿（id → 输入值；留空 = 保持钥匙串现值，永不进设置文件） */
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({})
+  /** 展开的连接（模型条目清单）/ 正在编辑凭据的连接 / 正在行内编辑的条目；默认展开活跃连接 */
+  const [openConn, setOpenConn] = useState<string | null>(null)
+  const [credConn, setCredConn] = useState<string | null>(null)
+  const [openModel, setOpenModel] = useState<string | null>(null)
+  /** 处于「再点一次确认清除 Key」态的连接 */
+  const [clearArm, setClearArm] = useState<string | null>(null)
   const [offline, setOffline] = useState(false)
   /** W1 研究搜索的草稿（Key 留空 = 保持钥匙串现值）；随 AI 状态一起读入 */
   const [research, setResearch] = useState<ResearchDraft>(RESEARCH_EMPTY)
@@ -72,7 +79,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
   /** 内置向量模型（ADR-048）：就绪状态与下载进度。只在用户点按钮时下载，永不自动 */
   const [localModel, setLocalModel] = useState<{ downloaded: boolean; bytes: number } | null>(null)
   const [modelDl, setModelDl] = useState<ModelDl>({ phase: 'idle', received: 0, total: 0, message: null })
-  const [confirmingKeyClear, setConfirmingKeyClear] = useState(false)
   const [wasOpen, setWasOpen] = useState(false)
   /** AI 组顶栏页签（六项打磨）：不持久化，每次打开默认第一签 */
   const [aiTab, setAiTab] = useState<AiTabKey>('models')
@@ -92,10 +98,18 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
     setDraft(pick(settings))
     setGroup(initialGroup ?? 'appearance')
     setAiTab('models')
-    setConfirmingKeyClear(false)
     setTelemetryOn(telemetry.enabled())
     setAiMsg(null)
     setModelDl({ phase: 'idle', received: 0, total: 0, message: null })
+    // AI 草稿取当前设置（连接/条目/活跃条目）；默认展开活跃对话条目所在的连接
+    setConnections(settings.ai_connections)
+    setEntries(settings.ai_models)
+    setActiveChatId(settings.active_chat_model_id)
+    setActiveEmbedId(settings.active_embed_model_id)
+    setOpenConn(settings.ai_models.find(m => m.id === settings.active_chat_model_id)?.connection_id ?? settings.ai_connections[0]?.id ?? null)
+    setCredConn(null)
+    setOpenModel(null)
+    setClearArm(null)
   } else if (!open && wasOpen) {
     setWasOpen(false)
   }
@@ -115,9 +129,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
         max_sub_questions: st.research.max_sub_questions,
         max_sources: st.research.max_sources,
       }))
-      setProfiles(st.profiles.map(({ has_key: _hk, ...p }) => p))
-      setActiveProfileId(st.active_profile_id)
-      setAiEditId(st.active_profile_id || st.profiles[0]?.id || '')
       setOffline(st.offline)
     })()
     void backend
@@ -201,22 +212,23 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
     }
   }
 
-  const testAi = async () => {
+  /** 按连接直测（草稿端点/协议优先，模型 = 该连接首个 chat 条目的草稿；Key 只用于这一次请求，不落盘） */
+  const testConnection = async (connectionId: string) => {
     if (!isTauri) {
       setAiMsg({ ok: false, text: 'AI 只在桌面版可用，浏览器预览连不到模型服务' })
       return
     }
-    const edit = profiles.find(p => p.id === aiEditId)
-    if (!edit) return
+    const conn = connections.find(c => c.id === connectionId)
+    if (!conn) return
     setAiMsg({ ok: true, text: '测试中…' })
     try {
-      // 按「正在编辑的档案」直测（草稿端点/模型/协议优先；Key 只用于这一次请求，不落盘）
-      const key = (keyDrafts[aiEditId] ?? '').trim()
+      const key = (keyDrafts[connectionId] ?? '').trim()
+      const chat = entries.find(m => m.kind === 'chat' && m.connection_id === connectionId)
       const r = await aiListModelsCoded({
-        profile_id: edit.id,
-        base_url: edit.base_url.trim(),
-        chat_model: edit.chat_model.trim(),
-        api_protocol: edit.api_protocol,
+        connection_id: connectionId,
+        base_url: conn.base_url.trim(),
+        chat_model: chat?.model.trim() ?? '',
+        api_protocol: conn.api_protocol,
         ...(key ? { api_key: key } : {}),
       })
       setModels(r.models)
@@ -231,41 +243,61 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
   }
 
   /** 清除已保存的 Key：点一下进入确认态，再点一次才真的清除 */
-  const clearKey = async () => {
-    if (!confirmingKeyClear) {
-      setConfirmingKeyClear(true)
+  const clearKey = async (connectionId: string) => {
+    if (clearArm !== connectionId) {
+      setClearArm(connectionId)
       return
     }
-    setConfirmingKeyClear(false)
+    setClearArm(null)
     try {
-      const st = await backend.aiSetConfig({ profile_id: aiEditId, clear_api_key: true })
+      const st = await backend.aiSetConfig({ connection_id: connectionId, clear_api_key: true })
       setAiStatus(st)
-      setKeyDrafts(d => ({ ...d, [aiEditId]: '' }))
+      setKeyDrafts(d => ({ ...d, [connectionId]: '' }))
       aiConfigChanged()
       window.dispatchEvent(new Event('nova:ai-config-changed'))
-      setAiMsg({ ok: true, text: '已清除该档案保存的 API Key' })
+      setAiMsg({ ok: true, text: '已清除该连接保存的 API Key' })
     } catch (e) {
       setAiMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
     }
   }
 
-  // ---------- 档案草稿操作（多模型档案制 2026-12-09） ----------
+  // ---------- 连接与模型条目的草稿操作（凭据/模型分离 T-109） ----------
 
-  const patchProfile = (id: string, patch: Partial<AiProfile>) => setProfiles(list => list.map(p => (p.id === id ? { ...p, ...patch } : p)))
-  const selectProfile = (id: string) => {
-    setAiEditId(id)
-    setConfirmingKeyClear(false)
+  const patchConnection = (id: string, patch: Partial<AiConnection>) => setConnections(list => list.map(c => (c.id === id ? { ...c, ...patch } : c)))
+  const patchEntry = (id: string, patch: Partial<AiModelEntry>) => setEntries(list => list.map(m => (m.id === id ? { ...m, ...patch } : m)))
+  const addConnection = () => {
+    const id = `c${Date.now().toString(36)}`
+    setConnections(list => [...list, { id, name: `连接 ${list.length + 1}`, base_url: '', api_protocol: 'openai' }])
+    setOpenConn(id)
+    setCredConn(id) // 新连接直接展开凭据编辑（端点/Key 是第一步）
   }
-  const newProfile = () => {
-    const id = `p${Date.now().toString(36)}`
-    setProfiles(list => [...list, { id, name: `模型 ${list.length + 1}`, base_url: '', chat_model: '', embed_model: '', api_protocol: 'openai', thinking: 'off', ctx_limit: 0 }])
-    selectProfile(id)
+  const addModel = (connectionId: string) => {
+    const id = `m${Date.now().toString(36)}`
+    setEntries(list => [...list, { id, connection_id: connectionId, kind: 'chat', model: '', thinking: 'off', ctx_limit: 0 }])
+    setOpenModel(id)
+    if (!activeChatId) setActiveChatId(id) // 首个对话条目自动成为默认（上手零额外步骤）
   }
-  const deleteProfile = (id: string) => {
-    const next = profiles.filter(p => p.id !== id)
-    setProfiles(next)
-    if (activeProfileId === id) setActiveProfileId(next[0]?.id ?? '')
-    if (aiEditId === id) selectProfile(next[0]?.id ?? '')
+  const addEmbed = () => {
+    const id = `e${Date.now().toString(36)}`
+    setEntries(list => [...list, { id, connection_id: connections[0]?.id ?? '', kind: 'embed', model: '', thinking: 'off', ctx_limit: 0 }])
+    setOpenModel(id)
+  }
+  const deleteConnection = (id: string) => {
+    setConnections(list => list.filter(c => c.id !== id))
+    setEntries(list => list.filter(m => m.connection_id !== id))
+    if (entries.find(m => m.id === activeChatId)?.connection_id === id) {
+      setActiveChatId(entries.find(m => m.kind === 'chat' && m.connection_id !== id)?.id ?? '')
+    }
+    if (entries.find(m => m.id === activeEmbedId)?.connection_id === id) setActiveEmbedId(null)
+    if (openConn === id) setOpenConn(null)
+    if (credConn === id) setCredConn(null)
+    if (clearArm === id) setClearArm(null)
+  }
+  const deleteEntry = (id: string) => {
+    setEntries(list => list.filter(m => m.id !== id))
+    if (activeChatId === id) setActiveChatId(entries.find(m => m.kind === 'chat' && m.id !== id)?.id ?? '')
+    if (activeEmbedId === id) setActiveEmbedId(null)
+    if (openModel === id) setOpenModel(null)
   }
 
   const save = async () => {
@@ -277,15 +309,17 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
         image_dir: draft.image_dir.trim().replace(/^\/+|\/+$/g, ''),
         theme: draft.theme,
         crash_report: draft.crash_report,
-        // 档案清单随整对象落盘；Key 不在其中（见下，钥匙串按档案 alias 分存）
-        ai_profiles: profiles,
-        active_profile_id: activeProfileId,
+        // 连接与条目随整对象落盘；Key 不在其中（见下，钥匙串按连接 alias 分存）
+        ai_connections: connections,
+        ai_models: entries,
+        active_chat_model_id: activeChatId,
+        active_embed_model_id: activeEmbedId,
       })
       try {
-        // 非空的 Key 草稿按档案写钥匙串（留空 = 保持现值）；全局 offline 写 ai.json
+        // 非空的 Key 草稿按连接写钥匙串（留空 = 保持现值）；全局 offline 写 ai.json
         for (const [id, key] of Object.entries(keyDrafts)) {
           const k = key.trim()
-          if (k) await backend.aiSetConfig({ profile_id: id, api_key: k })
+          if (k) await backend.aiSetConfig({ connection_id: id, api_key: k })
         }
         const st = await backend.aiSetConfig({ offline })
         setAiStatus(st)
@@ -421,32 +455,41 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                 ))}
               </div>
               {aiTab === 'models' && (
-                <>
-                  <AiSection
-                    base={base}
-                    profiles={profiles}
-                    activeProfileId={activeProfileId}
-                    editId={aiEditId}
-                    keyDraft={keyDrafts[aiEditId] ?? ''}
-                    setKeyDraft={v => setKeyDrafts(d => ({ ...d, [aiEditId]: v }))}
-                    onPatch={patchProfile}
-                    onSelect={selectProfile}
-                    onNew={newProfile}
-                    onDelete={deleteProfile}
-                    onSetDefault={id => setActiveProfileId(id)}
-                    offline={offline}
-                    onOffline={setOffline}
-                    aiStatus={aiStatus}
-                    models={models}
-                    aiMsg={aiMsg}
-                    modelDl={modelDl}
-                    localModel={localModel}
-                    confirmingKeyClear={confirmingKeyClear}
-                    onTest={() => void testAi()}
-                    onClearKey={() => void clearKey()}
-                    onDownloadLocalModel={() => void downloadLocalModel()}
-                  />
-                </>
+                <AiSection
+                  base={base}
+                  connections={connections}
+                  entries={entries}
+                  activeChatId={activeChatId}
+                  activeEmbedId={activeEmbedId}
+                  hasKey={Object.fromEntries((aiStatus?.connections ?? []).map(c => [c.id, c.has_key]))}
+                  keyDrafts={keyDrafts}
+                  setKeyDraft={(id, v) => setKeyDrafts(d => ({ ...d, [id]: v }))}
+                  openConn={openConn}
+                  setOpenConn={setOpenConn}
+                  credConn={credConn}
+                  setCredConn={setCredConn}
+                  openModel={openModel}
+                  setOpenModel={setOpenModel}
+                  clearArm={clearArm}
+                  onPatchConnection={patchConnection}
+                  onPatchEntry={patchEntry}
+                  onAddConnection={() => addConnection()}
+                  onAddModel={addModel}
+                  onAddEmbed={() => addEmbed()}
+                  onDeleteConnection={id => void deleteConnection(id)}
+                  onDeleteEntry={id => void deleteEntry(id)}
+                  onSetActiveChat={setActiveChatId}
+                  onSetActiveEmbed={setActiveEmbedId}
+                  onClearKey={id => void clearKey(id)}
+                  offline={offline}
+                  onOffline={setOffline}
+                  suggestions={models}
+                  aiMsg={aiMsg}
+                  modelDl={modelDl}
+                  localModel={localModel}
+                  onTest={id => void testConnection(id)}
+                  onDownloadLocalModel={() => void downloadLocalModel()}
+                />
               )}
               {aiTab === 'research' && (
                 <ResearchSearchSection

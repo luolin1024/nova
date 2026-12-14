@@ -349,6 +349,8 @@ fn scan_discovered(dir: &Path, origin: &str, seen: &mut std::collections::HashSe
     let mut ids: Vec<String> = entries
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        // 点目录是元数据（T-110 快照落 .nova/skills/.snapshots/），不是技能目录，跳过不报错
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     ids.sort();
@@ -738,6 +740,183 @@ pub fn sync_vault_dir(home: &std::path::Path, root: &str) -> Res<Vec<String>> {
         synced.push(id);
     }
     Ok(synced)
+}
+
+// ---------- copy-on-edit（T-110：内置/已装技能只读模板 → 库级用户副本，编辑落副本） ----------
+
+/// 内置技能随包目录（nova-core sidecar `__bootstrap` 登记，同 ai::local 的 dll 路径口径）：
+/// copy-on-edit 的「有新版」判定依据与 skills/ 缺失时的兜底复制源
+static PKG_SRC: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_pkg_src(dir: PathBuf) {
+    let _ = PKG_SRC.set(dir);
+}
+
+/// dispatch 层取参用（纯函数本体收显式参数，便于测试）
+pub fn pkg_src() -> Option<&'static Path> {
+    PKG_SRC.get().map(|p| p.as_path())
+}
+
+/// 库级用户副本根：`<root>/.nova/skills/`（load_all_sources 的 vault_nova 源，同名遮蔽天然生效）
+fn vault_skills_dir(root: &str) -> PathBuf {
+    Path::new(root).join(".nova").join("skills")
+}
+
+/// 副本操作的 id 白名单（与 ensure_uninstallable 同规则，但允许内置——正是编辑的主要对象）
+fn ensure_copy_id(id: &str) -> Res<()> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(format!("非法技能 id：{id}"));
+    }
+    Ok(())
+}
+
+/// skills_edit_copy：技能目录 → 库级用户副本（整目录复制）；已有副本直接返回（幂等，不覆盖用户改动）。
+/// 源优先级：全局 skills/<id>（内置随启动补齐、用户自装同在此）→ 随包目录（skills/ 缺失时兜底）。
+/// 返回副本目录路径（编辑器据此列文件）。
+pub fn edit_copy_dir(pkg: Option<&Path>, home: &Path, root: &str, id: &str) -> Res<PathBuf> {
+    ensure_copy_id(id)?;
+    let copy = vault_skills_dir(root).join(id);
+    if copy.is_dir() {
+        return Ok(copy);
+    }
+    let installed = skills_dir_at(home)?.join(id);
+    let src = if installed.is_dir() {
+        installed
+    } else {
+        pkg.map(|b| b.join(id)).filter(|p| p.is_dir()).ok_or_else(|| format!("技能未安装：{id}"))?
+    };
+    copy_dir_all(&src, &copy).map_err(|e| format!("创建技能副本失败：{e}"))?;
+    Ok(copy)
+}
+
+/// manifest.json 的 version（读不出 = None：无 manifest / 坏 JSON / 空版本都不参与比较）
+fn manifest_version(dir: &Path) -> Option<String> {
+    let raw = fs::read(dir.join("manifest.json")).ok()?;
+    let manifest: Manifest = serde_json::from_slice(&raw).ok()?;
+    if manifest.version.is_empty() { None } else { Some(manifest.version) }
+}
+
+/// skills_newer_version：内置包版本是否高于库级副本（行尾「有新版」徽标的唯一依据）。
+/// 非内置 / 无包 / 无副本 / 任一侧读不出版本 → false（徽标只在「包 > 副本」时出现）
+pub fn newer_version_dir(pkg: Option<&Path>, root: &str, id: &str) -> Res<bool> {
+    ensure_copy_id(id)?;
+    let Some(pkg_version) = pkg.and_then(|b| manifest_version(&b.join(id))) else { return Ok(false) };
+    let Some(copy_version) = manifest_version(&vault_skills_dir(root).join(id)) else { return Ok(false) };
+    Ok(version_cmp(&pkg_version, &copy_version) == Ordering::Greater)
+}
+
+/// skills_files：副本内文件清单（相对路径，'/' 分隔，递归排序）
+pub fn files_dir(root: &str, id: &str) -> Res<Vec<String>> {
+    ensure_copy_id(id)?;
+    let copy = vault_skills_dir(root).join(id);
+    if !copy.is_dir() {
+        return Err(format!("技能副本不存在：{id}（先点「编辑」创建副本）"));
+    }
+    let mut files = Vec::new();
+    collect_rel_files(&copy, &copy, &mut files).map_err(|e| format!("列出文件失败：{e}"))?;
+    files.sort();
+    Ok(files)
+}
+
+fn collect_rel_files(base: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            collect_rel_files(base, &entry.path(), out)?;
+        } else {
+            out.push(crate::util::rel_path(base, &entry.path()));
+        }
+    }
+    Ok(())
+}
+
+/// 副本内文件落点：rel 只允许副本目录内的普通相对路径（safe_join 拒绝绝对 / `..` / 盘符 / 点段，
+/// `.snapshots` 因此天然不可写）；canonicalize 兜底符号链接逃逸——落点解析后必须仍在副本目录内
+fn copy_file_path(root: &str, id: &str, rel: &str) -> Res<PathBuf> {
+    ensure_copy_id(id)?;
+    let copy = vault_skills_dir(root).join(id);
+    let path = safe_join(&copy, rel)?;
+    if let (Ok(resolved), Ok(base)) = (path.canonicalize(), copy.canonicalize()) {
+        if !resolved.starts_with(&base) {
+            return Err(format!("路径越界：{rel}"));
+        }
+    }
+    Ok(path)
+}
+
+/// 首次写副本前的整目录快照（一次）：`.snapshots/<id>-<时间戳>/`。判据 = .snapshots 下已有
+/// 该 id 的快照目录——快照保护的是「改前原貌」，拍过一次就永不再拍
+fn snapshot_once(copy: &Path, root: &str, id: &str) -> Res<()> {
+    let snapshots = vault_skills_dir(root).join(".snapshots");
+    let prefix = format!("{id}-");
+    let taken = fs::read_dir(&snapshots)
+        .map(|es| es.filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().starts_with(&prefix)))
+        .unwrap_or(false);
+    if taken || !copy.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(&snapshots).map_err(|e| format!("创建快照目录失败：{e}"))?;
+    copy_dir_all(copy, &snapshots.join(format!("{id}-{}", crate::util::now_secs())))
+        .map_err(|e| format!("快照失败：{e}"))
+}
+
+/// skills_read_file：读副本内一个文件（UTF-8）
+pub fn read_file_dir(root: &str, id: &str, rel: &str) -> Res<String> {
+    let path = copy_file_path(root, id, rel)?;
+    fs::read_to_string(&path).map_err(|e| format!("读取失败：{rel}：{e}"))
+}
+
+/// skills_write_file：写副本内文件。SKILL.md 写入前校验 frontmatter 含 name（校验失败整笔不落盘）；
+/// 首次写该副本前整目录快照（一次）
+pub fn write_file_dir(root: &str, id: &str, rel: &str, content: &str) -> Res<()> {
+    let path = copy_file_path(root, id, rel)?;
+    if rel == "SKILL.md" {
+        parse_skill_md(content).ok_or_else(|| "SKILL.md 校验失败：缺少 frontmatter 或 name，未保存".to_string())?;
+    }
+    snapshot_once(&vault_skills_dir(root).join(id), root, id)?;
+    notes::write_atomic(&path, content.as_bytes())
+}
+
+/// skills_new：模板骨架（SKILL.md，无 manifest —— 目录发现语义 entry = SKILL.md 正文，版本空）
+/// 落 `<库>/.nova/skills/<新id>`。id = slug_of(name)；中文名（slug 落到 plugin）/撞名时追加时间戳。
+/// 返回新 id。frontmatter 经 serde_yaml 序列化，名称/描述里的冒号换行等字符不会被 YAML 吃掉。
+pub fn new_dir(root: &str, name: &str, description: &str) -> Res<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("请填写技能名称".into());
+    }
+    let description = description.trim();
+    let base = crate::plugin::slug_of(name);
+    let vault = vault_skills_dir(root);
+    // 唯一化：撞名 / 中文名（slug 落到 plugin）追加时间戳递增后缀，同一秒连建也不撞
+    let mut id = base.clone();
+    let mut n = crate::util::now_secs();
+    while vault.join(&id).exists() || id == "plugin" {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    let mut map = serde_yaml::Mapping::new();
+    map.insert("name".into(), name.into());
+    map.insert("description".into(), description.into());
+    map.insert("triggers".into(), vec![name.to_string()].into());
+    let frontmatter = serde_yaml::to_string(&map).map_err(|e| format!("生成 frontmatter 失败：{e}"))?;
+    let sk = format!(
+        "---\n{frontmatter}---\n\n在这里写技能提示词。{{{{query}}}} 会替换为用户本轮输入，{{{{citations}}}} 为引用笔记标题。\n"
+    );
+    fs::create_dir_all(vault.join(&id)).map_err(|e| format!("创建技能目录失败：{e}"))?;
+    notes::write_atomic(&vault.join(&id).join("SKILL.md"), sk.as_bytes())?;
+    Ok(id)
+}
+
+/// skills_discard_copy：删除库级用户副本（「弃用副本跟新版」）。load_all_sources 随即回落
+/// 全局 skills/ 原版；无副本时静默成功（幂等）
+pub fn discard_copy_dir(root: &str, id: &str) -> Res<()> {
+    ensure_copy_id(id)?;
+    let copy = vault_skills_dir(root).join(id);
+    if copy.is_dir() {
+        fs::remove_dir_all(&copy).map_err(|e| format!("删除副本失败：{e}"))?;
+    }
+    Ok(())
 }
 
 /// 启动扫描（lib.rs setup）：加载失败只留日志，不弹窗打断启动；列表页随时能看到汇总
@@ -1442,5 +1621,173 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(act.prompt.as_deref(), Some("【NOVA】周报"));
+    }
+
+    // ---------- T-110：copy-on-edit（内置只读模板 → 库级用户副本） ----------
+
+    /// edit_copy：源优先级（已装 > 随包）与幂等——已有副本直接返回，用户改动不被覆盖
+    #[test]
+    fn edit_copy_prefers_installed_and_is_idempotent() {
+        let dir = test_dir("skills-edit-copy");
+        let home = dir.join("home");
+        let skills = skills_dir_at(&home).unwrap();
+        write_skill(&skills, "demo", "prompt", &[]);
+        let vault = dir.join("vault");
+        let root = vault.to_str().unwrap();
+        let vault_skills = vault.join(".nova").join("skills");
+        // 随包目录（版本更新但 skills/ 已装在先）：源取已装副本
+        let pkg = dir.join("pkg");
+        write_skill(&pkg, "demo", "prompt", &[]);
+        let copy = edit_copy_dir(Some(&pkg), &home, root, "demo").unwrap();
+        assert_eq!(copy, vault_skills.join("demo"), "副本落在 <库>/.nova/skills/<id>");
+        // 副本生效：load_all_sources 里 vault_nova 排最前（同名遮蔽全局已装）
+        let state: HashMap<String, bool> = [("demo".to_string(), true)].into_iter().collect();
+        let list = load_all_sources(&skills, Some(root), &home, &state);
+        assert_eq!(
+            list.skills.iter().map(|s| (s.origin.as_str(), s.shadowed)).collect::<Vec<_>>(),
+            [("vault_nova", false), ("installed", true)]
+        );
+        // 幂等：改过副本再 copy，改动原样保留
+        fs::write(copy.join("prompts/main.md"), "用户自己的定制").unwrap();
+        let again = edit_copy_dir(Some(&pkg), &home, root, "demo").unwrap();
+        assert_eq!(again, copy, "已有副本直接返回");
+        assert_eq!(fs::read_to_string(again.join("prompts/main.md")).unwrap(), "用户自己的定制");
+        // skills/ 缺失时回落随包目录；非法 id 拒绝
+        fs::remove_dir_all(skills.join("demo")).unwrap();
+        fs::remove_dir_all(&copy).unwrap();
+        let copy = edit_copy_dir(Some(&pkg), &home, root, "demo").unwrap();
+        assert_eq!(manifest_version(&copy).as_deref(), Some("1.0.0"), "回落随包源复制成功");
+        assert!(edit_copy_dir(Some(&pkg), &home, root, "../逃逸").is_err());
+        assert!(edit_copy_dir(None, &home, root, "ghost").is_err(), "无源可复制报「未安装」");
+    }
+
+    /// write/read：路径穿越拒绝（../、嵌套 ../、点段）；SKILL.md 缺 name 整笔不落盘；合法写读往返
+    #[test]
+    fn write_file_rejects_escapes_and_bad_skill_md() {
+        let dir = test_dir("skills-write-guard");
+        let home = dir.join("home");
+        let skills = skills_dir_at(&home).unwrap();
+        write_skill(&skills, "demo", "prompt", &[]);
+        let vault = dir.join("vault");
+        let root = vault.to_str().unwrap();
+        edit_copy_dir(None, &home, root, "demo").unwrap();
+
+        let original = read_file_dir(root, "demo", "SKILL.md").unwrap();
+        for rel in ["../evil.md", "prompts/../../evil.md", "C:/boot.ini", ".snapshots/evil.md", ""] {
+            assert!(write_file_dir(root, "demo", rel, "x").is_err(), "穿越/点段/空路径拒绝：{rel}");
+            assert!(read_file_dir(root, "demo", rel).is_err());
+        }
+        // SKILL.md 缺 name：报错且文件原样
+        let e = write_file_dir(root, "demo", "SKILL.md", "---\ndescription: 缺 name\n---\n").unwrap_err();
+        assert!(e.contains("校验失败"), "报错口径：{e}");
+        assert_eq!(read_file_dir(root, "demo", "SKILL.md").unwrap(), original);
+        // 合法写：落盘且可读回
+        write_file_dir(root, "demo", "SKILL.md", "---\nname: 改名\ndescription: d\n---\n正文").unwrap();
+        assert_eq!(read_file_dir(root, "demo", "SKILL.md").unwrap(), "---\nname: 改名\ndescription: d\n---\n正文");
+        // 非法 id 在读写两路都拒绝
+        assert!(read_file_dir(root, "../逃逸", "SKILL.md").is_err());
+        assert!(write_file_dir(root, "../逃逸", "SKILL.md", "x").is_err());
+    }
+
+    /// 快照：首次写前整目录快照（含未动文件），只拍一次；快照目录不进清单也不报错
+    #[test]
+    fn snapshot_once_captures_pre_edit_state_exactly_once() {
+        let dir = test_dir("skills-snapshot");
+        let home = dir.join("home");
+        let skills = skills_dir_at(&home).unwrap();
+        write_skill(&skills, "demo", "prompt", &[]);
+        let vault = dir.join("vault");
+        let root = vault.to_str().unwrap();
+        let vault_skills = vault.join(".nova").join("skills");
+        edit_copy_dir(None, &home, root, "demo").unwrap();
+        write_file_dir(root, "demo", "SKILL.md", "---\nname: 改版\n---\n").unwrap();
+        write_file_dir(root, "demo", "prompts/main.md", "再改").unwrap();
+
+        let snapshots = vault_skills.join(".snapshots");
+        let mut taken: Vec<PathBuf> = fs::read_dir(&snapshots).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        assert_eq!(taken.len(), 1, "两次写只拍一次：{:?}", taken);
+        let snap = taken.pop().unwrap();
+        assert!(snap.file_name().unwrap().to_string_lossy().starts_with("demo-"), "目录名 <id>-<时间戳>");
+        assert_eq!(
+            fs::read_to_string(snap.join("SKILL.md")).unwrap(),
+            "---\nname: Weekly Review\ndescription: 汇总本周变更\ntriggers:\n  - 周报\n  - weekly\n---\n\n# Weekly Review\n",
+            "快照保存改前原貌（prompts 改动不影响它）"
+        );
+        assert!(!fs::read_to_string(snap.join("prompts/main.md")).unwrap().is_empty(), "整目录拷贝");
+        // 清单不含快照、无报错行
+        let files = files_dir(root, "demo").unwrap();
+        assert!(files.iter().all(|f| !f.contains(".snapshots")));
+        let state: HashMap<String, bool> = Default::default();
+        let list = load_all_sources(&skills, Some(root), &home, &state);
+        assert!(list.errors.iter().all(|e| !e.contains(".snapshots")), "点目录不进发现扫描：{:?}", list.errors);
+    }
+
+    /// skills_new：骨架可被目录发现装载（vault_nova 源、enabled、entry=SKILL.md 正文、版本空）；
+    /// 中文名唯一化；description 里冒号/换行等字符不被 YAML 吃掉
+    #[test]
+    fn new_creates_discoverable_skeleton_with_yaml_safe_frontmatter() {
+        let dir = test_dir("skills-new");
+        let home = dir.join("home");
+        let skills = skills_dir_at(&home).unwrap();
+        let vault = dir.join("vault");
+        let root = vault.to_str().unwrap();
+        let vault_skills = vault.join(".nova").join("skills");
+
+        let id = new_dir(root, "周报: 助手", "描述一\n描述二").unwrap();
+        assert!(id != "plugin" && vault_skills.join(&id).join("SKILL.md").is_file(), "中文名时间戳唯一化：{id}");
+        let state: HashMap<String, bool> = Default::default();
+        let list = load_all_sources(&skills, Some(root), &home, &state);
+        let row = list.skills.iter().find(|s| s.id == id).unwrap();
+        assert_eq!((row.origin.as_str(), row.name.as_str(), row.enabled, row.version.as_str()), ("vault_nova", "周报: 助手", true, ""));
+        assert!(list.errors.is_empty(), "{:?}", list.errors);
+        // 生效可读：正文模板 + 变量替换
+        let act = active_from(&skills, Some(root), &home, &state, &id, "周一", &[], &Default::default()).unwrap().unwrap();
+        assert!(act.prompt.unwrap().starts_with("在这里写技能提示词。周一"));
+        // ASCII 名直接用 slug；撞名自动加后缀不报错
+        assert_eq!(new_dir(root, "daily-notes", "描述").unwrap(), "daily-notes");
+        let second = new_dir(root, "daily-notes", "描述").unwrap();
+        assert!(second != "daily-notes" && second.starts_with("daily-notes-"), "撞名后缀化：{second}");
+        assert!(new_dir(root, "   ", "").is_err(), "空名拒绝");
+    }
+
+    /// discard：删副本后 load_all_sources 回落全局已装（内置/原版）；重删幂等；有新版判定只认「包 > 副本」
+    #[test]
+    fn discard_copy_falls_back_and_newer_version_compares() {
+        let dir = test_dir("skills-discard");
+        let home = dir.join("home");
+        let skills = skills_dir_at(&home).unwrap();
+        write_skill(&skills, "demo", "prompt", &[]); // 已装 1.0.0
+        let pkg = dir.join("pkg");
+        write_skill(&pkg, "demo", "prompt", &[]);
+        let manifest = fs::read_to_string(pkg.join("demo/manifest.json")).unwrap().replace("1.0.0", "2.0.0");
+        fs::write(pkg.join("demo/manifest.json"), manifest).unwrap();
+        let vault = dir.join("vault");
+        let root = vault.to_str().unwrap();
+        let vault_skills = vault.join(".nova").join("skills");
+        let state: HashMap<String, bool> = [("demo".to_string(), true)].into_iter().collect();
+
+        // 无副本：无新版（包版本与谁比？没有副本就没有「更新」一说）
+        assert_eq!(newer_version_dir(Some(&pkg), root, "demo"), Ok(false));
+        edit_copy_dir(None, &home, root, "demo").unwrap();
+        assert_eq!(newer_version_dir(Some(&pkg), root, "demo"), Ok(true), "包 2.0.0 > 副本 1.0.0");
+        assert_eq!(newer_version_dir(None, root, "demo"), Ok(false), "无随包源不判定");
+        assert_eq!(newer_version_dir(Some(&pkg), root, "ghost"), Ok(false), "无副本不判定");
+
+        // 副本版本追平包：徽标消失
+        let copied = fs::read_to_string(vault_skills.join("demo/manifest.json")).unwrap().replace("1.0.0", "2.0.0");
+        fs::write(vault_skills.join("demo/manifest.json"), copied).unwrap();
+        assert_eq!(newer_version_dir(Some(&pkg), root, "demo"), Ok(false));
+
+        // 弃用副本：回落全局已装（生效者回到 installed），重删幂等
+        discard_copy_dir(root, "demo").unwrap();
+        discard_copy_dir(root, "demo").unwrap();
+        let list = load_all_sources(&skills, Some(root), &home, &state);
+        assert_eq!(
+            list.skills.iter().map(|s| (s.id.as_str(), s.origin.as_str(), s.shadowed)).collect::<Vec<_>>(),
+            [("demo", "installed", false)],
+            "弃用后只剩全局已装，不再有库级副本"
+        );
+        assert!(discard_copy_dir(root, "../逃逸").is_err(), "非法 id 拒绝");
+        assert!(files_dir(root, "demo").is_err(), "副本已删，列文件报「不存在」");
     }
 }

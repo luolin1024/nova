@@ -1,0 +1,95 @@
+{
+  "recent_vaults": [
+    "D:/Projects/2070/nova/verify/run-waveb-1214/vault"
+  ],
+  "last_vault": "D:/Projects/2070/nova/verify/run-waveb-1214/vault",
+  "mode": "journal",
+  "theme": "system",
+  "journal_folder": "journal",
+  "pages_folder": "pages",
+  "last_doc": {
+    "D:/Projects/2070/nova/verify/run-waveb-1214/vault": "journal/2026-12-14.md"
+  },
+  "sidebar_width": 272,
+  "panel_width": 304,
+  "show_props_top": false,
+  "shortcuts": {},
+  "version_stars": {},
+  "favorites": {},
+  "account": {
+    "api_base": "http://127.0.0.1:8787"
+  },
+  "mcp": {
+    "servers": []
+  },
+  "ai_width": 344,
+  "delete_mode": "trash",
+  "delete_confirm": true,
+  "visible_types": [
+    "image",
+    "pdf",
+    "txt"
+  ],
+  "official_plugins": {},
+  "link_format": "wiki",
+  "paste_image_policy": "local",
+  "image_dir": "attachments",
+  "tab_layout": {
+    "D:/Projects/2070/nova/verify/run-waveb-1214/vault": {
+      "tabs": [
+        "journal/2026-12-14.md"
+      ],
+      "active": null,
+      "split": [],
+      "split_active": null
+    }
+  },
+  "left_pane": "files",
+  "open_links_in": "browser",
+  "crash_report": false,
+  "ai_connections": [
+    {
+      "id": "cmxmxxjtg",
+      "name": "wb-conn-1",
+      "base_url": "http://127.0.0.1:18130/v1",
+      "api_protocol": "openai"
+    }
+  ],
+  "ai_models": [
+    {
+      "id": "mmxmxxk89",
+      "connection_id": "cmxmxxjtg",
+      "kind": "chat",
+      "model": "wb-model-a",
+      "thinking": "low",
+      "ctx_limit": 16000
+    },
+    {
+      "id": "mmxmxxmp8",
+      "connection_id": "cmxmxxjtg",
+      "kind": "chat",
+      "model": "wb-target-model",
+      "thinking": "off",
+      "ctx_limit": 0
+    },
+    {
+      "id": "emxmxxuss",
+      "connection_id": "cmxmxxjtg",
+      "kind": "embed",
+      "model": "bge-m3",
+      "thinking": "off",
+      "ctx_limit": 0
+    }
+  ],
+  "active_chat_model_id": "mmxmxxmp8",
+  "active_embed_model_id": null,
+  "ai_profiles": [],
+  "active_profile_id": "default",
+  "editor_font_size": 17,
+  "editor_line_height": 1.85,
+  "editor_font_family": "",
+  "editor_dialog_preview": false,
+  "auto_update": true,
+  "update_source": "github",
+  "graph_prewarm": true
+}

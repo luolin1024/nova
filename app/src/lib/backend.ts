@@ -195,9 +195,14 @@ export interface AppSettings {
   open_links_in: 'system' | 'browser'
   /** 崩溃报告上传（MemCrashDiag 上报缺口）：opt-in 默认关；出网还需遥测同意门放行（Rust 双门 fail-closed）。
    *  本地 crash 日志不受此开关影响。缺省 = 旧设置文件（回 false） */
-  /** AI 模型档案（多模型档案制）：至少一条；active_profile_id 必指向现存档案 */
-  ai_profiles: AiProfile[]
-  active_profile_id: string
+  /** AI 连接（凭据/模型分离 T-109）：端点凭据层，一条连接挂 N 模型条目；Key 按连接 id 在钥匙串 */
+  ai_connections: AiConnection[]
+  /** 模型条目：chat（对话）/ embed（向量），各挂一条连接 */
+  ai_models: AiModelEntry[]
+  /** 活跃对话模型条目 id（后端 sanitize 保证有效；无 chat 条目 = 空） */
+  active_chat_model_id: string
+  /** 活跃向量模型条目 id；null = 用内置本地向量模型 */
+  active_embed_model_id: string | null
   /** 编辑器偏好（条 12）：字号 px（12–28，默认 17）、行高倍数（1.2–3.0，默认 1.85）、字体族（空 = 内置栈） */
   editor_font_size: number
   editor_line_height: number
@@ -210,18 +215,48 @@ export interface AppSettings {
   /** 更新源（2026-12-11）：github（默认）/ gitee 国内镜像；Electron 壳按它动态切更新 feed，缺省 = 旧设置文件（回 github） */
   update_source?: 'github' | 'gitee'
 }
-/** 一个 AI 模型档案（多模型档案制 2026-12-09）：端点 + 模型三件套 + 思考深度 + 上下文上限；Key 按档案 alias 在钥匙串 */
+/** 一条对话模型条目的状态投影（会话切换器与 piRuntime 消费；端点/协议按条目所在连接） */
 export interface AiProfile {
   id: string
   name: string
   base_url: string
   chat_model: string
-  embed_model: string
   api_protocol: ApiProtocol
   /** 思考深度：off / low / mid / high（对话请求按档透传 reasoning） */
   thinking: 'off' | 'low' | 'mid' | 'high'
   /** 会话历史窗口的字符上限（超限裁旧留新）；0 = 不裁剪 */
   ctx_limit: number
+}
+
+/** 一条模型连接（凭据/模型分离 T-109）：端点凭据层；Key 按连接 id 在系统钥匙串，不进配置文件 */
+export interface AiConnection {
+  id: string
+  name: string
+  base_url: string
+  api_protocol: ApiProtocol
+}
+
+/** 一条模型条目（T-109）：挂在某条连接下的一个模型；凭据都在连接上 */
+export interface AiModelEntry {
+  id: string
+  /** 所属连接 id */
+  connection_id: string
+  /** chat = 对话 / embed = 向量 */
+  kind: 'chat' | 'embed'
+  model: string
+  /** 思考深度（chat 条目随对话请求透传 reasoning） */
+  thinking: 'off' | 'low' | 'mid' | 'high'
+  /** 会话历史窗口的字符上限（超限裁旧留新）；0 = 不裁剪 */
+  ctx_limit: number
+}
+
+/** 一条连接的状态投影（设置页凭据层；Key 只给 has_key 布尔） */
+export interface AiConnectionStatus {
+  id: string
+  name: string
+  base_url: string
+  api_protocol: ApiProtocol
+  has_key: boolean
 }
 
 /** 思考深度（档案字段与会话级覆盖共用；'default' = 跟随档案） */
@@ -257,9 +292,12 @@ export interface AiStatus {
   local_model_bytes: number
   /** W1 Research：研究搜索子节的状态（两源 Key 全空 = 研究入口置灰） */
   research: ResearchStatus
-  /** 模型档案清单与活跃档案 id（多模型档案制）；顶层 base_url/chat_model/… = 活跃档案的投影 */
+  /** 对话模型条目投影（会话切换器与 piRuntime 消费）；顶层 base_url/chat_model/… = 活跃条目的投影 */
   profiles: (AiProfile & { has_key: boolean })[]
+  /** 活跃对话条目 id（会话切换器的缺省值） */
   active_profile_id: string
+  /** 连接投影（设置页凭据层） */
+  connections: AiConnectionStatus[]
 }
 
 /** 研究搜索配置状态（设置 → AI → 研究搜索；Key 只在系统钥匙串，这里只有 set 布尔） */
@@ -345,15 +383,15 @@ export interface SourceHit {
   fetched?: boolean
 }
 
-/** AI 配置补丁（多模型档案制）：offline 写 ai.json 全局段；Key 三态按档案写钥匙串——
- *  profile_id 缺省 = 活跃档案；api_key 缺失/空白 = 保持现值；删除须显式 clear_api_key。
- *  模型三件套/协议/思考深度随 settings.json 的档案清单整对象保存，不走这里 */
+/** AI 配置补丁（凭据/模型分离 T-109）：offline 写 ai.json 全局段；Key 三态按连接写钥匙串——
+ *  connection_id 缺省 = 活跃对话条目所在连接；api_key 缺失/空白 = 保持现值；删除须显式 clear_api_key。
+ *  连接与模型条目随 settings.json 整对象保存，不走这里 */
 export interface AiConfig {
   offline?: boolean
-  profile_id?: string
+  connection_id?: string
   /** 只在用户真的输入了 Key 时携带；缺失或空白都保持钥匙串现值。密钥存系统钥匙串，不进配置与日志 */
   api_key?: string
-  /** true 时清除该档案钥匙串里已保存的 Key（唯一删除途径） */
+  /** true 时清除该连接钥匙串里已保存的 Key（唯一删除途径） */
   clear_api_key?: boolean
 }
 
@@ -847,8 +885,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   image_dir: 'attachments',
   left_pane: 'files',
   open_links_in: 'browser',
-  ai_profiles: [],
-  active_profile_id: 'default',
+  ai_connections: [],
+  ai_models: [],
+  active_chat_model_id: '',
+  active_embed_model_id: null,
   editor_font_size: 17,
   editor_line_height: 1.85,
   editor_font_family: '',
@@ -1405,7 +1445,7 @@ export const backend = {
 
   aiStatus(): Promise<AiStatus> {
     if (!isTauri) {
-      return Promise.resolve({ configured: false, base_url: '', chat_model: '', embed_model: '', api_protocol: 'openai', key_set: false, offline: false, embed_ready: false, local_model_downloaded: false, local_model_bytes: 0, research: { engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, brave_key_set: false, max_sub_questions: 5, max_sources: 10 }, profiles: [], active_profile_id: '' })
+      return Promise.resolve({ configured: false, base_url: '', chat_model: '', embed_model: '', api_protocol: 'openai', key_set: false, offline: false, embed_ready: false, local_model_downloaded: false, local_model_bytes: 0, research: { engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, brave_key_set: false, max_sub_questions: 5, max_sources: 10 }, profiles: [], active_profile_id: '', connections: [] })
     }
     return invoke<AiStatus>('ai_status')
   },
@@ -1413,8 +1453,8 @@ export const backend = {
     if (!isTauri) return backend.aiStatus()
     return invoke<AiStatus>('ai_set_config', { config })
   },
-  /** 拉模型列表（测试连接）。无参 = 活跃档案的已存配置；带端点/模型/Key = 编辑中的草稿直测不落盘 */
-  aiListModels(params?: { profile_id?: string; base_url?: string; chat_model?: string; api_protocol?: ApiProtocol; api_key?: string }): Promise<{ ok: boolean; models: string[]; error: string | null }> {
+  /** 拉模型列表（测试连接）。无参 = 活跃对话条目所在连接的已存配置；带端点/模型/Key = 编辑中的草稿直测不落盘 */
+  aiListModels(params?: { connection_id?: string; base_url?: string; chat_model?: string; api_protocol?: ApiProtocol; api_key?: string }): Promise<{ ok: boolean; models: string[]; error: string | null }> {
     if (!isTauri) return Promise.resolve({ ok: false, models: [], error: '浏览器预览不可用' })
     return invoke('ai_list_models', { ...params })
   },
@@ -2103,6 +2143,43 @@ export const backend = {
     return invoke<void>('skills_uninstall', { id })
   },
 
+  // ---------- 技能新增/编辑（T-110 copy-on-edit）：编辑落 <库>/.nova/skills/ 用户副本 ----------
+
+  /** 点「编辑」：内置/已装技能 → 库级用户副本（已有副本直接返回同一路径，幂等），返回副本目录 */
+  skillsEditCopy(root: string, id: string): Promise<string> {
+    if (!isTauri) return Promise.reject(new Error('技能编辑需要桌面版'))
+    return invoke<string>('skills_edit_copy', { root, id })
+  },
+  /** 副本内文件清单（相对路径，SKILL.md / manifest.json / prompts/*） */
+  skillsFiles(root: string, id: string): Promise<string[]> {
+    if (!isTauri) return Promise.reject(new Error('技能编辑需要桌面版'))
+    return invoke<string[]>('skills_files', { root, id })
+  },
+  skillsReadFile(root: string, id: string, rel: string): Promise<string> {
+    if (!isTauri) return Promise.reject(new Error('技能编辑需要桌面版'))
+    return invoke<string>('skills_read_file', { root, id, rel })
+  },
+  /** 保存副本内文件：SKILL.md 缺 frontmatter/name 时 Rust 拒绝（reject，不落盘） */
+  skillsWriteFile(root: string, id: string, rel: string, content: string): Promise<void> {
+    if (!isTauri) return Promise.reject(new Error('技能编辑需要桌面版'))
+    return invoke<void>('skills_write_file', { root, id, rel, content })
+  },
+  /** 新建技能：模板骨架落 <库>/.nova/skills/<新id>，返回新 id */
+  skillsNew(root: string, name: string, description: string): Promise<string> {
+    if (!isTauri) return Promise.reject(new Error('技能新建需要桌面版'))
+    return invoke<string>('skills_new', { root, name, description })
+  },
+  /** 弃用副本跟新版：删库级副本，load 回落内置/原版 */
+  skillsDiscardCopy(root: string, id: string): Promise<void> {
+    if (!isTauri) return Promise.resolve()
+    return invoke<void>('skills_discard_copy', { root, id })
+  },
+  /** 内置包版本是否高于库级副本（「有新版」徽标） */
+  skillsNewerVersion(root: string, id: string): Promise<boolean> {
+    if (!isTauri) return Promise.resolve(false)
+    return invoke<boolean>('skills_newer_version', { root, id })
+  },
+
   // ---------- 技能编排工作流（T-61）：定义/执行/历史，库内 .nova/workflows/ ----------
 
   /** 全量工作流清单（坏定义文件汇总 errors） */
@@ -2420,7 +2497,7 @@ export function aiRetrieveCancel(): void {
  * 追加（B3 / V2 漏斗）：带 err_code 的模型列表测试，与 `backend.aiListModels` 调同一命令，
  * 多回一个 `code` 冻结枚举（ai_config_test 埋点用；不含 URL、Key 与错误原文）。
  */
-export function aiListModelsCoded(params?: { profile_id?: string; base_url?: string; chat_model?: string; api_protocol?: ApiProtocol; api_key?: string }): Promise<{ ok: boolean; models: string[]; error: string | null; code: string | null }> {
+export function aiListModelsCoded(params?: { connection_id?: string; base_url?: string; chat_model?: string; api_protocol?: ApiProtocol; api_key?: string }): Promise<{ ok: boolean; models: string[]; error: string | null; code: string | null }> {
   if (!isTauri) return Promise.resolve({ ok: false, models: [], error: '浏览器预览不可用', code: null })
   return invoke('ai_list_models', { ...params })
 }

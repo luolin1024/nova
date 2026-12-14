@@ -1,0 +1,67 @@
+[
+  {
+    "k": "consent",
+    "v": "已点继续"
+  },
+  {
+    "k": "boot",
+    "v": "first-run EmptyState 出现"
+  },
+  {
+    "k": "boot",
+    "v": "示例库载入完成"
+  },
+  {
+    "k": "ai-chat-error",
+    "v": "locator.fill: Error: strict mode violation: getByLabel('名称') resolved to 2 elements:\n    1) <button type=\"button\" title=\"排序：目录优先（点切纯名称）\" aria-label=\"排序：目录优先（点切纯名称）\" class=\"flex h-5.5 w-6 flex-none items-center justify-center rounded-xs text-faint transition-colors duration-(--nova-duration-fast) eas"
+  },
+  {
+    "k": "add-embed-visible",
+    "v": true
+  },
+  {
+    "k": "embed-conn-label",
+    "v": [
+      "@ 连接 1"
+    ]
+  },
+  {
+    "k": "embed-cancel-default",
+    "v": "ok"
+  },
+  {
+    "k": "skill-rows",
+    "v": [
+      "双链建议",
+      "结构整理",
+      "知识研究",
+      "审阅挑错",
+      "摘要提炼",
+      "写作起草"
+    ]
+  },
+  {
+    "k": "editor-open",
+    "v": 1
+  },
+  {
+    "k": "copy-on-disk",
+    "v": false
+  },
+  {
+    "k": "skill-md-original-len",
+    "v": 189
+  },
+  {
+    "k": "skills-editor-error",
+    "v": "locator.click: Error: strict mode violation: locator('[aria-label^=\"编辑技能\"]').getByRole('button', { name: '关闭', exact: true }) resolved to 2 elements:\n    1) <button type=\"button\" class=\"rounded-sm border border-line bg-paper px-2 py-1 text-caption text-muted transition-colors duration-(--nova-durati"
+  },
+  {
+    "k": "badge-error",
+    "v": "locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: '关闭', exact: true }).first()\u001b[22m\n\u001b[2m    - locator resolved to <button title=\"关闭\" type=\"button\" aria-label=\"关闭\" class=\"group/close flex h-4 w-4 flex-none items-center justify-center rounded-xs text-mu"
+  },
+  {
+    "k": "new-skill-error",
+    "v": "locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: '新建技能' })\u001b[22m\n\u001b[2m    - locator resolved to <button type=\"button\" class=\"rounded-sm border border-line bg-paper px-2 py-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease"
+  }
+]
