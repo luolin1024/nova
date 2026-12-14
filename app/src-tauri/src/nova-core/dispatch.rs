@@ -35,8 +35,8 @@ use serde_json::{json, Value};
 
 use app_lib::state::App;
 use app_lib::{
-    account, agent_gateway, agent_task, ai, attachments, automation, bots, cloud_sync, graph, learning, mcp, notes,
-    orchestrator, plugin, projects, search, settings, share, skills, telemetry, todo, vault, versions, watch,
+    account, agent_gateway, agent_task, ai, attachments, automation, bots, cloud_sync, feishu, graph, mcp,
+    notes, orchestrator, plugin, projects, search, settings, share, skills, telemetry, todo, vault, versions, watch,
     webdav,
 };
 
@@ -196,7 +196,7 @@ fn authorize(app: &App, root: &str) -> Result<(), RpcError> {
 
 /// 分页裁剪：`{limit, offset}`（lib 照旧全量，dispatch 截片）。登记面：list_notes /
 /// trash_list / get_tags / get_tag_notes(notes) / ai_conversations / todo_list /
-/// learning_candidates / learning_list / project_list / task_list
+/// project_list / task_list
 fn page_of(p: &Value) -> (usize, usize) {
     let limit = param_opt_usize(p, "limit").unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
     let offset = param_opt_usize(p, "offset").unwrap_or(0);
@@ -684,42 +684,6 @@ fn bot_config(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     ))
 }
 
-// ---- Learning Center 读面 ----
-
-/// learning_candidates → learning_candidates；分页 {limit, offset}（铁律）
-fn learning_candidates(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let items = learning::candidates(Path::new(&root));
-    Ok(to_plain(trim_page(items, page_of(p)))?)
-}
-
-
-/// learning_list → learning_list；分页 {limit, offset}（铁律）
-fn learning_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let items = app.db().with_read(&root, |c| learning::list_materials(c, &root))?;
-    Ok(to_plain(trim_page(items, page_of(p)))?)
-}
-
-/// learning_mastery → learning_mastery
-fn learning_mastery(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let material_id = param_str(p, "material_id")?;
-    to_value(app.db().with_read(&root, |c| learning::list_mastery(c, &root, &material_id)))
-}
-
-/// learning_chapter_text → learning_chapter_text
-fn learning_chapter_text(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let id = param_str(p, "id")?;
-    let chapter_idx = param_u64(p, "chapter_idx")? as usize;
-    to_value(app.db().with_read(&root, |c| learning::chapter_text(c, &root, &id, chapter_idx)))
-}
-
 // ---- Projects 读面 ----
 
 /// project_list → project_list；分页 {limit, offset}（铁律）
@@ -944,114 +908,11 @@ fn research_test_connection(_app: &App, home: &Path, p: &Value) -> Result<Value,
     to_plain(hits.len())
 }
 
-// ---- Learning Center 写面 ----
-
-/// learning_import → learning::import_material（目录识别/分页导入同管线）
-fn learning_import(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    to_value(learning::import_material(
-        app,
-        &root,
-        &param_str(p, "source_path")?,
-        &param_str(p, "title")?,
-        "knowledge",
-        param_opt(p, "pages")?,
-        from_param::<Vec<learning::TocStart>>(p, "starts")?,
-    ))
-}
-
 fn param_opt<T: serde::de::DeserializeOwned>(p: &Value, key: &str) -> Result<Option<T>, RpcError> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => serde_json::from_value(v.clone()).map(Some).map_err(|e| RpcError::invalid(format!("参数 {key} 形状不对：{e}"))),
     }
-}
-
-/// learning_patch → learning::patch_material
-fn learning_patch(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let (id, patch) = (param_str(p, "id")?, from_param(p, "patch")?);
-    to_value(app.db().with(&root, |c| learning::patch_material(c, &root, &id, patch)))
-}
-
-/// learning_plan_create → learning::create_plan_run
-fn learning_plan_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let material_id = param_str(p, "material_id")?;
-    to_value(app.db().with(&root, |c| learning::create_plan_run(c, &root, &material_id)))
-}
-
-/// learning_plan_generate → learning::generate_plan（AiRt 双形态模型调用）
-fn learning_plan_generate(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    to_value(learning::generate_plan(app, &root, &param_str(p, "run_id")?))
-}
-
-/// learning_plan_approve → learning::approve_plan + 发射点收尾（任务登记 + 推送）
-fn learning_plan_approve(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let (run_id, material_id, edited_plan) = (param_str(p, "run_id")?, param_str(p, "material_id")?, param_opt_str(p, "edited_plan"));
-    let approval = app.db().with(&root, |c| learning::approve_plan(c, &root, &run_id, &material_id, edited_plan.as_deref()))?;
-    for task_id in &approval.2 {
-        automation::dispatch_and_launch(app, &root, automation::EVT_TASK_CREATED, task_id);
-    }
-    to_plain(learning::PlanApproval { run: approval.0, project: approval.1 })
-}
-
-/// learning_quiz_generate → learning::quiz_generate
-fn learning_quiz_generate(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    to_value(learning::quiz_generate(app, &root, &param_str(p, "material_id")?, param_u64(p, "chapter_idx")? as usize))
-}
-
-/// learning_quiz_questions → learning::quiz_questions（读伴随 JSON 该章题目）
-fn learning_quiz_questions(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    to_value(learning::quiz_questions(
-        Path::new(&root),
-        &param_str(p, "material_id")?,
-        param_u64(p, "chapter_idx")? as usize,
-    ))
-}
-
-/// learning_quiz_save → learning::quiz_save（确认门后入库：替换该章题目）
-fn learning_quiz_save(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    to_value(learning::quiz_save(
-        Path::new(&root),
-        &param_str(p, "material_id")?,
-        param_u64(p, "chapter_idx")? as usize,
-        from_param(p, "questions")?,
-    ))
-}
-
-/// learning_quiz_submit → learning::quiz_submit（本地判分 + 掌握度写入）
-fn learning_quiz_submit(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    to_value(learning::quiz_submit(
-        app,
-        &root,
-        &param_str(p, "material_id")?,
-        param_u64(p, "chapter_idx")? as usize,
-        from_param(p, "answers")?,
-    ))
-}
-
-/// learning_save_note → learning::save_note（沉淀落盘；folder 从 NOVA_HOME 设置解析）
-fn learning_save_note(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let folder = settings::load_dir(home).pages_folder;
-    to_value(learning::save_note(app, &root, &param_str(p, "material_id")?, &folder, &param_str(p, "title")?, &param_str(p, "content")?))
 }
 
 // ---- Projects/Tasks 写面 ----
@@ -2090,17 +1951,6 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("project_list_docs", project_list_docs);
     put("project_list_activity", project_list_activity);
     put("task_list_deps", task_list_deps);
-    // Learning 写面
-    put("learning_import", learning_import);
-    put("learning_patch", learning_patch);
-    put("learning_plan_create", learning_plan_create);
-    put("learning_plan_generate", learning_plan_generate);
-    put("learning_plan_approve", learning_plan_approve);
-    put("learning_quiz_generate", learning_quiz_generate);
-    put("learning_quiz_questions", learning_quiz_questions);
-    put("learning_quiz_save", learning_quiz_save);
-    put("learning_quiz_submit", learning_quiz_submit);
-    put("learning_save_note", learning_save_note);
     // Projects/Tasks 写面
     put("project_create", project_create);
     put("project_patch", project_patch);
@@ -2498,12 +2348,12 @@ mod tests {
     }
 
     #[test]
-    fn projects_learning_lists_and_open_vault() {
+    fn projects_lists_and_open_vault() {
         let dir = temp_dir("lists-rig");
         let app = build_vault(&dir);
         let home = temp_dir("lists-rig-home");
         let root = root_of(&dir);
-        for method in ["project_list", "task_list", "learning_list", "learning_candidates", "ai_conversations", "trash_list"] {
+        for method in ["project_list", "task_list", "ai_conversations", "trash_list"] {
             let response = call(&app, &home, method, json!({ "root": root, "limit": 10 }));
             assert!(response["ok"].as_bool().unwrap(), "{method} 应成功：{:?}", response["err"]);
             assert!(response["result"].as_array().is_some(), "{method} 返回数组形状");

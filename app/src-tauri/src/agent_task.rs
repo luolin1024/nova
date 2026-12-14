@@ -1,10 +1,10 @@
 //! Agent 任务面（T-76 原生多 Agent 编排 MVP）：任务级 agent_spawn / agent_status / agent_kill。
 //!
-//! 与 orchestrator 的 Run 八态机解耦：任务只登记内存（不落库），每任务独立 `claude -p`
-//! 无状态会话（MVP 不做续聊）；执行复用 [`crate::agent_gateway`] 的 spawn/stream-json 解析/
+//! 与 orchestrator 的 Run 八态机解耦：任务只登记内存（不落库），每任务独立 CLI 无状态会话
+//! （claude -p / codex exec，MVP 不做续聊）；执行复用 [`crate::agent_gateway`] 的 spawn/流解析/
 //! 杀进程树取消/超时看门狗。流式步骤与终态经事件 sink 推前端（nova-core 转 stdout 通知行
 //! `agent-task`，壳广播给 renderer）；完成产物的落盘走确认门（前端 DiffView）后调
-//! [`save_result`]——沿 research/learning 的「确认后唯一化路径 + 原子写 + 索引」语义。
+//! [`save_result`]——沿 research 的「确认后唯一化路径 + 原子写 + 索引」语义。
 //!
 //! 权限红线：spawn 参数由网关收口（永不含绕过审批的旗标，agent_gateway 单测锁定）；
 //! CLI 只产文本结果不落盘，写盘必经本模块 save_result（Diff 确认后的专用命令）。
@@ -68,24 +68,31 @@ fn emit(payload: Value) {
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// 生产网关句柄：只读白名单 spawn（CLI 只产文本结果不落盘）；Arc 所有权跨线程，
-/// 测试注入替身走同一条 run 路径
-struct ClaudeGateway;
+/// 生产网关句柄：按 runtime 分派到 claude / codex 的 CLI 只读执行段（CLI 只产文本结果
+/// 不落盘，写盘必经 Diff 确认通道）；Arc 所有权跨线程，测试注入替身走同一条 run 路径
+struct CliGateway {
+    runtime: &'static str,
+}
 
-impl AgentGateway for ClaudeGateway {
+impl AgentGateway for CliGateway {
     fn name(&self) -> &'static str {
-        "claude"
+        self.runtime
     }
     fn capabilities(&self) -> GatewayCaps {
         GatewayCaps { streaming: true, cancel: true, cwd_support: true }
     }
     fn detect(&self) -> Result<(), String> {
-        gateway_of("claude")?.detect()
+        gateway_of(self.runtime)?.detect()
     }
     fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
-        // 只读白名单：写盘必经 Nova 的 Diff 确认通道（agent_task 红线）
-        let program = crate::agent_gateway::resolve_program()?;
-        crate::agent_gateway::run_process(&program, &crate::agent_gateway::claude_args_readonly(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, on_step)
+        let program = match self.runtime {
+            // claude 任务面白名单收窄为读工具族；codex 本身以 read-only 沙箱为权限边界
+            "claude" => crate::agent_gateway::resolve_program()?,
+            "codex" => crate::agent_gateway::resolve_codex_program()?,
+            other => return Err(format!("运行时 {other} 无 Rust 侧执行段")),
+        };
+        let args = if self.runtime == "claude" { crate::agent_gateway::claude_args_readonly() } else { crate::agent_gateway::codex_args() };
+        crate::agent_gateway::run_process(&program, &args, &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, on_step)
     }
     fn cancel(&self, session_id: &str) -> bool {
         cancel_session(session_id)
@@ -93,8 +100,8 @@ impl AgentGateway for ClaudeGateway {
 }
 
 /// 发起任务（生产入口）：授权名单由调用方（dispatch authorize）把守，这里验目录与
-/// claude CLI 可用性（PRD §3 文案），登记 running 后立即返回，执行在后台线程。
-pub fn spawn(_app: &crate::state::App, root: &str, task: &str, timeout_secs: u64) -> Result<TaskView, String> {
+/// 适配器 CLI 可用性（claude/codex 各自 detect 文案），登记 running 后立即返回，执行在后台线程。
+pub fn spawn(_app: &crate::state::App, root: &str, task: &str, runtime: &str, timeout_secs: u64) -> Result<TaskView, String> {
     let task = task.trim();
     if task.is_empty() {
         return Err("任务文本为空".into());
@@ -103,8 +110,9 @@ pub fn spawn(_app: &crate::state::App, root: &str, task: &str, timeout_secs: u64
     if !cwd.is_dir() {
         return Err(format!("仓库路径不可用：{root}（目录不存在或未授权）"));
     }
-    gateway_of("claude")?.detect()?;
-    spawn_hidden(Arc::new(ClaudeGateway), cwd, task.to_string(), timeout_secs)
+    let gw = gateway_of(runtime)?;
+    gw.detect()?;
+    spawn_hidden(Arc::new(CliGateway { runtime: gw.name() }), cwd, task.to_string(), timeout_secs)
 }
 
 /// spawn 的芯（测试注入 gateway 直达这里）：登记任务 + 起执行线程，立刻返回快照
@@ -126,6 +134,14 @@ pub fn spawn_hidden(gateway: GatewayArc, cwd: PathBuf, task: String, timeout_sec
         ended_at: None,
     }));
     lock(&TASKS).insert(id.clone(), view.clone());
+    // spawn 事件先行广播（T-54 全局运行坞据它建卡：任务文本/库根/起始时刻都在事件里）
+    emit(json!({
+        "type": "spawn",
+        "task_id": id,
+        "task": task,
+        "root": cwd.to_string_lossy(),
+        "created_at": lock(&view).created_at,
+    }));
     let run_id = id.clone();
     std::thread::Builder::new()
         .name("agent-task".into())
@@ -225,7 +241,7 @@ pub fn kill(id: &str) -> bool {
     running && cancel_session(id)
 }
 
-/// 产物落盘（AI 写盘通道的终点：前端 DiffView 确认后的专用命令）——沿 research/learning
+/// 产物落盘（AI 写盘通道的终点：前端 DiffView 确认后的专用命令）——沿 research
 /// 的确认后落盘语义：唯一化路径 → 自写标记 → 原子写 → 索引。返回库内相对路径。
 pub fn save_result(app: &crate::state::App, root: &str, folder: &str, title: &str, content: &str) -> Res<String> {
     let content = content.trim();
@@ -372,11 +388,19 @@ mod tests {
     #[test]
     fn spawn_rejects_empty_task_and_missing_dir() {
         let app = crate::state::App::new();
-        assert_eq!(spawn(&app, " wherever ", "", 600).unwrap_err(), "任务文本为空");
-        assert_eq!(spawn(&app, " wherever ", "  ", 600).unwrap_err(), "任务文本为空", "纯空白任务同样拒绝");
+        assert_eq!(spawn(&app, " wherever ", "", "claude", 600).unwrap_err(), "任务文本为空");
+        assert_eq!(spawn(&app, " wherever ", "  ", "claude", 600).unwrap_err(), "任务文本为空", "纯空白任务同样拒绝");
         let absent = std::env::temp_dir().join(format!("agt-missing-{}", std::process::id()));
-        let err = spawn(&app, &absent.to_string_lossy(), "t", RUN_TIMEOUT_SECS).unwrap_err();
+        let err = spawn(&app, &absent.to_string_lossy(), "t", "claude", RUN_TIMEOUT_SECS).unwrap_err();
         assert!(err.contains("仓库路径不可用"), "{err}");
+    }
+
+    #[test]
+    fn spawn_rejects_unregistered_runtime() {
+        let app = crate::state::App::new();
+        let tmp = test_dir("agt-runtime");
+        let err = spawn(&app, &tmp.to_string_lossy(), "t", "gemini", RUN_TIMEOUT_SECS).unwrap_err();
+        assert_eq!(err, "未知运行时：gemini（仅支持 pi / claude / codex）", "未登记的运行时被注册表拒绝");
     }
 
     #[test]

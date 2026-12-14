@@ -409,33 +409,10 @@ CREATE TABLE workflow_node_logs (
 CREATE INDEX idx_nodelogs_run ON workflow_node_logs(run_id, node_id, attempt);
 "#;
 
-/// Learning Center MVP（PRD `docs/prd/2026-12-07-LearningCenter-PRD.md` §1 两表）：
-/// learning_materials（资料登记；导入 = 复制进 `attachments/learning/` 再登记，事实源唯一）、
-/// learning_mastery（章节掌握度，(material_id, chapter_idx) 联合主键，quiz_json 追加历次作答）。
-const MIGRATION_V17: &str = r#"
-CREATE TABLE learning_materials (
-  id TEXT PRIMARY KEY,
-  vault_root TEXT NOT NULL,
-  doc_path TEXT NOT NULL,
-  title TEXT NOT NULL,
-  source TEXT NOT NULL,
-  goal TEXT NOT NULL DEFAULT '',
-  toc_json TEXT NOT NULL DEFAULT '[]',
-  project_id TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-CREATE INDEX idx_materials_vault ON learning_materials(vault_root, updated_at);
-CREATE TABLE learning_mastery (
-  material_id TEXT NOT NULL,
-  chapter_idx INTEGER NOT NULL,
-  vault_root TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'none',
-  quiz_json TEXT NOT NULL DEFAULT '[]',
-  PRIMARY KEY (material_id, chapter_idx)
-);
-CREATE INDEX idx_mastery_vault ON learning_mastery(vault_root);
-"#;
+/// T-105 学习插件移除（drop_tables 裁定 2026-12-14）：本版本槽原建的资料/掌握度两表已随插件
+/// 撤除——建表语句不再下发给任何库（版本槽保留：user_version 已推进，历史迁移不可重排）；
+/// 存量两表由 V24 落库清除。
+const MIGRATION_V17: &str = "SELECT 1;";
 
 /// Codex 式对话改造（PRD `docs/prd/2026-12-07-ChatReview-PRD.md` §1 V18）：
 /// ai_messages.steps（assistant 回答的工具环步骤 JSON，历史消息同样可展开）、
@@ -503,6 +480,19 @@ CREATE TABLE IF NOT EXISTS term_stats (
 );
 "#;
 
+/// T-57 看板列内排序：列内顺位字段（(vault_root, project_id, status) 一列内 0..n 重排）。
+/// 存量行按 -rowid 回填 = 最新在前，与原 updated_at DESC 展示序一致；新任务从 0 起追加列尾。
+const MIGRATION_V23: &str = r#"
+ALTER TABLE tasks ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET sort_order = -rowid;
+"#;
+
+/// T-105 学习插件移除（drop_tables 裁定 2026-12-14）：存量库里的资料/掌握度两表落库清除；
+/// 用户已建学习记录随表删除（负责人裁定接受，插件撤除后无任何读写方）。
+const MIGRATION_V24: &str = r#"
+DROP TABLE IF EXISTS learning_mastery;
+DROP TABLE IF EXISTS learning_materials;
+"#;
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -526,8 +516,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (20, MIGRATION_V20),
     (21, MIGRATION_V21),
     (22, MIGRATION_V22),
+    (23, MIGRATION_V23),
+    (24, MIGRATION_V24),
 ];
-const LATEST: i64 = 22;
+const LATEST: i64 = 24;
 
 struct DbHandle {
     root: String,
@@ -1300,64 +1292,41 @@ mod tests {
         assert_eq!(projects, 1, "既有数据不动");
     }
 
-    /// Learning Center MVP（PRD 2026-12-07 验收 1）：升级到 V17 后两表 + 两索引就位，升级前留了 .bak，
-    /// 掌握度联合主键生效，默认值按 §1 字段表生效，旧数据不动
+    /// T-105 学习插件移除（drop_tables 裁定 2026-12-14）：存量库（旧 V17 建过两表，按旧形状手工补建）
+    /// 升级到 V24 后两表落库清除、既有数据不动；升级前留 .bak，备份是升级前原样
     #[test]
-    fn v17_adds_learning_tables_with_backup() {
-        let dir = crate::util::test_dir("db-v17");
+    fn v24_drops_learning_tables_with_backup() {
+        let dir = crate::util::test_dir("db-v24");
         let nova = dir.join(".nova");
         fs::create_dir_all(&nova).unwrap();
         {
             let conn = Connection::open(nova.join("index.db")).unwrap();
-            for (_, sql) in &MIGRATIONS[..16] {
+            for (_, sql) in &MIGRATIONS[..23] {
                 conn.execute_batch(sql).unwrap();
             }
-            conn.pragma_update(None, "user_version", 16).unwrap();
+            // 存量库仿真：旧 V17 建的两表还在（新库不再建，这里按旧形状补建并塞一行资料）
+            conn.execute_batch(
+                "CREATE TABLE learning_materials (id TEXT PRIMARY KEY, vault_root TEXT NOT NULL, doc_path TEXT NOT NULL, title TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'knowledge', goal TEXT NOT NULL DEFAULT '', toc_json TEXT NOT NULL DEFAULT '[]', project_id TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+                 CREATE TABLE learning_mastery (material_id TEXT NOT NULL, chapter_idx INTEGER NOT NULL, vault_root TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'none', quiz_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (material_id, chapter_idx));
+                 INSERT INTO learning_materials (id, vault_root, doc_path, title, created_at, updated_at) VALUES ('m1', '/v', 'attachments/learning/a.pdf', '甲', 1, 1);",
+            )
+            .unwrap();
             conn.execute("INSERT INTO projects (id, vault_root, name, created_at, updated_at) VALUES ('p1', ?1, '甲', 1, 1)", [&dir.to_string_lossy()]).unwrap();
+            conn.pragma_update(None, "user_version", 23).unwrap();
         }
         let root = dir.to_string_lossy().into_owned();
         let db = Db::new();
         let version: i64 = db.with(&root, |c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).unwrap();
-        assert_eq!(version, LATEST, "旧库升级到 V17");
+        assert_eq!(version, LATEST, "旧库升级到 V24");
         let bak = nova.join("index.db.bak");
         assert!(bak.exists(), "升级前生成 .bak");
-        assert_eq!(scalar(&bak, "PRAGMA user_version"), 16, "备份是升级前的 V16 原样");
-        let tables: Vec<String> = db
+        assert_eq!(scalar(&bak, "PRAGMA user_version"), 23, "备份是升级前的 V23 原样");
+        let left: i64 = db
             .with(&root, |c| {
-                let mut stmt = c.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('learning_materials','learning_mastery') ORDER BY name")?;
-                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-                rows.collect()
+                c.query_row("SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('learning_materials','learning_mastery')", [], |r| r.get(0))
             })
             .unwrap();
-        assert_eq!(tables, ["learning_mastery", "learning_materials"]);
-        for index in ["idx_materials_vault", "idx_mastery_vault"] {
-            let hit: i64 = db.with(&root, |c| c.query_row("SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' AND name = ?1", [index], |r| r.get(0))).unwrap();
-            assert_eq!(hit, 1, "索引 {index} 就位");
-        }
-        // 字段默认值按 §1 生效；掌握度按 (material_id, chapter_idx) 去重
-        db.with(&root, |c| {
-            c.execute(
-                "INSERT INTO learning_materials (id, vault_root, doc_path, title, source, created_at, updated_at) VALUES ('m1', ?1, 'attachments/learning/a.pdf', '甲', 'knowledge', 1, 1)",
-                [&root],
-            )
-        })
-        .unwrap();
-        let (source, goal, toc, project): (String, String, String, String) = db
-            .with(&root, |c| {
-                c.query_row("SELECT source, goal, toc_json, project_id FROM learning_materials WHERE id = 'm1'", [], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-                })
-            })
-            .unwrap();
-        assert_eq!((source.as_str(), goal.as_str(), toc.as_str(), project.as_str()), ("knowledge", "", "[]", ""), "默认 source=knowledge / 空 goal / 空 toc / 未建计划");
-        db.with(&root, |c| c.execute("INSERT INTO learning_mastery (material_id, chapter_idx, vault_root) VALUES ('m1', 0, ?1)", [&root])).unwrap();
-        let (state, quiz): (String, String) =
-            db.with(&root, |c| c.query_row("SELECT state, quiz_json FROM learning_mastery WHERE material_id = 'm1' AND chapter_idx = 0", [], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap();
-        assert_eq!((state.as_str(), quiz.as_str()), ("none", "[]"), "掌握度默认 none / 空作答史");
-        let dup = db.with(&root, |c| {
-            c.execute("INSERT INTO learning_mastery (material_id, chapter_idx, vault_root) VALUES ('m1', 0, ?1)", [&root])
-        });
-        assert!(dup.is_err(), "联合主键挡重复 (material_id, chapter_idx)");
+        assert_eq!(left, 0, "两表随 V24 落库清除");
         let projects: i64 = db.with(&root, |c| c.query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))).unwrap();
         assert_eq!(projects, 1, "既有数据不动");
     }
@@ -1511,10 +1480,10 @@ mod tests {
         fs::create_dir_all(&nova).unwrap();
         {
             let conn = Connection::open(nova.join("index.db")).unwrap();
-            for (_, sql) in &MIGRATIONS[..MIGRATIONS.len() - 1] {
+            for (_, sql) in MIGRATIONS.iter().filter(|(v, _)| *v <= 21) {
                 conn.execute_batch(sql).unwrap();
             }
-            conn.pragma_update(None, "user_version", MIGRATIONS.len() as i64 - 1).unwrap();
+            conn.pragma_update(None, "user_version", 21).unwrap();
             conn.execute(
                 "INSERT INTO notes (path, title, mtime, size, content_hash, created_at, updated_at, body, tokens, h1, indexed) \
                  VALUES ('a.md', '甲', 1, 2, 'h', 1, 1, '正文', '热点 热点 数据', '', 1)",

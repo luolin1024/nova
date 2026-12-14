@@ -4,7 +4,7 @@
 import type { TabLayout } from './backend'
 
 /** 工具伪标签（统一标签页架构 2026-12-10 负责人裁定）：六钮全部开标签——
- *  path = `tool:<kind>`，kind ∈ ai/timers/todos/home/graph + 贡献视图键（projects/learning…）。
+ *  path = `tool:<kind>`，kind ∈ ai/timers/todos/home/graph + 贡献视图键（projects…）。
  *  与 web: 同为会话态：不写标签级 history、不入落盘布局 */
 export const TOOL_PREFIX = 'tool:'
 export const isToolPath = (path: string): boolean => path.startsWith(TOOL_PREFIX)
@@ -18,7 +18,6 @@ export const TOOL_LABELS: Record<string, string> = {
   home: '主页',
   graph: '全局图谱',
   projects: '项目',
-  learning: '学习',
   hub: '信息中心',
 }
 

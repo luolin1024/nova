@@ -74,10 +74,15 @@ fn spawn_execute(app: &App, rt: crate::ai::AiRt, root: &str, run_id: &str) {
     let root = root.to_string();
     let run_id = run_id.to_string();
     std::thread::spawn(move || {
-        let started = app.db().with(&root, |c| set_run_state(c, &root, &run_id, "running"));
-        if started.is_ok() {
-            let _ = execute_run(&app, Some(&rt), &root, &run_id);
+        // created→running 失败不能让 run 永卡 created（僵尸状态机，docs/error-handling.md）：error 留痕 + 尽力落 cancelled 终态（状态机无 created→failed）
+        if let Err(e) = app.db().with(&root, |c| set_run_state(c, &root, &run_id, "running")) {
+            tracing::error!("automation run {run_id} created→running 失败：{e}");
+            if let Err(e2) = app.db().with(&root, |c| set_run_state(c, &root, &run_id, "cancelled")) {
+                tracing::error!("automation run {run_id} 兜底落 cancelled 也失败：{e2}");
+            }
+            return;
         }
+        let _ = execute_run(&app, Some(&rt), &root, &run_id);
     });
 }
 /// 登记成功的运行转后台执行（AI 运行时可用时）+ 实时推送（事件 / 定时 / 文件三类触发共用收尾）

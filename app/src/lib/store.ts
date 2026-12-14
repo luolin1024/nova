@@ -169,8 +169,6 @@ export interface State {
   /** 文内查找浮层开着（Ctrl+F，浮层跟随当前激活窗格）；findSeq 每次打开 +1 用于收回焦点 */
   findOpen: boolean
   findSeq: number
-  /** AI 坞的讲解上下文（Learning Center）：置非空时坞进入学习讲解模式（苏格拉底提示 + 章节注入 +「记下来」） */
-  learningChat: LearningChatContext | null
   /** 会话流状态按会话隔离（PRD §0.3 多会话并行沿用）：键 = 会话句柄 id。
    *  坞与 AI 会话模式同源呈现 aiActiveId 指向的会话；落库语义与时机不变（轮末 ai_chat_save） */
   aiSessions: Record<number, AiSession>
@@ -201,16 +199,6 @@ export interface AiChatMsg {
   docs?: { path: string; title: string }[]
   /** 裁定补充节 3：/btw 收进主线的旁注轮（带「旁注」徽标，可删；不收 = 零痕迹） */
   btw?: boolean
-}
-
-/** AI 坞讲解模式的上下文（LearningView → AIPanel，经 openLearningChat 打开坞） */
-export interface LearningChatContext {
-  materialId: string
-  materialTitle: string
-  chapterIdx: number
-  chapterTitle: string
-  /** 新会话标题（「学习：<资料名>·<章节名>」） */
-  conversationTitle: string
 }
 
 export const SIDEBAR = { min: 200, max: 420, def: 272 } as const
@@ -293,7 +281,6 @@ const initial: State = {
   focusAiOpen: false,
   findOpen: false,
   findSeq: 0,
-  learningChat: null,
   aiSessions: {},
   aiActiveId: null,
   aiConvs: [],
@@ -1265,7 +1252,7 @@ async function recheckDoc(): Promise<void> {
   const cur = state
   const tab = activeTab(cur)
   if (!cur.root || !tab) return
-  if (isToolPath(tab.path)) return // 工具标签（自动化/学习等）不属于 vault 文件：vault-fs-changed 不得关闭
+  if (isToolPath(tab.path)) return // 工具标签不属于 vault 文件：vault-fs-changed 不得关闭
   // 有保存在途：这次变化多半是我们自己写的，以保存返回的 hash 为准
   if (saving > 0) return
   const disk = await readIn(cur.root, tab.path, true)
@@ -1718,16 +1705,6 @@ export function handoffToKnowledge(target: string, heading: string | null): void
 }
 
 
-/** 从学习中心打开讲解会话（AI 坞进入学习讲解模式；坞关着则一并打开） */
-export function openLearningChat(ctx: LearningChatContext): void {
-  ensureActiveConversation()
-  set({ learningChat: ctx, rightSlot: 'dock', rightSlotOpen: true })
-}
-
-/** 退出讲解模式（坞回到普通对话） */
-export function closeLearningChat(): void {
-  set({ learningChat: null })
-}
 /** 会话级模型档案 / 思考深度覆盖（条 15 快速切换器）：只写会话流状态，不落设置 */
 export function setAiOverride(key: number, patch: { modelOverride?: string | null; thinkingOverride?: ThinkingKey }): void {
   if (!state.aiSessions[key]) return
@@ -1776,13 +1753,13 @@ export function openAiDock(): void {
 }
 
 /** 右槽两态切换（Ctrl+J 专用）：右区开着时组件栏 ↔ AI 坞；收着时先开区并切到坞。
- *  AI 标签内无坞：Ctrl+J 改为聚焦当前会话 composer；其余工具标签无槽语义（学习标签例外：讲解坞挂学习标签右缘） */
+ *  AI 标签内无坞：Ctrl+J 改为聚焦当前会话 composer；其余工具标签无槽语义 */
 export function toggleAiDock(): void {
   if (activeTool() === 'ai') {
     focusComposer()
     return
   }
-  if (activeTool() !== null && activeTool() !== 'learning') return
+  if (activeTool() !== null) return
   if (!state.rightSlotOpen) {
     ensureActiveConversation()
     set({ rightSlot: 'dock', rightSlotOpen: true })

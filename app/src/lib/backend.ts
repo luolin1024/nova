@@ -775,69 +775,6 @@ export interface NodeLogView {
   updated_at: number
 }
 
-// ---------- Learning Center MVP（PRD docs/prd/2026-12-07-LearningCenter-PRD.md；与 learning.rs 的 serde 结构一一对应） ----------
-
-export interface TocEntry {
-  idx: number
-  title: string
-  from_page: number
-  to_page: number
-}
-
-export interface LearningMaterial {
-  id: string
-  doc_path: string
-  title: string
-  source: 'knowledge' | 'import'
-  goal: string
-  toc: TocEntry[]
-  /** 目录 JSON 是否解析成功；false = 数据损坏，界面显示「目录识别失败」 */
-  toc_ok: boolean
-  project_id: string
-  created_at: number
-  updated_at: number
-}
-
-export interface LearningMaterialPatch {
-  title?: string
-  goal?: string
-  toc?: TocEntry[]
-}
-
-export interface LearningCandidate {
-  path: string
-  title: string
-  kind: 'pdf' | 'txt' | 'md'
-}
-
-export interface LearningChapterText {
-  title: string
-  text: string
-  truncated: boolean
-}
-
-/** 一道四选一选择题（T-59；伴随 JSON attachments/learning/<资料id>.quiz.json 的元素） */
-export interface LearningQuizQuestion {
-  chapter_idx: number
-  q: string
-  options: string[]
-  /** 正确选项下标 0-3 */
-  answer: number
-}
-export type MasteryState = 'none' | 'weak' | 'partial' | 'good'
-
-export interface LearningMastery {
-  material_id: string
-  chapter_idx: number
-  state: MasteryState
-  quiz: { questions: string[]; answers: (string | number)[]; verdict: { index: number; verdict: MasteryState; comment: string }[]; at: number }[]
-}
-
-export interface LearningPlanApproval {
-  run: RunView
-  project: ProjectView
-}
-
 // ---------- 任务清单（工作模式重构 PRD §0.6 / V19） ----------
 
 export interface TodoItem {
@@ -1511,9 +1448,9 @@ export const backend = {
     skillParams?: Record<string, string> | null,
     /** 本轮引用文档的标题（技能模板的 {{citations}} 变量用） */
     citeTitles?: string[],
-    /** 本轮追加的 system 提示（Learning Center 讲解会话的苏格拉底锁定提示；普通对话不传） */
+    /** 本轮追加的 system 提示（普通对话不传） */
     systemExtra?: string | null,
-    /** 新会话的标题覆盖（讲解会话带「学习：」上下文标识；普通对话不传） */
+    /** 新会话的标题覆盖（普通对话不传） */
     conversationTitle?: string | null,
     /** 运行键（会话 id）：取消登记按会话维度隔离，跨会话并行互不串扰 */
     runKey?: number,
@@ -1852,78 +1789,6 @@ export const backend = {
     return invoke<string[]>('automation_event_replay', { root, eventId })
   },
 
-  // ---------- Learning Center MVP（PRD docs/prd/2026-12-07-LearningCenter-PRD.md） ----------
-
-  /** 导入候选：知识库里的 pdf/txt/md（跳过点目录与回收站；Rust 侧走库收集） */
-  learningCandidates(root: string): Promise<LearningCandidate[]> {
-    if (!isTauri) return Promise.resolve([])
-    return invoke<LearningCandidate[]>('learning_candidates', { root })
-  },
-  /**
-   * 导入（复制进 attachments/learning/ 再登记）：PDF 由前端 pdf.js 提取逐页文本与章节起点
-   * （书签优先，书签缺失走标题启发式）；txt/md 在 Rust 侧标题识别，失败降级整篇单章。
-   */
-  learningImport(root: string, sourcePath: string, title: string, pages: string[] | null, starts: { title: string; page: number }[] | null): Promise<LearningMaterial> {
-    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<LearningMaterial>('learning_import', { root, sourcePath, title, pages, starts })
-  },
-  learningList(root: string): Promise<LearningMaterial[]> {
-    if (!isTauri) return Promise.resolve([])
-    return invoke<LearningMaterial[]>('learning_list', { root })
-  },
-  learningPatch(root: string, id: string, patch: LearningMaterialPatch): Promise<LearningMaterial> {
-    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<LearningMaterial>('learning_patch', { root, id, patch })
-  },
-  /** 章节文本（讲解/测验的上下文源；大章节按预算截断并标注） */
-  learningChapterText(root: string, id: string, chapterIdx: number): Promise<LearningChapterText> {
-    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<LearningChapterText>('learning_chapter_text', { root, id, chapterIdx })
-  },
-  /** 发起学习计划 Run（created；goal 为空由 Rust 按 PRD §4 文案拒绝） */
-  learningPlanCreate(root: string, materialId: string): Promise<RunView> {
-    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<RunView>('learning_plan_create', { root, materialId })
-  },
-  /** 生成计划（一次模型调用 → waiting_approval，可编辑确认沿既有语义） */
-  learningPlanGenerate(root: string, runId: string): Promise<RunView> {
-    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<RunView>('learning_plan_generate', { root, runId })
-  },
-  /** 确认计划：自动建「学习：<资料名>」项目 + 每里程碑一 task + 资料挂 project_docs */
-  learningPlanApprove(root: string, runId: string, materialId: string, editedPlan: string | null): Promise<LearningPlanApproval> {
-    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<LearningPlanApproval>('learning_plan_approve', { root, runId, materialId, editedPlan })
-  },
-  /** 出 3-5 道四选一选择题草稿（模型调用；不落库——前端确认门展示后经 learningQuizSave 入伴随 JSON） */
-  learningQuizGenerate(root: string, materialId: string, chapterIdx: number): Promise<LearningQuizQuestion[]> {
-    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<LearningQuizQuestion[]>('learning_quiz_generate', { root, materialId, chapterIdx })
-  },
-  /** 该章已入库的选择题（伴随 JSON 里 chapter_idx 匹配的题目；无题 = 空数组） */
-  learningQuizQuestions(root: string, materialId: string, chapterIdx: number): Promise<LearningQuizQuestion[]> {
-    if (!isTauri) return Promise.resolve([])
-    return invoke<LearningQuizQuestion[]>('learning_quiz_questions', { root, materialId, chapterIdx })
-  },
-  /** 确认入库：整批校验后替换该章题目（AI 写盘经确认门，产品硬规则 3） */
-  learningQuizSave(root: string, materialId: string, chapterIdx: number, questions: LearningQuizQuestion[]): Promise<LearningQuizQuestion[]> {
-    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<LearningQuizQuestion[]>('learning_quiz_save', { root, materialId, chapterIdx, questions })
-  },
-  /** 提交作答：Rust 本地判分 → 掌握度状态机落库 + quiz_json 追加（answers = 所选下标） */
-  learningQuizSubmit(root: string, materialId: string, chapterIdx: number, answers: number[]): Promise<LearningMastery> {
-    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<LearningMastery>('learning_quiz_submit', { root, materialId, chapterIdx, answers })
-  },
-  learningMastery(root: string, materialId: string): Promise<LearningMastery[]> {
-    if (!isTauri) return Promise.resolve([])
-    return invoke<LearningMastery[]>('learning_mastery', { root, materialId })
-  },
-  /** 沉淀（确认门后的最终内容）：知识库 md + project_docs 关联学习项目 */
-  learningSaveNote(root: string, materialId: string, title: string, content: string): Promise<string> {
-    if (!isTauri) return Promise.reject(new Error('学习功能需要桌面版'))
-    return invoke<string>('learning_save_note', { root, materialId, title, content })
-  },
   aiConversations(root: string): Promise<ConversationInfo[]> {
     if (!isTauri) return Promise.resolve([])
     return invoke<ConversationInfo[]>('ai_conversations_authed', { root })

@@ -1,5 +1,5 @@
 //! Agent Gateway + Claude Code CLI 适配器（PRD `docs/prd/2026-12-06-AgentGateway-PRD.md`）：
-//! `AgentGateway` trait 与静态注册表（第一项 PiGateway，第二项 ClaudeCodeAdapter）。
+//! `AgentGateway` trait 与静态注册表（第一项 PiGateway，第二项 ClaudeCodeAdapter，第三项 CodexAdapter）。
 //! Pi 的执行段仍由前端 piRuntime.runChatTurn 驱动（行为零变化红线），本模块只做注册表
 //! 形态与校验；Claude 走 `claude -p`（提示词经 stdin 传入，避开 cmd/argv 长度与换行问题）
 //! headless spawn：cwd=仓库路径、argv 数组禁 shell、stderr 尾部留诊断（沿 mcp/transport.rs 先例），
@@ -25,11 +25,15 @@ use crate::util::lock;
 /// 运行超时（PRD §1：600 秒，P1 再可配）
 pub const RUN_TIMEOUT_SECS: u64 = 600;
 
-/// 超时文案（PRD §3 原文；测试用短时限只断言「运行超时」前缀）
-pub const TIMEOUT_TEXT: &str = "Claude 运行超时（超过 600 秒），已终止进程";
+/// 超时文案（按实际时限生成；测试用短时限只断言「运行超时」前缀）
+pub fn timeout_text(secs: u64) -> String {
+    format!("运行超时（超过 {secs} 秒），已终止进程")
+}
 
 /// detect 失败文案（PRD §3 原文）
 pub const DETECT_ERROR: &str = "未检测到 claude CLI，请安装并确认在 PATH 中";
+/// codex detect 失败文案（沿 claude 口径；前端派活卡据此把 codex 选项置灰）
+pub const CODEX_DETECT_ERROR: &str = "未检测到 codex CLI，请安装并确认在 PATH 中";
 
 /// 权限白名单（PRD §1：--allowedTools 白名单；只放文件工具族，Bash 不放）
 const ALLOWED_TOOLS: [&str; 5] = ["Read", "Edit", "Write", "Glob", "Grep"];
@@ -111,16 +115,19 @@ impl AgentGateway for PiGateway {
 /// 第二项：Claude Code CLI 适配器（headless `claude -p`，cwd=仓库路径）
 pub struct ClaudeCodeAdapter;
 
+/// 第三项：OpenAI Codex CLI 适配器（headless `codex exec --json`，cwd=仓库路径）
+pub struct CodexAdapter;
+
 // ---------- 静态注册表 ----------
 
-const REGISTRY: [&dyn AgentGateway; 2] = [&PiGateway, &ClaudeCodeAdapter];
+const REGISTRY: [&dyn AgentGateway; 3] = [&PiGateway, &ClaudeCodeAdapter, &CodexAdapter];
 
-/// 按运行时分派（验收 3：claude→ClaudeCodeAdapter，pi→原路径；未知取值 → PRD 文案）
+/// 按运行时分派（验收 3：claude→ClaudeCodeAdapter，codex→CodexAdapter，pi→原路径；未知取值 → 文案）
 pub fn gateway_of(runtime: &str) -> Result<&'static dyn AgentGateway, String> {
     REGISTRY
         .into_iter()
         .find(|g| g.name() == runtime)
-        .ok_or_else(|| format!("未知运行时：{runtime}（仅支持 pi / claude）"))
+        .ok_or_else(|| format!("未知运行时：{runtime}（仅支持 pi / claude / codex）"))
 }
 
 // ---------- Claude CLI：参数与探测 ----------
@@ -151,17 +158,45 @@ pub fn claude_args_readonly() -> Vec<String> {
     ]
 }
 
-/// claude 可执行文件解析：`claude`（原生 .exe）→ `claude.cmd`（npm shim，std 会经 cmd.exe 引导）。
+/// codex 任务面参数：headless exec + JSONL 事件流（--json）；read-only 沙箱=权限边界
+/// （codex 无 --allowedTools 等价物，沙箱档位即白名单），--skip-git-repo-check 允许
+/// 非 git 的知识库目录，`-` = 提示词经 stdin 读入。与 [`claude_args`] 同红线：
+/// 永不含绕过沙箱/审批的旗标
+pub fn codex_args() -> Vec<String> {
+    vec![
+        "exec".into(),
+        "--json".into(),
+        "--sandbox".into(),
+        "read-only".into(),
+        "--skip-git-repo-check".into(),
+        "-".into(),
+    ]
+}
+
+/// CLI 可执行文件解析：`<bin>`（原生 .exe）→ `<bin>.cmd`（npm shim，std 会经 cmd.exe 引导）。
 /// 以 `--version` 退出码为准（PRD §3：非零退出 = detect 失败）
-pub(crate) fn resolve_program() -> Result<String, String> {
-    let candidates: &[&str] = if cfg!(windows) { &["claude", "claude.cmd"] } else { &["claude"] };
-    for c in candidates {
+fn resolve_cli(bin: &str, err: &str) -> Result<String, String> {
+    let mut candidates = vec![bin.to_string()];
+    if cfg!(windows) {
+        candidates.push(format!("{bin}.cmd"));
+    }
+    for c in &candidates {
         let ok = Command::new(c).arg("--version").output().map(|o| o.status.success()).unwrap_or(false);
         if ok {
-            return Ok((*c).to_string());
+            return Ok(c.clone());
         }
     }
-    Err(DETECT_ERROR.into())
+    Err(err.to_string())
+}
+
+/// claude 可执行文件解析入口
+pub(crate) fn resolve_program() -> Result<String, String> {
+    resolve_cli("claude", DETECT_ERROR)
+}
+
+/// codex 可执行文件解析（同 claude 口径；未安装 → 专属文案）
+pub(crate) fn resolve_codex_program() -> Result<String, String> {
+    resolve_cli("codex", CODEX_DETECT_ERROR)
 }
 
 impl AgentGateway for ClaudeCodeAdapter {
@@ -177,6 +212,25 @@ impl AgentGateway for ClaudeCodeAdapter {
     fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
         let program = resolve_program()?;
         run_process(&program, &claude_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, on_step)
+    }
+    fn cancel(&self, session_id: &str) -> bool {
+        cancel_session(session_id)
+    }
+}
+
+impl AgentGateway for CodexAdapter {
+    fn name(&self) -> &'static str {
+        "codex"
+    }
+    fn capabilities(&self) -> GatewayCaps {
+        GatewayCaps { streaming: true, cancel: true, cwd_support: true }
+    }
+    fn detect(&self) -> Result<(), String> {
+        resolve_codex_program().map(|_| ())
+    }
+    fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
+        let program = resolve_codex_program()?;
+        run_process(&program, &codex_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, on_step)
     }
     fn cancel(&self, session_id: &str) -> bool {
         cancel_session(session_id)
@@ -313,6 +367,99 @@ fn tail_chars(s: &str, n: usize) -> String {
     s.chars().skip(start).collect()
 }
 
+// ---------- Codex CLI：`--json` 事件解析（新 thread/item 流 + 旧 msg 包装，其余忽略） ----------
+
+/// 一条 codex JSONL 事件 → 至多一个 Step。口径与 claude 解析对齐：agent_message = 最终产出
+/// （result_text），command_execution / file_change = 工具步骤，turn.failed / error = 失败收口，
+/// token 数取 usage。未知形状一律忽略（单条解析失败不致命）
+pub fn parse_codex_event(v: &Value, st: &mut StreamState) -> Option<Step> {
+    let step = |label: &str, detail: String| {
+        Some(Step { ts: crate::util::now_secs(), kind: "tool".into(), label: label.into(), detail, ok: true })
+    };
+    let text_of = |x: &Value, key: &str| x.get(key).and_then(Value::as_str).map(str::to_string);
+    match v.get("type").and_then(Value::as_str) {
+        Some("item.completed") => {
+            let item = v.get("item")?;
+            let ty = item.get("type").or_else(|| item.get("item_type")).and_then(Value::as_str)?;
+            match ty {
+                "agent_message" => {
+                    st.result_text = text_of(item, "text");
+                    None
+                }
+                "command_execution" => {
+                    let cmd = item.get("command").cloned().unwrap_or(Value::Null);
+                    let detail = match &cmd {
+                        Value::String(s) => s.clone(),
+                        Value::Array(a) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "),
+                        _ => String::new(),
+                    };
+                    step("command", detail.chars().take(200).collect())
+                }
+                "file_change" => {
+                    let paths: Vec<String> = item
+                        .get("changes")
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().filter_map(|c| text_of(c, "path")).collect())
+                        .unwrap_or_default();
+                    if paths.is_empty() {
+                        return None;
+                    }
+                    for p in &paths {
+                        if !st.files.iter().any(|f| f == p) {
+                            st.files.push(p.clone());
+                        }
+                    }
+                    step("file_change", paths.join(", "))
+                }
+                _ => None,
+            }
+        }
+        Some("turn.completed") | Some("task_complete") => {
+            if let Some(usage) = v.get("usage") {
+                st.tokens_in = usage.get("input_tokens").and_then(Value::as_i64).unwrap_or(0);
+                st.tokens_out = usage.get("output_tokens").and_then(Value::as_i64).unwrap_or(0);
+            }
+            None
+        }
+        Some("turn.failed") | Some("error") => {
+            st.is_error = true;
+            st.error_text = text_of(v, "message")
+                .or_else(|| v.get("error").and_then(|e| text_of(e, "message")))
+                .unwrap_or_else(|| "codex 运行失败".into());
+            None
+        }
+        // 旧版（codex-rs 0.1x）事件流：{"id":…,"msg":{…}}
+        _ => {
+            let m = v.get("msg")?;
+            match m.get("type").and_then(Value::as_str)? {
+                "agent_message" => {
+                    st.result_text = text_of(m, "message");
+                    None
+                }
+                "task_complete" => {
+                    if st.result_text.is_none() {
+                        st.result_text = text_of(m, "last_agent_message");
+                    }
+                    None
+                }
+                "token_count" => {
+                    if let Some(u) = m.get("info").and_then(|i| i.get("total_token_usage")) {
+                        st.tokens_in = u.get("input_tokens").and_then(Value::as_i64).unwrap_or(st.tokens_in);
+                        st.tokens_out = u.get("output_tokens").and_then(Value::as_i64).unwrap_or(st.tokens_out);
+                    }
+                    None
+                }
+                "error" => {
+                    st.is_error = true;
+                    st.error_text = text_of(m, "message").unwrap_or_else(|| "codex 运行失败".into());
+                    None
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
 /// 单行 stdout 的长度上限（与 MCP 传输同口径 2MB；超限断开按失败处理）
 const MAX_LINE: u64 = 2 * 1024 * 1024;
 
@@ -430,7 +577,7 @@ pub fn run_process(
                         }
                         session.done.store(true, Ordering::SeqCst);
                         drop_session(session_id);
-                        return Err(format!("Claude 输出单行超过 {} MB 上限，已终止", MAX_LINE / 1024 / 1024));
+                        return Err(format!("{program} 输出单行超过 {} MB 上限，已终止", MAX_LINE / 1024 / 1024));
                     }
                 }
             }
@@ -459,14 +606,14 @@ pub fn run_process(
         return Err(CANCELLED.into());
     }
     if session.timed_out.load(Ordering::SeqCst) {
-        return Err(TIMEOUT_TEXT.into());
+        return Err(timeout_text(timeout_secs));
     }
     let code_ok = status.map(|s| s.success()).unwrap_or(false);
     if !code_ok {
         let tail = tail_chars(lock(&stderr_tail).trim(), 4000);
         let detail = if tail.is_empty() { "无 stderr".to_string() } else { tail };
         let code = status.and_then(|s| s.code()).map(|c| c.to_string()).unwrap_or_else(|| "未知".into());
-        return Err(format!("Claude CLI 异常退出（code {code}）：{detail}"));
+        return Err(format!("{program} CLI 异常退出（code {code}）：{detail}"));
     }
     if st.is_error {
         return Err(st.error_text.clone());
@@ -506,12 +653,13 @@ mod tests {
     fn gateway_dispatch_routes_by_runtime() {
         assert_eq!(gateway_of("pi").unwrap().name(), "pi");
         assert_eq!(gateway_of("claude").unwrap().name(), "claude");
+        assert_eq!(gateway_of("codex").unwrap().name(), "codex", "T-56：codex 第二个 CLI 适配器入注册表");
         let err = |rt: &str| match gateway_of(rt) {
             Err(e) => e,
             Ok(_) => panic!("{rt} 应当分派失败"),
         };
-        assert_eq!(err("codex"), "未知运行时：codex（仅支持 pi / claude）", "未知取值用 PRD §3 原文");
-        assert_eq!(err(""), "未知运行时：（仅支持 pi / claude）");
+        assert_eq!(err("gemini"), "未知运行时：gemini（仅支持 pi / claude / codex）", "未知取值文案");
+        assert_eq!(err(""), "未知运行时：（仅支持 pi / claude / codex）");
     }
 
     #[test]
@@ -522,6 +670,30 @@ mod tests {
         assert_eq!(cl.capabilities(), GatewayCaps { streaming: true, cancel: true, cwd_support: true });
         // 会话 id 即 run id（不建独立 Session 表）
         assert_eq!(cl.create_session("run-x"), "run-x");
+        let cx = gateway_of("codex").unwrap();
+        assert_eq!(cx.capabilities(), GatewayCaps { streaming: true, cancel: true, cwd_support: true });
+    }
+
+    #[test]
+    fn codex_args_are_headless_readonly_and_never_bypass_sandbox() {
+        let args = codex_args();
+        let joined = args.join(" ");
+        for required in ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-"] {
+            assert!(args.iter().any(|a| a == required), "缺 {required}：{joined}");
+        }
+        // 红线：沙箱档位锁 read-only，绕过沙箱/审批的旗标一概不出现（提示词经 stdin 的 `-` 读入）
+        let forbidden = [
+            "--dangerously-bypass-approvals-and-sandbox",
+            "--yolo",
+            "--full-auto",
+            "danger-full-access",
+            "workspace-write",
+            "--dangerously-skip-permissions",
+        ];
+        for f in forbidden {
+            assert!(!joined.contains(f), "codex spawn 参数不得含绕过旗标 {f}：{joined}");
+        }
+        assert_eq!(args.last().unwrap(), "-", "提示词经 stdin（-），不进 argv");
     }
 
     #[test]
@@ -607,6 +779,74 @@ mod tests {
         parse_event(&json!({"type":"result","subtype":"error_max_turns","is_error":true,"result":"需要权限确认"}), &mut err);
         assert!(err.is_error);
         assert_eq!(err.error_text, "需要权限确认");
+    }
+
+    // ---------- codex `--json` 解析（T-56：新 thread/item 流 + 旧 msg 包装，未知忽略） ----------
+
+    #[test]
+    fn codex_events_map_to_steps_output_and_usage() {
+        let mut st = StreamState::default();
+        // 未知形状一律忽略（thread.started / turn.started / reasoning 等不产步骤）
+        assert!(parse_codex_event(&json!({"type":"thread.started","thread_id":"t1"}), &mut st).is_none());
+        assert!(parse_codex_event(&json!({"type":"turn.started"}), &mut st).is_none());
+        assert!(parse_codex_event(&json!({"type":"item.completed","item":{"type":"reasoning","text":"想"}}), &mut st).is_none());
+
+        // 命令执行步骤（command 为字符串或 argv 数组都认）
+        let step = parse_codex_event(
+            &json!({"type":"item.completed","item":{"type":"command_execution","command":"rg todo -n"}}),
+            &mut st,
+        )
+        .unwrap();
+        assert_eq!((step.kind.as_str(), step.label.as_str(), step.detail.as_str()), ("tool", "command", "rg todo -n"));
+        let step = parse_codex_event(
+            &json!({"type":"item.completed","item":{"item_type":"command_execution","command":["ls","-la"]}}),
+            &mut st,
+        )
+        .unwrap();
+        assert_eq!(step.detail, "ls -la", "argv 数组拼接");
+
+        // 最终产出：agent_message → result_text
+        assert!(parse_codex_event(&json!({"type":"item.completed","item":{"type":"agent_message","text":"整理完成"}}), &mut st).is_none());
+        assert_eq!(st.result_text.as_deref(), Some("整理完成"));
+
+        // token 数：turn.completed.usage
+        parse_codex_event(&json!({"type":"turn.completed","usage":{"input_tokens":120,"output_tokens":45}}), &mut st);
+        assert_eq!((st.tokens_in, st.tokens_out), (120, 45));
+
+        // file_change：变更文件清单去重入 st.files（read-only 沙箱下正常为空，出现即诊断信号）
+        let step = parse_codex_event(
+            &json!({"type":"item.completed","item":{"type":"file_change","changes":[{"path":"D:\\v\\a.md","kind":"add"},{"path":"D:\\v\\a.md","kind":"update"}]}}),
+            &mut st,
+        )
+        .unwrap();
+        assert_eq!(st.files, ["D:\\v\\a.md"], "同文件去重");
+        assert_eq!(step.label, "file_change");
+
+        // 失败收口：turn.failed（error.message）/ error（message）都落 error_text
+        let mut fail = StreamState::default();
+        parse_codex_event(&json!({"type":"turn.failed","error":{"message":"额度不足"}}), &mut fail);
+        assert!(fail.is_error);
+        assert_eq!(fail.error_text, "额度不足");
+        parse_codex_event(&json!({"type":"error","message":"连接中断"}), &mut fail);
+        assert_eq!(fail.error_text, "连接中断");
+    }
+
+    #[test]
+    fn codex_legacy_msg_events_still_parse() {
+        let mut st = StreamState::default();
+        assert!(parse_codex_event(&json!({"id":1,"msg":{"type":"agent_message","message":"旧版产出"}}), &mut st).is_none());
+        assert_eq!(st.result_text.as_deref(), Some("旧版产出"));
+        parse_codex_event(&json!({"id":2,"msg":{"type":"token_count","info":{"total_token_usage":{"input_tokens":7,"output_tokens":3}}}}), &mut st);
+        assert_eq!((st.tokens_in, st.tokens_out), (7, 3));
+        assert!(parse_codex_event(&json!({"id":3,"msg":{"type":"task_complete","last_agent_message":"收尾"}}), &mut st).is_none());
+        assert_eq!(st.result_text.as_deref(), Some("旧版产出"), "已有 result_text 不被 task_complete 覆盖");
+        let mut empty = StreamState::default();
+        parse_codex_event(&json!({"id":4,"msg":{"type":"task_complete","last_agent_message":"收尾"}}), &mut empty);
+        assert_eq!(empty.result_text.as_deref(), Some("收尾"), "缺产出时 task_complete 兜底");
+        let mut bad = StreamState::default();
+        parse_codex_event(&json!({"id":5,"msg":{"type":"error","message":"认证失败"}}), &mut bad);
+        assert!(bad.is_error);
+        assert_eq!(bad.error_text, "认证失败");
     }
 
     // ---------- 仓库路径前缀校验（验收 3：拒绝越界 artifact） ----------

@@ -19,6 +19,10 @@ pub struct GraphNode {
     pub group: String,
     /// true = 悬空链接的假节点：目标不存在（已删除或尚未创建），`id` 为负数，`path` 是目标文本
     pub dangling: bool,
+    /// 文件 mtime（毫秒）；悬空假节点为 0（T-63 时间轴生长：近期亮→久远暗 + 生长滑杆）
+    pub mtime: i64,
+    /// 库内标签（tags 表，字典序）；悬空假节点为空（T-63 标签筛选）
+    pub tags: Vec<String>,
 }
 
 #[derive(TS, Serialize, Clone)]
@@ -33,15 +37,38 @@ pub struct GraphData {
     pub edges: Vec<GraphEdge>,
 }
 
+/// tags 表 → note_id → 标签清单（按标签字典序）；图谱节点在出口处统一贴标签
+fn tag_map(conn: &Connection) -> rusqlite::Result<HashMap<i64, Vec<String>>> {
+    let mut stmt = conn.prepare("SELECT note_id, tag FROM tags ORDER BY note_id, tag")?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    let mut map: HashMap<i64, Vec<String>> = HashMap::new();
+    for row in rows {
+        let (id, tag) = row?;
+        map.entry(id).or_default().push(tag);
+    }
+    Ok(map)
+}
+
 fn nodes(conn: &Connection) -> rusqlite::Result<Vec<GraphNode>> {
     // 输出顺序固定（按路径），图谱每次渲染一致
-    let mut stmt = conn.prepare("SELECT id, path, title FROM notes ORDER BY path")?;
-    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+    let mut stmt = conn.prepare("SELECT id, path, title, mtime FROM notes ORDER BY path")?;
+    let rows = stmt.query_map([], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?))
+    })?;
+    let tags = tag_map(conn)?;
     let mut nodes = Vec::new();
     for row in rows {
-        let (id, path, title) = row?;
+        let (id, path, title, mtime) = row?;
         let group = path.split('/').next().unwrap_or("").to_string();
-        nodes.push(GraphNode { id, path, title, group, dangling: false });
+        nodes.push(GraphNode {
+            id,
+            path,
+            title,
+            group,
+            dangling: false,
+            mtime,
+            tags: tags.get(&id).cloned().unwrap_or_default(),
+        });
     }
     Ok(nodes)
 }
@@ -65,7 +92,7 @@ fn full_graph(conn: &Connection) -> rusqlite::Result<GraphData> {
     for (src, target) in index::dangling_links(conn)? {
         let next = -(ids.len() as i64) - 1;
         let id = *ids.entry(target.clone()).or_insert(next);
-        nodes.push(GraphNode { id, path: target.clone(), title: target, group: String::new(), dangling: true });
+        nodes.push(GraphNode { id, path: target.clone(), title: target, group: String::new(), dangling: true, mtime: 0, tags: Vec::new() });
         edges.push(GraphEdge { src, dst: id });
     }
     Ok(GraphData { nodes, edges })
@@ -291,14 +318,24 @@ fn emit_subgraph(conn: &Connection, reals: &[i64], fakes: &[i64]) -> rusqlite::R
     let mut nodes = Vec::new();
     // ② 真实节点：保持库内路径序（与 nodes() 同序）
     if !reals.is_empty() {
-        let sql = format!("SELECT id, path, title FROM notes WHERE id IN ({}) ORDER BY path", ph(reals.len()));
+        let sql = format!("SELECT id, path, title, mtime FROM notes WHERE id IN ({}) ORDER BY path", ph(reals.len()));
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(reals.iter().copied()), |r| {
-            let (id, path, title) = (r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?);
+            let (id, path, title, mtime) = (
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+            );
             let group = path.split('/').next().unwrap_or("").to_string();
-            Ok(GraphNode { id, path, title, group, dangling: false })
+            Ok(GraphNode { id, path, title, group, dangling: false, mtime, tags: Vec::new() })
         })?;
         nodes.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+        // 保留集内的真实节点统一贴标签（一次装全 tags 表 map，与节点同量级）
+        let tags = tag_map(conn)?;
+        for n in nodes.iter_mut().take_while(|n| !n.dangling) {
+            n.tags = tags.get(&n.id).cloned().unwrap_or_default();
+        }
     }
     // ③ 悬空假节点：按 (target,src) 行逐行建点（full_graph 的重复点行为），顺序 = 追加序
     if !fakes.is_empty() {
@@ -313,7 +350,7 @@ fn emit_subgraph(conn: &Connection, reals: &[i64], fakes: &[i64]) -> rusqlite::R
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(fakes.iter().copied()), |r| {
             let (target, id) = (r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
-            Ok(GraphNode { id, path: target.clone(), title: target, group: String::new(), dangling: true })
+            Ok(GraphNode { id, path: target.clone(), title: target, group: String::new(), dangling: true, mtime: 0, tags: Vec::new() })
         })?;
         nodes.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
     }
@@ -500,6 +537,33 @@ mod tests {
             "源笔记到悬空节点的边保留"
         );
     }
+
+    /// T-63：图谱节点带 mtime（毫秒）与库内标签；全量与 top-N 两条路都带；悬空假节点为 0/空
+    #[test]
+    fn graph_nodes_carry_mtime_and_tags() {
+        let dir = test_dir("graph-node-meta");
+        write(&dir, "t/a.md", "# 甲\n\n[[乙]] #项目 甲正文\n");
+        write(&dir, "t/b.md", "---\ntags: [项目, 阅读]\n---\n\n# 乙\n\n[[甲]]\n");
+        write(&dir, "t/c.md", "# 丙\n\n[[不存在的目标]]\n");
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        index::run(&app, &root, &index::scan(&dir), &[], None).unwrap();
+
+        let g = graph(&app, &root).unwrap();
+        let a = g.nodes.iter().find(|n| n.path == "t/a.md").unwrap();
+        assert!(a.mtime > 0, "真实节点带 mtime（毫秒）");
+        assert_eq!(a.tags, vec!["项目"], "行内 #标签 入图谱节点");
+        let b = g.nodes.iter().find(|n| n.path == "t/b.md").unwrap();
+        assert_eq!(b.tags, vec!["阅读", "项目"], "frontmatter tags 计入且按 SQLite 二进制字典序");
+        let fake = g.nodes.iter().find(|n| n.dangling).unwrap();
+        assert_eq!((fake.mtime, fake.tags.as_slice()), (0, &[][..]), "悬空假节点 mtime 0 / 无标签");
+
+        let top = top_graph(&app, &root, 100).unwrap();
+        let ta = top.nodes.iter().find(|n| n.path == "t/a.md").unwrap();
+        assert_eq!(ta.mtime, a.mtime, "top-N 路径同样带 mtime");
+        assert_eq!(ta.tags, vec!["项目"], "top-N 路径同样带标签");
+    }
+
 
     fn write(dir: &std::path::Path, rel: &str, body: &str) {
         let path = dir.join(rel);

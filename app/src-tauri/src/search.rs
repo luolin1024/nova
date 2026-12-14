@@ -21,6 +21,10 @@ pub struct SearchHit {
     pub snippet: String,
     /// bm25 取负：正分越高越相关（nova-mcp search_knowledge 的评分同源）
     pub score: f32,
+    /// 首处命中词在正文里的字符偏移（SRCH-FULL-02 跳转定位用；正文没命中 = 0）
+    pub offset: usize,
+    /// 首处命中的查询词原样（正文没命中 = 空串，前端只跳笔记不定位）
+    pub term: String,
 }
 
 #[derive(TS, Serialize)]
@@ -59,18 +63,28 @@ fn char_safe(s: &str, mut i: usize) -> usize {
     i
 }
 
-/// 摘录：从第一个命中词往前约 20 字节处起，取 90 个字符
-fn snippet_of(body: &str, query: &str) -> String {
+/// 摘录 + 命中定位（T-62 SRCH-FULL-02）：从第一个命中词往前约 20 字节处起，取 90 个字符；
+/// 返回（摘录, 命中词首的字符偏移, 命中词原样）。查询词剥引号再匹配（`"短语"` 同样落位）；
+/// 正文里找不到任何词 → 偏移 0、词空。大小写折叠可能变长，偏移按 body 的字符边界取齐。
+fn snippet_at(body: &str, query: &str) -> (String, usize, String) {
     let lower_body = body.to_lowercase();
-    let mut start = 0usize;
+    let mut hit_at = 0usize;
+    let mut term = String::new();
     for word in query.split_whitespace() {
-        if let Some(i) = lower_body.find(&word.to_lowercase()) {
-            start = char_safe(&lower_body, i);
+        let w = word.trim_matches('"');
+        if w.is_empty() {
+            continue;
+        }
+        if let Some(i) = lower_body.find(&w.to_lowercase()) {
+            hit_at = char_safe(body, i);
+            term = w.to_string();
             break;
         }
     }
-    let start = char_safe(body, start.saturating_sub(20));
-    body.get(start..).unwrap_or_default().chars().take(90).collect()
+    let snippet_start = char_safe(body, hit_at.saturating_sub(20));
+    let snippet = body.get(snippet_start..).unwrap_or_default().chars().take(90).collect();
+    let offset = body[..hit_at].chars().count();
+    (snippet, offset, term)
 }
 
 /// 全文搜索：查询分词成 FTS5 短语（OR 连接），按 bm25 取前 20。
@@ -95,24 +109,40 @@ fn search_shards() -> usize {
 /// 分片各取 top-K 后按 (bm25, rowid) 归并——SQLite 全量稳定排序的并列次序就是 rowid 序，
 /// 归并结果与单连接全量扫描零漂移（单测 `sharded_search_matches_full_scan` 钉住）。
 pub fn find_with_limit(app: &App, root: &str, query: &str, limit: usize) -> Res<Vec<SearchHit>> {
+    find_filtered(app, root, query, &[], limit)
+}
+
+/// 全文搜索（SRCH-KW-01）：`query` 是剥掉 tag:/path: 条件的搜索词（可带 `"短语"`，引号交给
+/// FTS5 短语语义）；`excl` 是 `-排除词`——以 FTS5 NOT 子句参与 MATCH（令牌级，正文含排除词
+/// 的行直接出局）。NOT 优先级高于 OR，正词组先括起来；有排除词时不用 tf-index 早停
+///（早停账目不含负词），走分片全量 walk，排序语义零漂移。
+pub fn find_filtered(app: &App, root: &str, query: &str, excl: &[String], limit: usize) -> Res<Vec<SearchHit>> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return Ok(vec![]);
     }
+    let excl = excl.iter().map(|e| e.trim()).filter(|e| !e.is_empty()).collect::<Vec<_>>();
     let words = app.tokenizer().query_terms(trimmed);
     if words.is_empty() {
         return Ok(vec![]);
     }
     let limit = limit.clamp(1, 50) as i64;
-    let match_query = words.join(" OR ");
+    let mut match_query = if words.len() > 1 { format!("({})", words.join(" OR ")) } else { words.join(" OR ") };
+    for e in &excl {
+        match_query = format!("({match_query}) NOT \"{}\"", e.replace('"', "\"\""));
+    }
     // tf-index 早停（V22）：单连接执行——FTS df 计数、term_tf 分带、页缓存都按「词 × 连接」
     // 驻留，走池轮换（with_read_par 每次取不同连接）会把缓存打散，1M 常见词实测 +150ms。
     // 任何账目疑点（stats 缺、词形不建账、对账不符、界打不开、预算超限）→ None/Err →
-    // 回退下方分片全量 walk——就是原实现，零漂移保底。
-    let early = app.db().with_read(root, |c| tf_candidates(c, &words, limit as usize));
-    let early = match early {
-        Ok(v) => v,
-        Err(_) => None, // 早停内部错误视同账目疑点，回退
+    // 回退下方分片全量 walk——就是原实现，零漂移保底。带排除词时直接回退（账目不含负词）。
+    let early = if excl.is_empty() {
+        let early = app.db().with_read(root, |c| tf_candidates(c, &words, limit as usize));
+        match early {
+            Ok(v) => v,
+            Err(_) => None, // 早停内部错误视同账目疑点，回退
+        }
+    } else {
+        None
     };
     if let Some(ranked) = early {
         TF_EARLY_STOP.fetch_add(1, Ordering::Relaxed);
@@ -121,6 +151,7 @@ pub fn find_with_limit(app: &App, root: &str, query: &str, limit: usize) -> Res<
             .with_read(root, |c| fetch_hits(c, &ranked, trimmed).map_err(|e| e.to_string()));
     }
     TF_FALLBACK.fetch_add(1, Ordering::Relaxed);
+
     app.db().with_read_par(root, search_shards(), |conns| {
         let Some((mn, mx)) = id_bounds(&conns[0])? else {
             return Ok(Vec::<SearchHit>::new());
@@ -197,11 +228,16 @@ fn fetch_hits(conn: &Connection, ranked: &[(i64, f64)], query: &str) -> rusqlite
     Ok(ranked
         .iter()
         .filter_map(|(id, score)| {
-            rows.remove(id).map(|(path, title, body)| SearchHit {
-                path,
-                title,
-                snippet: snippet_of(&body, query),
-                score: -*score as f32,
+            rows.remove(id).map(|(path, title, body)| {
+                let (snippet, offset, term) = snippet_at(&body, query);
+                SearchHit {
+                    path,
+                    title,
+                    snippet,
+                    score: -*score as f32,
+                    offset,
+                    term,
+                }
             })
         })
         .collect())
@@ -456,9 +492,10 @@ pub fn tag_notes(app: &App, root: &str, tag: &str) -> Res<TagNotes> {
 }
 
 #[tauri::command]
-pub async fn search(handle: tauri::AppHandle, root: String, query: String) -> Result<Vec<SearchHit>, String> {
+pub async fn search(handle: tauri::AppHandle, root: String, query: String, excl: Option<Vec<String>>) -> Result<Vec<SearchHit>, String> {
     state::authorize_root(&handle, &root)?;
-    state::blocking(handle, move |app| find(app, &root, &query)).await
+    let excl = excl.unwrap_or_default();
+    state::blocking(handle, move |app| find_filtered(app, &root, &query, &excl, 20)).await
 }
 
 #[tauri::command]
@@ -532,6 +569,38 @@ mod tests {
         // 越界钳制：0 也至少取 1 条，超大的取全部
         assert_eq!(find_with_limit(&app, &root, "关键词", 0).unwrap().len(), 1);
         assert_eq!(find_with_limit(&app, &root, "关键词", 999).unwrap().len(), 2);
+    }
+
+    /// SRCH-KW-01：-排除词以 FTS NOT 生效（令牌级）；无排除词时与 find 全等
+    #[test]
+    fn find_filtered_excludes_terms_at_fts_level() {
+        let (_dir, app, root) = vault(
+            "search-excl",
+            &[("a.md", "# 甲\n\n关键词在第一篇\n"), ("b.md", "# 乙\n\n关键词在第二篇，要排除\n")],
+        );
+        assert_eq!(find(&app, &root, "关键词").unwrap().len(), 2);
+        let got = find_filtered(&app, &root, "关键词", &["排除".into()], 20).unwrap();
+        assert_eq!(got.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), ["a.md"]);
+        assert_eq!(find_filtered(&app, &root, "关键词", &[], 20).unwrap().len(), 2, "无排除词与 find 全等");
+        assert!(find_filtered(&app, &root, "   ", &["排除".into()], 20).unwrap().is_empty(), "空搜索词照旧返回空");
+    }
+
+    /// SRCH-FULL-02：Hit 带命中偏移（字符计）与命中词原样，摘要照旧落在命中处
+    #[test]
+    fn search_hit_carries_offset_and_term() {
+        let body = format!("# 甲\n\n{}这里是要找的引文内容\n", "开头".repeat(60));
+        let (_dir, app, root) = vault("search-offset", &[("a.md", &body)]);
+        let hits = find(&app, &root, "引文").unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].term, "引文");
+        let at = body.find("引文").unwrap();
+        assert_eq!(hits[0].offset, body[..at].chars().count(), "偏移按字符计（前端字符串同口径）");
+        assert!(hits[0].snippet.contains("引文"), "摘要要落在命中处：{}", hits[0].snippet);
+        // 引号短语词同样落位（`"短语"` 语义沿既有 FTS5 口径）
+        let quoted = find(&app, &root, "\"引文\"").unwrap();
+        assert_eq!(quoted.len(), 1);
+        assert_eq!(quoted[0].term, "引文");
+        assert_eq!(quoted[0].offset, hits[0].offset);
     }
 
     #[test]
