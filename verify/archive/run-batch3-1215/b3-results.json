@@ -1,0 +1,241 @@
+{
+  "results": [
+    {
+      "n": "AC-1 消息通道入口打开插件视图",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-1 渠道类型恰五渠道",
+      "ok": true,
+      "e": "[\"feishu\",\"qq\",\"wecom\",\"mp\",\"wxpersonal\"]"
+    },
+    {
+      "n": "AC-1 wecom 仅发送徽标+说明卡+三字段",
+      "ok": true,
+      "e": "{\"badge\":true,\"guide\":\"企业微信管理后台「应用管理」创建应用：填企业 ID（corpid）、应用的 Secret 与 AgentId。当前为仅发送：收消息方向依赖企业微信的公网回调服务器，Nova 是纯本地应用、不引入第三方公网服务，所以暂不支持收；因此也还没有可回复的会话，发送管线已就绪。\",\"fields\":[\"通道名称\",\"企业 ID\",\"应用 Secret\",\"AgentId\"]}"
+    },
+    {
+      "n": "AC-1 mp 仅发送徽标+48h 说明",
+      "ok": true,
+      "e": "{\"badge\":true,\"guide\":\"公众号后台「设置与开发 → 基本配置」拿 AppID / AppSecret 填进来。当前为仅发送：收消息方向依赖公众号的公网服务器配置，Nova 是纯本地应用、不引入第三方公网服务，所以暂不支持收；客服消息也只能在用户 48 小时内互动过之后回复。\",\"fields\":[\"通道名称\",\"AppID\",\"AppSecret\"]}"
+    },
+    {
+      "n": "AC-1 wxpersonal 无徽标+桥字段",
+      "ok": true,
+      "e": "{\"badge\":false,\"guide\":\"需要在本机运行微信客户端和一个微信桥服务（WeChatFerry 类开源桥，Windows）。桥需提供三个 HTTP 接口：GET /ping、GET /messages?after=序号、POST /send；把桥地址填进来，鉴权 Token 可选。个人微信为非官方接口，存在账号风控风险，请自行评估后使用；桥未运行时无法连接。\",\"fields\":[\"通道名称\",\"桥地址\",\"Token（可选）\"]}"
+    },
+    {
+      "n": "AC-1 feishu/qq 无徽标（双向渠道）",
+      "ok": true,
+      "e": "{\"badge\":false,\"guide\":\"飞书开放平台创建企业自建应用，把 App ID / App Secret 填进来，并在「事件订阅」里选择「使用长连接接收事件」。收发都走官方长连接，不需要公网服务器。\",\"fields\":[\"通道名称\",\"App ID\",\"App Secret\"]}{\"badge\":false,\"guide\":\"QQ 开放平台创建机器人，把 AppID / AppSecret 填进来。收发走官方 WebSocket 网关，不需要公网服务器。\",\"fields\":[\"通道名称\",\"AppID\",\"AppSecret\"]}"
+    },
+    {
+      "n": "AC-2 无凭据=状态文案明确（未配置凭据）",
+      "ok": true,
+      "e": "\"未配置凭据\""
+    },
+    {
+      "n": "AC-2 飞书保存即测连接成功",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-2 飞书 WS 会话建立（status=已连接）",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-2 入站入库（msg_peers 映射）",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-2 AI 回复出站（飞书 /im/v1/messages 真往返）",
+      "ok": true,
+      "e": "{\"content\":\"{\\\"text\\\":\\\"收到你的消息了：这是批3验收内置模型的自动回复。\\\"}\",\"msg_type\":\"text\",\"receive_id\":\"oc-b3-1\"}"
+    },
+    {
+      "n": "AC-2 出站载荷=receive_id+文本（零采集形状）",
+      "ok": true,
+      "e": "{\"content\":\"{\\\"text\\\":\\\"收到你的消息了：这是批3验收内置模型的自动回复。\\\"}\",\"msg_type\":\"text\",\"receive_id\":\"oc-b3-1\"}"
+    },
+    {
+      "n": "AC-2 入站文本真到假模型（AI 环跑通）",
+      "ok": true,
+      "e": "AI 调用数=3"
+    },
+    {
+      "n": "AC-2 会话跟随 Agents 默认 runtime（内置 pi-sdk）",
+      "ok": true,
+      "e": "{\"created_at\":1797278161,\"id\":1,\"runtime\":null,\"title\":\"飞书验收 · ou-sender-b3\",\"updated_at\":1797278161}"
+    },
+    {
+      "n": "AC-2 QQ 保存即测连接成功",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-2 QQ WS 网关 Identify 后已连接",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-2 QQ 入站→AI→出站（/v2/users 往返）",
+      "ok": true,
+      "e": "{\"content\":\"收到你的消息了：这是批3验收内置模型的自动回复。\",\"msg_id\":\"qq-m-b3-1\",\"msg_seq\":2,\"msg_type\":0}"
+    },
+    {
+      "n": "AC-2 QQ 出站载荷（msg_id/msg_type/文本）",
+      "ok": true,
+      "e": "{\"content\":\"收到你的消息了：这是批3验收内置模型的自动回复。\",\"msg_id\":\"qq-m-b3-1\",\"msg_seq\":2,\"msg_type\":0}"
+    },
+    {
+      "n": "AC-2 QQ 入站文本真到假模型",
+      "ok": true,
+      "e": "AI 调用数=5"
+    },
+    {
+      "n": "AC-2 无凭据通道零网络（凭据类请求全来自 feishu-app-b3）",
+      "ok": true,
+      "e": "凭据类请求=2 陌生=[]"
+    },
+    {
+      "n": "AC-5 已存凭据不回显明文（面板空+Secret 为密码框）",
+      "ok": true,
+      "e": "[{\"label\":\"App ID\",\"value\":\"\",\"type\":\"text\"},{\"label\":\"App Secret\",\"value\":\"\",\"type\":\"password\"}]"
+    },
+    {
+      "n": "AC-5 msg_channels 投影无凭据字段",
+      "ok": true,
+      "e": "{\"channels\":[{\"configured\":false,\"created_at\":1797278154,\"enabled\":true,\"id\":\"nocred-b3\",\"kind\":\"feishu\",\"kind_label\":\"飞书机器人\",\"last_active_at\":null,\"name\":\"无凭据飞书\",\"status\":\"未配置凭据\"},{\"configured\":true,\"created_at\":1797278160,\"enabled\":true,\"id\":\"ch2\",\"kind\":\"feishu\",\"kind_label\":\"飞书机器人\",\"last_active_"
+    },
+    {
+      "n": "AC-5 set_settings 不回抹 channels（回归 A1 缺陷）",
+      "ok": true,
+      "e": "set=OK before=3 after=3 listed=[\"ch2\",\"ch3\",\"nocred-b3\"] disk=3"
+    },
+    {
+      "n": "实例 A 页面零 JS 错误",
+      "ok": true,
+      "e": "[]"
+    },
+    {
+      "n": "AC-3 企微卡出现（仅发送徽标）",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-3 企微驻留文案利他（仅发送+回调说明）",
+      "ok": true,
+      "e": "\"仅发送：回复可送达；收消息需公网回调服务器，本应用不引入第三方公网服务\""
+    },
+    {
+      "n": "AC-3 企微测试连接真往返假服务（env 缝）",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-3 企微 detect 请求落假服务（gettoken 带 corpid）",
+      "ok": true,
+      "e": "gettoken 命中=1"
+    },
+    {
+      "n": "AC-3 公众号卡出现（仅发送徽标）",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-3 公众号驻留文案利他",
+      "ok": true,
+      "e": "\"仅发送：回复可送达；收消息需公众号服务器配置（公网回调），本应用不引入第三方公网服务\""
+    },
+    {
+      "n": "AC-3 公众号测试连接真往返",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-4 桥保存即测连接（ping 往返）成功",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-4 桥会话真跑（status=已连接微信桥）",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-4 ping 带可选 Token 鉴权头",
+      "ok": true,
+      "e": "[{\"name\":\"BRIDGE\",\"method\":\"GET\",\"path\":\"/ping\",\"body\":\"\",\"auth\":\"Bearer bridge-tok-b3\",\"at\":1797278172781},{\"name\":\"BRIDGE\",\"method\":\"GET\",\"path\":\"/ping\",\"body\":\"\",\"auth\":\"Bearer bridge-tok-b3\",\"at\":1797278172810}]"
+    },
+    {
+      "n": "AC-4 桥入站入库（msg_peers 映射）",
+      "ok": true,
+      "e": ""
+    },
+    {
+      "n": "AC-4 桥发送方向真往返（/send）",
+      "ok": true,
+      "e": "{\"text\":\"收到你的消息了：这是批3验收内置模型的自动回复。\",\"to\":\"wxid-b3\"}"
+    },
+    {
+      "n": "AC-4 桥出站载荷+鉴权（to=入站 peer）",
+      "ok": true,
+      "e": "{\"text\":\"收到你的消息了：这是批3验收内置模型的自动回复。\",\"to\":\"wxid-b3\"}"
+    },
+    {
+      "n": "AC-4 桥入站文本真到假模型",
+      "ok": true,
+      "e": "AI 调用数=3"
+    },
+    {
+      "n": "发送方向前置：msg_peers 映射两行就位",
+      "ok": true,
+      "e": "conv=1 wc=ch1 mp=ch2"
+    },
+    {
+      "n": "AC-3 企微发送方向真往返+载荷字段",
+      "ok": true,
+      "e": "reply=OK body={\"agentid\":1000002,\"msgtype\":\"text\",\"text\":{\"content\":\"企微发送方向验收载荷\"},\"touser\":\"member-b3\"}"
+    },
+    {
+      "n": "AC-3 公众号发送方向真往返+载荷字段",
+      "ok": true,
+      "e": "reply=OK body={\"msgtype\":\"text\",\"text\":{\"content\":\"公众号发送方向验收载荷\"},\"touser\":\"openid-b3\"}"
+    },
+    {
+      "n": "AC-4 桥未运行=安装引导不裸抛",
+      "ok": true,
+      "e": "toast=true status=\"连接失败：未连上微信桥：微信桥连接失败：http://127.0.0.1:52087/ping: Connection Failed: Connect error: 由于目标计算机积极拒绝，无法连接。 (os error 10061)。请先在本机运行微信客户端与微信桥服务（WeChatFerry 类开源桥，Windows），再把桥地址（如 http://127.0.0.1:10086）填入凭据（"
+    },
+    {
+      "n": "AC-5 测试连接走 detect（桥 /ping 计数 +1）",
+      "ok": true,
+      "e": "ping 2 → 3"
+    },
+    {
+      "n": "AC-5 企微凭据同样不回显",
+      "ok": true,
+      "e": "[\"\",\"\",\"\"]"
+    },
+    {
+      "n": "AC-3 仅发送驻留无热循环（25s 空窗零请求）",
+      "ok": true,
+      "e": "wecom Δ=0 mp Δ=0"
+    },
+    {
+      "n": "AC-3 sidecar 无 MSG-DBG 错误日志",
+      "ok": true,
+      "e": "MSG-DBG 行数=0"
+    },
+    {
+      "n": "实例 B 页面零 JS 错误",
+      "ok": true,
+      "e": "[]"
+    }
+  ],
+  "notes": [],
+  "fatal": null
+}

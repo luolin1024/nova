@@ -1,0 +1,14 @@
+{
+  "offline": false,
+  "research": {
+    "engines": [
+      "duckduckgo"
+    ],
+    "searxng_url": "",
+    "provider": null,
+    "max_sub_questions": 5,
+    "max_sources": 10,
+    "tavily_base_url": "",
+    "brave_base_url": ""
+  }
+}

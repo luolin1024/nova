@@ -1,0 +1,122 @@
+{
+  "recent_vaults": [
+    "D:/Projects/2070/nova/verify/run-wavec-1214/vault"
+  ],
+  "last_vault": "D:/Projects/2070/nova/verify/run-wavec-1214/vault",
+  "mode": "journal",
+  "theme": "system",
+  "journal_folder": "journal",
+  "pages_folder": "pages",
+  "last_doc": {
+    "D:/Projects/2070/nova/verify/run-wavec-1214/vault": "pages/量子纠缠入门.md"
+  },
+  "sidebar_width": 272.0,
+  "panel_width": 304.0,
+  "show_props_top": false,
+  "shortcuts": {},
+  "version_stars": {},
+  "favorites": {},
+  "account": {
+    "api_base": "http://127.0.0.1:8787"
+  },
+  "mcp": {
+    "servers": [
+      {
+        "name": "nova-qa",
+        "transport": "stdio",
+        "command": "D:/navo-target-qa/debug/nova-mcp.exe",
+        "args": [
+          "--vault",
+          "D:/Projects/2070/nova/verify/run-wavec-1214/vault"
+        ],
+        "url": "",
+        "env": {
+          "NOVA_HOME": "dpapi:v1:AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAAfEkjHeTb/EO5j2Y4T6XQxQAAAAACAAAAAAADZgAAwAAAABAAAADgjc9FtYTUs8s9wu9/gK6cAAAAAASAAACgAAAAEAAAAJTgWiUTKxDJKPeUnUXO4CQ4AAAA059KRgP2sTqRytTrQFOfOn2WLa09sHImk+M2t0ug3ql2uv0LbWbsl8PacsB4isuxclvkM5mt0IAUAAAAonSqHp/2H9g+mlcdbagdI2E7LQ0="
+        },
+        "enabled": true,
+        "allowed_tools": {
+          "search_knowledge": "read"
+        },
+        "tool_hashes": {
+          "retrieve_context": "ffa5179da17c371457a98f6cfb4e25d20bb2d48a71f786461c8b9abe528507ad",
+          "list_knowledge_bases": "a34d40ce73e8e3ae8d8fabee6d3aa9cd7226552f691761a075ddab1288efb1c5",
+          "get_document": "895d149bd3b7a3d3848b287b8af45ce2108e979c40ec1ab2a7d55f11688e2dcc",
+          "list_projects": "5f8d54e819833ded89af5b082a3cbf2435f631e6469f39ac90f022208d93aa0f",
+          "get_project_context": "21859558653b8aa18b77a4f43700977fa8bda375ab3e5211ca41ab11b7027249",
+          "find_related": "e76f4a73b0540439d59094846dbd1113b6e20bbf204b8d5224d1d115920fbf91",
+          "search_knowledge": "f20cd760035c1b7ffbcdd1328e19585a5c281dc32c4c3a2c029a602655e97b7f"
+        }
+      }
+    ]
+  },
+  "ai_width": 344.0,
+  "delete_mode": "trash",
+  "delete_confirm": true,
+  "visible_types": [
+    "image",
+    "pdf",
+    "txt"
+  ],
+  "official_plugins": {},
+  "link_format": "wiki",
+  "paste_image_policy": "local",
+  "image_dir": "attachments",
+  "tab_layout": {
+    "D:/Projects/2070/nova/verify/run-wavec-1214/vault": {
+      "tabs": [
+        "pages/量子纠缠入门.md"
+      ],
+      "active": null,
+      "split": [],
+      "split_active": null
+    }
+  },
+  "left_pane": "files",
+  "open_links_in": "browser",
+  "crash_report": false,
+  "ai_connections": [
+    {
+      "id": "cmxmxxjtg",
+      "name": "wb-conn-1",
+      "base_url": "http://127.0.0.1:18130/v1",
+      "api_protocol": "openai"
+    }
+  ],
+  "ai_models": [
+    {
+      "id": "mmxmxxk89",
+      "connection_id": "cmxmxxjtg",
+      "kind": "chat",
+      "model": "wb-model-a",
+      "thinking": "low",
+      "ctx_limit": 16000
+    },
+    {
+      "id": "mmxmxxmp8",
+      "connection_id": "cmxmxxjtg",
+      "kind": "chat",
+      "model": "wb-target-model",
+      "thinking": "off",
+      "ctx_limit": 0
+    },
+    {
+      "id": "emxmxxuss",
+      "connection_id": "cmxmxxjtg",
+      "kind": "embed",
+      "model": "bge-m3",
+      "thinking": "off",
+      "ctx_limit": 0
+    }
+  ],
+  "active_chat_model_id": "mmxmxxmp8",
+  "active_embed_model_id": null,
+  "ai_profiles": [],
+  "active_profile_id": "default",
+  "editor_font_size": 17.0,
+  "editor_line_height": 1.85,
+  "editor_font_family": "",
+  "editor_dialog_preview": false,
+  "auto_update": true,
+  "update_source": "github",
+  "graph_prewarm": true
+}

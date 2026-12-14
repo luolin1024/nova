@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "id": "wavec-echo",
+  "name": "WaveC 回声",
+  "version": "1.0.0",
+  "entry": {
+    "type": "prompt",
+    "file": "prompts/main.md"
+  },
+  "inputs": [
+    {
+      "name": "content",
+      "label": "材料内容",
+      "type": "textarea"
+    },
+    {
+      "name": "material",
+      "label": "素材",
+      "type": "textarea"
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+import { Plugin, PluginKey } from "/node_modules/.vite/deps/@milkdown_kit_prose_state.js?v=52f4efc7";
+import { Decoration, DecorationSet } from "/node_modules/.vite/deps/@milkdown_kit_prose_view.js?v=52f4efc7";
+import { $prose } from "/node_modules/.vite/deps/@milkdown_kit_utils.js?v=52f4efc7";
+import { mdHrefTarget } from "/src/lib/assets.ts";
+/**
+* `[[双链]]`、行内 md 链接与 `#标签` 的所见即所得装饰（源码仍是原始文本）。
+* 双链：括号隐藏，目标（有别名时只显示别名）渲染为功能蓝文本，点击按目标名打开笔记；
+*       目标不在已知标题里 = 未解析，渲染为虚线 + 警告色。
+*       光标贴着某条双链时该链接显示原文（不隐藏括号）——隐藏括号会把 DOM 光标吸附进胶囊，
+*       续输的文字会落进链接里（N2）；移开光标即恢复所见即所得。
+* md 链接（ADR-058）：Milkdown 已把 `[文字](x.md)` 解析为 link mark——href 判库内 .md 时
+*       整段文字渲染为同款胶囊（brand 色、悬空虚线），点击与 [[ ]] 同一打开链路；
+*       http(s) 等外部链接保持既有 <a> 样式不装饰。
+* 标签：`#标签` 渲染为胶囊。
+* ponytail: 全文档文本扫描 O(n) 且每次视图更新重算（含纯选区事务），万级长文需改为增量装饰。
+*/
+const WIKI = /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g;
+/** 与 lib/links.ts 的 TAG_RE 同一语义（Rust 侧解析器一致）：# 前必须是空白或行首 */
+const TAG = /(?:^|\s)#([\p{L}\p{N}_/-]+)/gu;
+const key = new PluginKey("NOVA_WIKI_PILL");
+/** 每个编辑器实例的胶囊点击处理方（按视图登记）：主编辑器与多分屏各自一份，点击落在哪个视图就路由给谁 */
+const openHandlers = new Map();
+/** 已知笔记标题（小写），用来区分已解析 / 未解析链接 */
+let known = new Set();
+/** 视图创建后登记：胶囊点击后按标题打开目标笔记。分屏多实例互不串线（A2 根因修复：
+* 旧实现是数组 + 「最后一个登记的生效」，多窗格下会把主区点击路由给别的窗格的处理方） */
+export function setWikiOpenHandler(view, fn) {
+	openHandlers.set(view, fn);
+}
+export function setWikiTitles(titles) {
+	known = new Set(titles.map((t) => t.trim().toLowerCase()));
+	// 标题变化（如补全里新建了笔记）后让装饰重算：一次不改文档的事务即可
+	for (const v of openHandlers.keys()) v.dispatch(v.state.tr.setMeta(key, true));
+}
+/** 编辑器开始销毁时同步注销（视图与其处理方一并）。销毁本身是异步的，晚一步就可能把事务派发给上下文已经拆掉的视图 */
+export function forgetWikiView(view) {
+	openHandlers.delete(view);
+}
+function decorate(text, pos, out, sel) {
+	const links = [];
+	WIKI.lastIndex = 0;
+	for (let m = WIKI.exec(text); m; m = WIKI.exec(text)) {
+		const from = m.index;
+		const to = from + m[0].length;
+		const target = m[1].trim();
+		const alias = m[2];
+		links.push([from, to]);
+		// 光标贴着这条双链（正在编辑它）时不隐藏括号、不渲染胶囊：隐藏的 ]] 是 display:none，
+		// 浏览器会把贴边光标吸附进胶囊，续输的文字落进链接里（N2 根因）。编辑态显示原文，移开光标恢复所见即所得
+		if (sel && sel.from <= pos + to && sel.to >= pos + from) continue;
+		const resolved = known.has(target.split("#")[0].trim().toLowerCase());
+		const pillFrom = alias === undefined ? from + 2 : to - 2 - alias.length;
+		out.push(Decoration.inline(pos + from, pos + pillFrom, { class: "wiki-hide" }));
+		out.push(Decoration.inline(pos + to - 2, pos + to, { class: "wiki-hide" }));
+		if (pillFrom < to - 2) {
+			out.push(Decoration.inline(pos + pillFrom, pos + to - 2, {
+				class: resolved ? "wiki-pill" : "wiki-pill wiki-unresolved",
+				"data-target": target
+			}));
+		}
+	}
+	TAG.lastIndex = 0;
+	for (let m = TAG.exec(text); m; m = TAG.exec(text)) {
+		// Obsidian 语义：纯数字不是标签（#123 不算，#12a 算）
+		if (/^\p{N}+$/u.test(m[1])) continue;
+		const from = m.index + m[0].indexOf("#");
+		const to = from + 1 + m[1].length;
+		if (links.some(([a, b]) => from < b && to > a)) continue;
+		out.push(Decoration.inline(pos + from, pos + to, { class: "nova-tag" }));
+	}
+}
+/** 深度优先遍历文本节点；行内代码与代码块内不做装饰 */
+function walk(node, pos, inCode, out, sel) {
+	if (node.isText) {
+		// Milkdown 行内码的 mark 类型名是 inlineCode（parseDOM tag "code"）——只判 'code' 永远
+		// 不中，行内代码里的 [[…]] 会被误装饰成胶囊（ADR-045 编辑器侧缺口）
+		if (!node.text || inCode || node.marks.some((m) => m.type.name === "inlineCode")) return;
+		// ADR-058：link mark 的 href 指向库内 .md 时按双链胶囊装饰（整段文字一个胶囊，点击同链路）
+		const link = node.marks.find((m) => m.type.name === "link");
+		if (link) {
+			const target = mdHrefTarget(String(link.attrs.href ?? ""));
+			if (target) {
+				const resolved = known.has(target.split("#")[0].trim().toLowerCase());
+				out.push(Decoration.inline(pos, pos + node.nodeSize, {
+					class: resolved ? "wiki-pill" : "wiki-pill wiki-unresolved",
+					"data-target": target
+				}));
+			}
+			return;
+		}
+		decorate(node.text, pos, out, sel);
+		return;
+	}
+	const code = inCode || node.type.name === "code_block";
+	let off = pos + 1;
+	node.forEach((child) => {
+		walk(child, off, code, out, sel);
+		off += child.nodeSize;
+	});
+}
+function build(state) {
+	// 选区随装饰一起算（PM 每次视图更新都会重取 decorations，含纯选区事务）：编辑中的链接显示原文
+	const sel = {
+		from: state.selection.from,
+		to: state.selection.to
+	};
+	const decos = [];
+	// 顶层子节点从位置 0 起依次排开；每个节点的「开口」占 1 位，所以它的内容从 pos + 1 开始
+	let pos = 0;
+	state.doc.forEach((child) => {
+		walk(child, pos, false, decos, sel);
+		pos += child.nodeSize;
+	});
+	return DecorationSet.create(state.doc, decos);
+}
+/** mousedown 时刻命中的胶囊（A2 根因修复）：按下落进胶囊会把光标放进链接里，N2 的
+* 「光标贴着链接显示原文」规则随选区事务摘掉胶囊装饰 → span 被销毁 → mouseup/click 的
+* target 退化到 body，handleClick 里 closest('.wiki-pill') 永远扑空（双链点击失效）。
+* 所以在 mousedown 记下目标，click（mouseup 落点 ≈ down 落点才触发）时按记录路由。 */
+let pendingWiki = null;
+export const wikiDecorations = $prose(() => new Plugin({
+	key,
+	props: {
+		decorations: build,
+		handleDOMEvents: { mousedown: (view, event) => {
+			const name = (event.target?.closest?.(".wiki-pill"))?.dataset.target;
+			pendingWiki = name && openHandlers.has(view) ? {
+				view,
+				name
+			} : null;
+			return false;
+		} },
+		handleClick: (view) => {
+			const hit = pendingWiki;
+			pendingWiki = null;
+			if (!hit || hit.view !== view) return false;
+			const handler = openHandlers.get(view);
+			if (!handler) return false;
+			handler(hit.name);
+			return true;
+		}
+	}
+}));
+
+//# sourceMappingURL=data:application/json;base64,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QUFNLFFBQVMsTUFBTSxRQUErQixVQUFVLFlBQVksRUFBQyxFQUF5QixRQUFRO0dBQzVHLGNBQWMsUUFBUSxhQUFhLElBQUksSUFBSSxJQUFJO0lBQUU7SUFBTTtHQUFLLElBQUk7R0FDaEUsT0FBTztFQUNULEVBQ0Y7RUFDQSxjQUFhLFNBQVE7R0FDbkIsTUFBTSxNQUFNO0dBQ1osY0FBYztHQUNkLElBQUksQ0FBQyxPQUFPLElBQUksU0FBUyxNQUFNLE9BQU87R0FDdEMsTUFBTSxVQUFVLGFBQWEsSUFBSSxJQUFJO0dBQ3JDLElBQUksQ0FBQyxTQUFTLE9BQU87R0FDckIsUUFBUSxJQUFJLElBQUk7R0FDaEIsT0FBTztFQUNUO0NBQ0Y7QUFDRixDQUFDLENBQ0wiLCJuYW1lcyI6W10sInNvdXJjZXMiOlsiZWRpdG9yV2lraS50cyJdLCJ2ZXJzaW9uIjozLCJzb3VyY2VzQ29udGVudCI6WyJpbXBvcnQgdHlwZSB7IE5vZGUgYXMgUHJvc2VOb2RlIH0gZnJvbSAnQG1pbGtkb3duL2tpdC9wcm9zZS9tb2RlbCdcclxuaW1wb3J0IHsgUGx1Z2luLCBQbHVnaW5LZXksIHR5cGUgRWRpdG9yU3RhdGUgfSBmcm9tICdAbWlsa2Rvd24va2l0L3Byb3NlL3N0YXRlJ1xyXG5pbXBvcnQgeyBEZWNvcmF0aW9uLCBEZWNvcmF0aW9uU2V0LCB0eXBlIEVkaXRvclZpZXcgfSBmcm9tICdAbWlsa2Rvd24va2l0L3Byb3NlL3ZpZXcnXHJcbmltcG9ydCB7ICRwcm9zZSB9IGZyb20gJ0BtaWxrZG93bi9raXQvdXRpbHMnXHJcbmltcG9ydCB7IG1kSHJlZlRhcmdldCB9IGZyb20gJy4uL2xpYi9hc3NldHMnXHJcblxyXG4vKipcclxuICogYFtb5Y+M6ZO+XV1g44CB6KGM5YaFIG1kIOmTvuaOpeS4jiBgI+agh+etvmAg55qE5omA6KeB5Y2z5omA5b6X6KOF6aWw77yI5rqQ56CB5LuN5piv5Y6f5aeL5paH5pys77yJ44CCXHJcbiAqIOWPjOmTvu+8muaLrOWPt+makOiXj++8jOebruagh++8iOacieWIq+WQjeaXtuWPquaYvuekuuWIq+WQje+8iea4suafk+S4uuWKn+iDveiTneaWh+acrO+8jOeCueWHu+aMieebruagh+WQjeaJk+W8gOeslOiusO+8m1xyXG4gKiAgICAgICDnm67moIfkuI3lnKjlt7Lnn6XmoIfpopjph4wgPSDmnKrop6PmnpDvvIzmuLLmn5PkuLromZrnur8gKyDorablkYroibLjgIJcclxuICogICAgICAg5YWJ5qCH6LS0552A5p+Q5p2h5Y+M6ZO+5pe26K+l6ZO+5o6l5pi+56S65Y6f5paH77yI5LiN6ZqQ6JeP5ous5Y+377yJ4oCU4oCU6ZqQ6JeP5ous5Y+35Lya5oqKIERPTSDlhYnmoIflkLjpmYTov5vog7blm4rvvIxcclxuICogICAgICAg57ut6L6T55qE5paH5a2X5Lya6JC96L+b6ZO+5o6l6YeM77yITjLvvInvvJvnp7vlvIDlhYnmoIfljbPmgaLlpI3miYDop4HljbPmiYDlvpfjgIJcclxuICogbWQg6ZO+5o6l77yIQURSLTA1OO+8ie+8mk1pbGtkb3duIOW3suaKiiBgW+aWh+Wtl10oeC5tZClgIOino+aekOS4uiBsaW5rIG1hcmvigJTigJRocmVmIOWIpOW6k+WGhSAubWQg5pe2XHJcbiAqICAgICAgIOaVtOauteaWh+Wtl+a4suafk+S4uuWQjOasvuiDtuWbiu+8iGJyYW5kIOiJsuOAgeaCrOepuuiZmue6v++8ie+8jOeCueWHu+S4jiBbWyBdXSDlkIzkuIDmiZPlvIDpk77ot6/vvJtcclxuICogICAgICAgaHR0cChzKSDnrYnlpJbpg6jpk77mjqXkv53mjIHml6LmnIkgPGE+IOagt+W8j+S4jeijhemlsOOAglxyXG4gKiDmoIfnrb7vvJpgI+agh+etvmAg5riy5p+T5Li66IO25ZuK44CCXHJcbiAqIHBvbnl0YWlsOiDlhajmlofmoaPmlofmnKzmiavmj48gTyhuKSDkuJTmr4/mrKHop4blm77mm7TmlrDph43nrpfvvIjlkKvnuq/pgInljLrkuovliqHvvInvvIzkuIfnuqfplb/mlofpnIDmlLnkuLrlop7ph4/oo4XppbDjgIJcclxuICovXHJcblxyXG5jb25zdCBXSUtJID0gL1xcW1xcWyhbXlxcXXxcXG5dKykoPzpcXHwoW15cXF1cXG5dKykpP1xcXVxcXS9nXHJcbi8qKiDkuI4gbGliL2xpbmtzLnRzIOeahCBUQUdfUkUg5ZCM5LiA6K+t5LmJ77yIUnVzdCDkvqfop6PmnpDlmajkuIDoh7TvvInvvJojIOWJjeW/hemhu+aYr+epuueZveaIluihjOmmliAqL1xyXG5jb25zdCBUQUcgPSAvKD86XnxcXHMpIyhbXFxwe0x9XFxwe059Xy8tXSspL2d1XHJcblxyXG5jb25zdCBrZXkgPSBuZXcgUGx1Z2luS2V5KCdOT1ZBX1dJS0lfUElMTCcpXHJcbi8qKiDmr4/kuKrnvJbovpHlmajlrp7kvovnmoTog7blm4rngrnlh7vlpITnkIbmlrnvvIjmjInop4blm77nmbvorrDvvInvvJrkuLvnvJbovpHlmajkuI7lpJrliIblsY/lkIToh6rkuIDku73vvIzngrnlh7vokL3lnKjlk6rkuKrop4blm77lsLHot6/nlLHnu5nosIEgKi9cclxuY29uc3Qgb3BlbkhhbmRsZXJzID0gbmV3IE1hcDxFZGl0b3JWaWV3LCAobmFtZTogc3RyaW5nKSA9PiB2b2lkPigpXHJcbi8qKiDlt7Lnn6XnrJTorrDmoIfpopjvvIjlsI/lhpnvvInvvIznlKjmnaXljLrliIblt7Lop6PmnpAgLyDmnKrop6PmnpDpk77mjqUgKi9cclxubGV0IGtub3duID0gbmV3IFNldDxzdHJpbmc+KClcclxuXHJcbi8qKiDop4blm77liJvlu7rlkI7nmbvorrDvvJrog7blm4rngrnlh7vlkI7mjInmoIfpopjmiZPlvIDnm67moIfnrJTorrDjgILliIblsY/lpJrlrp7kvovkupLkuI3kuLLnur/vvIhBMiDmoLnlm6Dkv67lpI3vvJpcclxuICog5pen5a6e546w5piv5pWw57uEICsg44CM5pyA5ZCO5LiA5Liq55m76K6w55qE55Sf5pWI44CN77yM5aSa56qX5qC85LiL5Lya5oqK5Li75Yy654K55Ye76Lev55Sx57uZ5Yir55qE56qX5qC855qE5aSE55CG5pa577yJICovXHJcbmV4cG9ydCBmdW5jdGlvbiBzZXRXaWtpT3BlbkhhbmRsZXIodmlldzogRWRpdG9yVmlldywgZm46IChuYW1lOiBzdHJpbmcpID0+IHZvaWQpOiB2b2lkIHtcclxuICBvcGVuSGFuZGxlcnMuc2V0KHZpZXcsIGZuKVxyXG59XHJcblxyXG5leHBvcnQgZnVuY3Rpb24gc2V0V2lraVRpdGxlcyh0aXRsZXM6IHN0cmluZ1tdKSB7XHJcbiAga25vd24gPSBuZXcgU2V0KHRpdGxlcy5tYXAodCA9PiB0LnRyaW0oKS50b0xvd2VyQ2FzZSgpKSlcclxuICAvLyDmoIfpopjlj5jljJbvvIjlpoLooaXlhajph4zmlrDlu7rkuobnrJTorrDvvInlkI7orqnoo4XppbDph43nrpfvvJrkuIDmrKHkuI3mlLnmlofmoaPnmoTkuovliqHljbPlj69cclxuICBmb3IgKGNvbnN0IHYgb2Ygb3BlbkhhbmRsZXJzLmtleXMoKSkgdi5kaXNwYXRjaCh2LnN0YXRlLnRyLnNldE1ldGEoa2V5LCB0cnVlKSlcclxufVxyXG5cclxuLyoqIOe8lui+keWZqOW8gOWni+mUgOavgeaXtuWQjOatpeazqOmUgO+8iOinhuWbvuS4juWFtuWkhOeQhuaWueS4gOW5tu+8ieOAgumUgOavgeacrOi6q+aYr+W8guatpeeahO+8jOaZmuS4gOatpeWwseWPr+iDveaKiuS6i+WKoea0vuWPkee7meS4iuS4i+aWh+W3sue7j+aLhuaOieeahOinhuWbviAqL1xyXG5leHBvcnQgZnVuY3Rpb24gZm9yZ2V0V2lraVZpZXcodmlldzogRWRpdG9yVmlldykge1xyXG4gIG9wZW5IYW5kbGVycy5kZWxldGUodmlldylcclxufVxyXG5cclxuZnVuY3Rpb24gZGVjb3JhdGUodGV4dDogc3RyaW5nLCBwb3M6IG51bWJlciwgb3V0OiBEZWNvcmF0aW9uW10sIHNlbDogeyBmcm9tOiBudW1iZXI7IHRvOiBudW1iZXIgfSB8IG51bGwpIHtcclxuICBjb25zdCBsaW5rczogW251bWJlciwgbnVtYmVyXVtdID0gW11cclxuICBXSUtJLmxhc3RJbmRleCA9IDBcclxuICBmb3IgKGxldCBtID0gV0lLSS5leGVjKHRleHQpOyBtOyBtID0gV0lLSS5leGVjKHRleHQpKSB7XHJcbiAgICBjb25zdCBmcm9tID0gbS5pbmRleFxyXG4gICAgY29uc3QgdG8gPSBmcm9tICsgbVswXS5sZW5ndGhcclxuICAgIGNvbnN0IHRhcmdldCA9IG1bMV0udHJpbSgpXHJcbiAgICBjb25zdCBhbGlhcyA9IG1bMl1cclxuICAgIGxpbmtzLnB1c2goW2Zyb20sIHRvXSlcclxuICAgIC8vIOWFieagh+i0tOedgOi/meadoeWPjOmTvu+8iOato+WcqOe8lui+keWug++8ieaXtuS4jemakOiXj+aLrOWPt+OAgeS4jea4suafk+iDtuWbiu+8mumakOiXj+eahCBdXSDmmK8gZGlzcGxheTpub25l77yMXHJcbiAgICAvLyDmtY/op4jlmajkvJrmiorotLTovrnlhYnmoIflkLjpmYTov5vog7blm4rvvIznu63ovpPnmoTmloflrZfokL3ov5vpk77mjqXph4zvvIhOMiDmoLnlm6DvvInjgILnvJbovpHmgIHmmL7npLrljp/mlofvvIznp7vlvIDlhYnmoIfmgaLlpI3miYDop4HljbPmiYDlvpdcclxuICAgIGlmIChzZWwgJiYgc2VsLmZyb20gPD0gcG9zICsgdG8gJiYgc2VsLnRvID49IHBvcyArIGZyb20pIGNvbnRpbnVlXHJcbiAgICBjb25zdCByZXNvbHZlZCA9IGtub3duLmhhcyh0YXJnZXQuc3BsaXQoJyMnKVswXS50cmltKCkudG9Mb3dlckNhc2UoKSlcclxuICAgIGNvbnN0IHBpbGxGcm9tID0gYWxpYXMgPT09IHVuZGVmaW5lZCA/IGZyb20gKyAyIDogdG8gLSAyIC0gYWxpYXMubGVuZ3RoXHJcbiAgICBvdXQucHVzaChEZWNvcmF0aW9uLmlubGluZShwb3MgKyBmcm9tLCBwb3MgKyBwaWxsRnJvbSwgeyBjbGFzczogJ3dpa2ktaGlkZScgfSkpXHJcbiAgICBvdXQucHVzaChEZWNvcmF0aW9uLmlubGluZShwb3MgKyB0byAtIDIsIHBvcyArIHRvLCB7IGNsYXNzOiAnd2lraS1oaWRlJyB9KSlcclxuICAgIGlmIChwaWxsRnJvbSA8IHRvIC0gMikge1xyXG4gICAgICBvdXQucHVzaChcclxuICAgICAgICBEZWNvcmF0aW9uLmlubGluZShwb3MgKyBwaWxsRnJvbSwgcG9zICsgdG8gLSAyLCB7XHJcbiAgICAgICAgICBjbGFzczogcmVzb2x2ZWQgPyAnd2lraS1waWxsJyA6ICd3aWtpLXBpbGwgd2lraS11bnJlc29sdmVkJyxcclxuICAgICAgICAgICdkYXRhLXRhcmdldCc6IHRhcmdldCxcclxuICAgICAgICB9KSxcclxuICAgICAgKVxyXG4gICAgfVxyXG4gIH1cclxuICBUQUcubGFzdEluZGV4ID0gMFxyXG4gIGZvciAobGV0IG0gPSBUQUcuZXhlYyh0ZXh0KTsgbTsgbSA9IFRBRy5leGVjKHRleHQpKSB7XHJcbiAgICAvLyBPYnNpZGlhbiDor63kuYnvvJrnuq/mlbDlrZfkuI3mmK/moIfnrb7vvIgjMTIzIOS4jeeul++8jCMxMmEg566X77yJXHJcbiAgICBpZiAoL15cXHB7Tn0rJC91LnRlc3QobVsxXSkpIGNvbnRpbnVlXHJcbiAgICBjb25zdCBmcm9tID0gbS5pbmRleCArIG1bMF0uaW5kZXhPZignIycpXHJcbiAgICBjb25zdCB0byA9IGZyb20gKyAxICsgbVsxXS5sZW5ndGhcclxuICAgIGlmIChsaW5rcy5zb21lKChbYSwgYl0pID0+IGZyb20gPCBiICYmIHRvID4gYSkpIGNvbnRpbnVlXHJcbiAgICBvdXQucHVzaChEZWNvcmF0aW9uLmlubGluZShwb3MgKyBmcm9tLCBwb3MgKyB0bywgeyBjbGFzczogJ25vdmEtdGFnJyB9KSlcclxuICB9XHJcbn1cclxuXHJcbi8qKiDmt7HluqbkvJjlhYjpgY3ljobmlofmnKzoioLngrnvvJvooYzlhoXku6PnoIHkuI7ku6PnoIHlnZflhoXkuI3lgZroo4XppbAgKi9cclxuZnVuY3Rpb24gd2Fsayhub2RlOiBQcm9zZU5vZGUsIHBvczogbnVtYmVyLCBpbkNvZGU6IGJvb2xlYW4sIG91dDogRGVjb3JhdGlvbltdLCBzZWw6IHsgZnJvbTogbnVtYmVyOyB0bzogbnVtYmVyIH0gfCBudWxsKSB7XHJcbiAgaWYgKG5vZGUuaXNUZXh0KSB7XHJcbiAgICAvLyBNaWxrZG93biDooYzlhoXnoIHnmoQgbWFyayDnsbvlnovlkI3mmK8gaW5saW5lQ29kZe+8iHBhcnNlRE9NIHRhZyBcImNvZGVcIu+8ieKAlOKAlOWPquWIpCAnY29kZScg5rC46L+cXHJcbiAgICAvLyDkuI3kuK3vvIzooYzlhoXku6PnoIHph4znmoQgW1vigKZdXSDkvJrooqvor6/oo4XppbDmiJDog7blm4rvvIhBRFItMDQ1IOe8lui+keWZqOS+p+e8uuWPo++8iVxyXG4gICAgaWYgKCFub2RlLnRleHQgfHwgaW5Db2RlIHx8IG5vZGUubWFya3Muc29tZShtID0+IG0udHlwZS5uYW1lID09PSAnaW5saW5lQ29kZScpKSByZXR1cm5cclxuICAgIC8vIEFEUi0wNTjvvJpsaW5rIG1hcmsg55qEIGhyZWYg5oyH5ZCR5bqT5YaFIC5tZCDml7bmjInlj4zpk77og7blm4roo4XppbDvvIjmlbTmrrXmloflrZfkuIDkuKrog7blm4rvvIzngrnlh7vlkIzpk77ot6/vvIlcclxuICAgIGNvbnN0IGxpbmsgPSBub2RlLm1hcmtzLmZpbmQobSA9PiBtLnR5cGUubmFtZSA9PT0gJ2xpbmsnKVxyXG4gICAgaWYgKGxpbmspIHtcclxuICAgICAgY29uc3QgdGFyZ2V0ID0gbWRIcmVmVGFyZ2V0KFN0cmluZyhsaW5rLmF0dHJzLmhyZWYgPz8gJycpKVxyXG4gICAgICBpZiAodGFyZ2V0KSB7XHJcbiAgICAgICAgY29uc3QgcmVzb2x2ZWQgPSBrbm93bi5oYXModGFyZ2V0LnNwbGl0KCcjJylbMF0udHJpbSgpLnRvTG93ZXJDYXNlKCkpXHJcbiAgICAgICAgb3V0LnB1c2goXHJcbiAgICAgICAgICBEZWNvcmF0aW9uLmlubGluZShwb3MsIHBvcyArIG5vZGUubm9kZVNpemUsIHtcclxuICAgICAgICAgICAgY2xhc3M6IHJlc29sdmVkID8gJ3dpa2ktcGlsbCcgOiAnd2lraS1waWxsIHdpa2ktdW5yZXNvbHZlZCcsXHJcbiAgICAgICAgICAgICdkYXRhLXRhcmdldCc6IHRhcmdldCxcclxuICAgICAgICAgIH0pLFxyXG4gICAgICAgIClcclxuICAgICAgfVxyXG4gICAgICByZXR1cm5cclxuICAgIH1cclxuICAgIGRlY29yYXRlKG5vZGUudGV4dCwgcG9zLCBvdXQsIHNlbClcclxuICAgIHJldHVyblxyXG4gIH1cclxuICBjb25zdCBjb2RlID0gaW5Db2RlIHx8IG5vZGUudHlwZS5uYW1lID09PSAnY29kZV9ibG9jaydcclxuICBsZXQgb2ZmID0gcG9zICsgMVxyXG4gIG5vZGUuZm9yRWFjaChjaGlsZCA9PiB7XHJcbiAgICB3YWxrKGNoaWxkLCBvZmYsIGNvZGUsIG91dCwgc2VsKVxyXG4gICAgb2ZmICs9IGNoaWxkLm5vZGVTaXplXHJcbiAgfSlcclxufVxyXG5cclxuZnVuY3Rpb24gYnVpbGQoc3RhdGU6IEVkaXRvclN0YXRlKTogRGVjb3JhdGlvblNldCB7XHJcbiAgLy8g6YCJ5Yy66ZqP6KOF6aWw5LiA6LW3566X77yIUE0g5q+P5qyh6KeG5Zu+5pu05paw6YO95Lya6YeN5Y+WIGRlY29yYXRpb25z77yM5ZCr57qv6YCJ5Yy65LqL5Yqh77yJ77ya57yW6L6R5Lit55qE6ZO+5o6l5pi+56S65Y6f5paHXHJcbiAgY29uc3Qgc2VsID0geyBmcm9tOiBzdGF0ZS5zZWxlY3Rpb24uZnJvbSwgdG86IHN0YXRlLnNlbGVjdGlvbi50byB9XHJcbiAgY29uc3QgZGVjb3M6IERlY29yYXRpb25bXSA9IFtdXHJcbiAgLy8g6aG25bGC5a2Q6IqC54K55LuO5L2N572uIDAg6LW35L6d5qyh5o6S5byA77yb5q+P5Liq6IqC54K555qE44CM5byA5Y+j44CN5Y2gIDEg5L2N77yM5omA5Lul5a6D55qE5YaF5a655LuOIHBvcyArIDEg5byA5aeLXHJcbiAgbGV0IHBvcyA9IDBcclxuICBzdGF0ZS5kb2MuZm9yRWFjaChjaGlsZCA9PiB7XHJcbiAgICB3YWxrKGNoaWxkLCBwb3MsIGZhbHNlLCBkZWNvcywgc2VsKVxyXG4gICAgcG9zICs9IGNoaWxkLm5vZGVTaXplXHJcbiAgfSlcclxuICByZXR1cm4gRGVjb3JhdGlvblNldC5jcmVhdGUoc3RhdGUuZG9jLCBkZWNvcylcclxufVxyXG5cclxuLyoqIG1vdXNlZG93biDml7bliLvlkb3kuK3nmoTog7blm4rvvIhBMiDmoLnlm6Dkv67lpI3vvInvvJrmjInkuIvokL3ov5vog7blm4rkvJrmiorlhYnmoIfmlL7ov5vpk77mjqXph4zvvIxOMiDnmoRcclxuICog44CM5YWJ5qCH6LS0552A6ZO+5o6l5pi+56S65Y6f5paH44CN6KeE5YiZ6ZqP6YCJ5Yy65LqL5Yqh5pGY5o6J6IO25ZuK6KOF6aWwIOKGkiBzcGFuIOiiq+mUgOavgSDihpIgbW91c2V1cC9jbGljayDnmoRcclxuICogdGFyZ2V0IOmAgOWMluWIsCBib2R577yMaGFuZGxlQ2xpY2sg6YeMIGNsb3Nlc3QoJy53aWtpLXBpbGwnKSDmsLjov5zmiZHnqbrvvIjlj4zpk77ngrnlh7vlpLHmlYjvvInjgIJcclxuICog5omA5Lul5ZyoIG1vdXNlZG93biDorrDkuIvnm67moIfvvIxjbGlja++8iG1vdXNldXAg6JC954K5IOKJiCBkb3duIOiQveeCueaJjeinpuWPke+8ieaXtuaMieiusOW9lei3r+eUseOAgiAqL1xyXG5sZXQgcGVuZGluZ1dpa2k6IHsgdmlldzogRWRpdG9yVmlldzsgbmFtZTogc3RyaW5nIH0gfCBudWxsID0gbnVsbFxyXG5cclxuZXhwb3J0IGNvbnN0IHdpa2lEZWNvcmF0aW9ucyA9ICRwcm9zZShcclxuICAoKSA9PlxyXG4gICAgbmV3IFBsdWdpbih7XHJcbiAgICAgIGtleSxcclxuICAgICAgcHJvcHM6IHtcclxuICAgICAgICBkZWNvcmF0aW9uczogYnVpbGQsXHJcbiAgICAgICAgaGFuZGxlRE9NRXZlbnRzOiB7XHJcbiAgICAgICAgICBtb3VzZWRvd246ICh2aWV3LCBldmVudCkgPT4ge1xyXG4gICAgICAgICAgICBjb25zdCBuYW1lID0gKChldmVudC50YXJnZXQgYXMgSFRNTEVsZW1lbnQgfCBudWxsKT8uY2xvc2VzdD8uKCcud2lraS1waWxsJykgYXMgSFRNTEVsZW1lbnQgfCBudWxsKT8uZGF0YXNldC50YXJnZXRcclxuICAgICAgICAgICAgcGVuZGluZ1dpa2kgPSBuYW1lICYmIG9wZW5IYW5kbGVycy5oYXModmlldykgPyB7IHZpZXcsIG5hbWUgfSA6IG51bGxcclxuICAgICAgICAgICAgcmV0dXJuIGZhbHNlXHJcbiAgICAgICAgICB9LFxyXG4gICAgICAgIH0sXHJcbiAgICAgICAgaGFuZGxlQ2xpY2s6IHZpZXcgPT4ge1xyXG4gICAgICAgICAgY29uc3QgaGl0ID0gcGVuZGluZ1dpa2lcclxuICAgICAgICAgIHBlbmRpbmdXaWtpID0gbnVsbFxyXG4gICAgICAgICAgaWYgKCFoaXQgfHwgaGl0LnZpZXcgIT09IHZpZXcpIHJldHVybiBmYWxzZVxyXG4gICAgICAgICAgY29uc3QgaGFuZGxlciA9IG9wZW5IYW5kbGVycy5nZXQodmlldylcclxuICAgICAgICAgIGlmICghaGFuZGxlcikgcmV0dXJuIGZhbHNlXHJcbiAgICAgICAgICBoYW5kbGVyKGhpdC5uYW1lKVxyXG4gICAgICAgICAgcmV0dXJuIHRydWVcclxuICAgICAgICB9LFxyXG4gICAgICB9LFxyXG4gICAgfSksXHJcbilcclxuIl19

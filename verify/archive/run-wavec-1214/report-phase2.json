@@ -1,0 +1,52 @@
+[
+  {
+    "n": "AC-C1a 窗口打开（prod 壳，nova:// renderer）",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-C1b 已切到参数指定库（库目录出现 vault-c 笔记）",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-C1c 第二实例单实例锁自退",
+    "ok": true,
+    "e": "code=0 耗时=3744ms"
+  },
+  {
+    "n": "AC-C1d 进程数不增（首实例独占）",
+    "ok": true,
+    "e": "前=6 后=6（含首实例子进程）"
+  },
+  {
+    "n": "AC-C1e CDP 页目标仍 1 个",
+    "ok": true,
+    "e": "pages=1"
+  },
+  {
+    "n": "AC-C1f 文件在最后聚焦窗口打开",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-C2a 同目录文件一：路由到既有窗",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-C2b 同目录文件二：同窗（窗口数=1，CDP 页=1）",
+    "ok": true,
+    "e": "windows=1 pages=1"
+  },
+  {
+    "n": "AC-C2c 不同目录：新窗打开（窗口数=2，CDP 页=2，新窗切到 vault-d）",
+    "ok": true,
+    "e": "windows=2 pages=2 newWin=true"
+  },
+  {
+    "n": "AC-C3 installer.nsh 静态核（reg 键/卸载清理/%1 引号）",
+    "ok": true,
+    "e": "{\"文件右键 HKCU\\\\Software\\\\Classes\\\\*\\\\shell\":true,\"目录右键 HKCU\\\\Software\\\\Classes\\\\Directory\\\\shell\":true,\"安装段 %1 带引号\":true,\"卸载段 DeleteRegKey 清两键\":true}"
+  }
+]

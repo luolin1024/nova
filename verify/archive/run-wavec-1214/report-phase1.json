@@ -1,0 +1,172 @@
+[
+  {
+    "n": "AC-W1a 顶栏「工作流」按钮在位",
+    "ok": true,
+    "e": "text=工作流"
+  },
+  {
+    "n": "AC-W1b 旧「定时任务」入口已消失",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W1c 工作流视图打开（标题=工作流）",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W1d 设置弹窗无「技能编排」sub-tab",
+    "ok": true,
+    "e": "命中数=0"
+  },
+  {
+    "n": "AC-W5a 旧编排出现在工作流列表",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W5b runtime 字段保留进节点 params",
+    "ok": true,
+    "e": "params={\"params\":{\"topic\":\"量子纠缠\"},\"runtime\":\"cli:darwin-1\",\"skill\":\"knowledge-summary\"}"
+  },
+  {
+    "n": "AC-W5c 好定义 json 已删",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W5d 坏 json 保留",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W5e 坏 json 不炸启动（视图仍可交互）",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W2a 工作流已保存并列出",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W2b 定义=manual 触发 + 两个 skill_step（含输出名）",
+    "ok": true,
+    "e": "nodes=[\"manual_trigger:\",\"skill_step:sum\",\"skill_step:final\"]"
+  },
+  {
+    "n": "AC-W2b2 内置技能输入参数落定义（params.params JSON 含 topic）",
+    "ok": true,
+    "e": "n2.params={\"params\":\"{\\\"topic\\\":\\\"量子纠缠速览\\\"}\",\"skill\":\"knowledge-summary\"}"
+  },
+  {
+    "n": "AC-W2c 运行完成（manual 触发）",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W2d 步骤实时状态（引擎端状态机 created/running→completed 全采样到）",
+    "ok": true,
+    "e": "seen=running,completed"
+  },
+  {
+    "n": "AC-W2d2 运行中节点日志逐步落库（前步成功即出现）",
+    "ok": true,
+    "e": "已完成步骤=1/2（运行未结束时采样）"
+  },
+  {
+    "n": "AC-W2e 节点日志三节点全成功",
+    "ok": true,
+    "e": "states=succeeded,succeeded,succeeded"
+  },
+  {
+    "n": "AC-W2f 声明式技能参数进提示词（wavec-echo content 字面值 → 请求体；内置技能未声明 inputs=参数留档不渲染）",
+    "ok": true,
+    "e": "chat 请求数=2"
+  },
+  {
+    "n": "AC-W2g {{sum}} 模板解析：上一步产出进入下一步请求（wavec-echo 声明式参数）",
+    "ok": true,
+    "e": "chat 请求数=2"
+  },
+  {
+    "n": "AC-W2h 执行历史区有记录",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W2i 节点日志上屏（展开可见）",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W4a mcp_tool 节点工作流运行完成",
+    "ok": true,
+    "e": "连接态=ready: err="
+  },
+  {
+    "n": "AC-W4b Hub 工具回显输出（命中种子笔记）",
+    "ok": true,
+    "e": "out={\"text\":\"{\\n  \\\"count\\\": 1,\\n  \\\"hits\\\": [\\n    {\\n      \\\"path\\\": \\\"pages/量子纠缠入门.md\\\",\\n      \\\"score\\\": 3.2637362892273813e-6,\\n      \\\"snippet\\\": \\\"# 量子纠缠入门\\\\n\\\\n量子纠缠是两个粒子共享同一量子态的现象，测量其一立刻影响另一个的测量结"
+  },
+  {
+    "n": "AC-W3a script 节点（fetch+readability）工作流完成",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W3b 结构化输出：readability 正文入输出（title+markdown）",
+    "ok": true,
+    "e": "out={\"excerpt\":\"波函数坍缩现场记录：实验组在低温腔内观测到纠缠对自旋反相关，置信度 5σ。\",\"htmlLen\":258,\"mdLen\":102,\"status\":200,\"title\":\"量子纠缠实验观察\"}"
+  },
+  {
+    "n": "AC-W3c {{prev.output}} 进下一步请求（正文标记出现且模板已解析）",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-W3d 未加白名单域名被拒（错误文案含「白名单」）",
+    "ok": true,
+    "e": "state=failed err=fetch 域名不在白名单：127.0.0.1"
+  },
+  {
+    "n": "AC-W3e 超时帽生效（脚本被终止，节点失败）",
+    "ok": true,
+    "e": "state=failed err=Error: Script execution timed out after 30000ms"
+  },
+  {
+    "n": "AC-F1a 两个选填输入在位",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-F1b 利他说明句在位",
+    "ok": true,
+    "e": ""
+  },
+  {
+    "n": "AC-F1c 假飞书收到恰 3 字段（content/version/created_at）",
+    "ok": true,
+    "e": "fields={\"content\":\"Wave C 验收反馈：工作流引擎顺畅，右键集成符合预期。\",\"created_at\":\"2026-12-14 18:26:26\",\"version\":\"0.1.0\"}"
+  },
+  {
+    "n": "AC-F1d 队列已清空（送达即剔行）",
+    "ok": true,
+    "e": "outbox="
+  },
+  {
+    "n": "AC-F2a 填称呼+邮箱 → 假服务收到 5 字段（含中文键称呼/邮箱）",
+    "ok": true,
+    "e": "fields={\"content\":\"带联系方式的反馈。\",\"created_at\":\"2026-12-14 18:26:27\",\"version\":\"0.1.0\",\"称呼\":\"小明\",\"邮箱\":\"wavec@example.com\"}"
+  },
+  {
+    "n": "AC-F2b 邮箱无 @ → 错误 toast",
+    "ok": true,
+    "e": "status区=[\"日志流·索引就绪·已保存Ctrl+K 搜索 · Ctrl+\\\\ 日志/知识库 · Ctrl+Shift+Enter 专注\",\"提交失败，请稍后重试\"]"
+  },
+  {
+    "n": "AC-F2c 坏邮箱不入队（outbox 无新行，假服务无该内容记录）",
+    "ok": true,
+    "e": "outbox= hits=3 badEnqueued=false"
+  }
+]

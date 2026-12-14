@@ -1,0 +1,18 @@
+{
+  "enabled": {
+    "knowledge-review": true,
+    "knowledge-organize": true,
+    "knowledge-summary": true,
+    "knowledge-writing": true,
+    "knowledge-link": true,
+    "knowledge-research": true
+  },
+  "versions": {
+    "knowledge-link": "1.1.0",
+    "knowledge-research": "1.1.0",
+    "knowledge-organize": "1.1.0",
+    "knowledge-review": "1.1.0",
+    "knowledge-summary": "1.1.0",
+    "knowledge-writing": "1.1.0"
+  }
+}
