@@ -1,0 +1,45 @@
+"b/requirement/1214-/345/205/255/351/241/271/344/277/256/345/244/215-/347/241/256/350/256/244/345/215/225.md"
+  7733330592388f8f 71-81
+app/src/components/FeedbackDialog.tsx
+  7733330592388f8f 7,58,64-70
+app/src/components/HomeView.tsx
+  7733330592388f8f 351-352,361-362
+app/src/plugins/official.hub/HubView.tsx
+  7733330592388f8f 17,74-76,128,131,136,163,168,184-202,204,209,247-248,251-256,259
+desktop/src/main/index.ts
+  7733330592388f8f 58,63-66,68-71
+desktop/src/main/loopback.ts
+  7733330592388f8f 42-45
+desktop/src/main/openPaths.test.ts
+  7733330592388f8f 33-45
+desktop/src/main/openPaths.ts
+  7733330592388f8f 18,20,34-36
+TASKS.md
+  7733330592388f8f 131
+verify/e2e/helpers.ts
+  7733330592388f8f 69-71,74
+verify/e2e/probe-pop-edit.spec.ts
+  7733330592388f8f 1-52
+verify/e2e/s34-hub-shell.spec.ts
+  7733330592388f8f 1-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "6adb958aaf03464c7fd524b130ac5e9be04e3a32",
+  "prompts": {
+    "7733330592388f8f": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27201-7be7-74cf-8aff-70c84a22419d",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 368,
+      "total_deletions": 0,
+      "accepted_lines": 368,
+      "overriden_lines": 0
+    }
+  }
+}
