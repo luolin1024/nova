@@ -14,7 +14,7 @@ import {
   type HubItem,
   type HubSource,
 } from '../../lib/hub'
-import { toast } from '../../lib/store'
+import { cls, toast } from '../../lib/store'
 
 /**
  * 信息中心视图（T-27）：RSS / GitHub 源的配置（源 / 频率 / 目标目录）+「立即拉取」+ 定时拉取。
@@ -71,8 +71,9 @@ export function HubView({ root }: { root: string }) {
   const [sources, setSources] = useState<HubSource[] | null>(null)
   const [pulling, setPulling] = useState(false)
   const [summary, setSummary] = useState('')
-  const [draft, setDraft] = useState<{ kind: HubSource['kind']; url: string; folder: string; minutes: number }>({
-    kind: 'rss',
+  // 容器壳（T-107 批3）：页签决定源类型，RSS / GitHub 各管各的清单与空态
+  const [tab, setTab] = useState<HubSource['kind']>('rss')
+  const [draft, setDraft] = useState<{ url: string; folder: string; minutes: number }>({
     url: '',
     folder: '收集箱',
     minutes: 30,
@@ -124,15 +125,15 @@ export function HubView({ root }: { root: string }) {
   const addSource = () => {
     const url = draft.url.trim()
     if (!url) {
-      toast(draft.kind === 'rss' ? '请填写 RSS 订阅地址' : '请填写仓库（owner/repo）')
+      toast(tab === 'rss' ? '请填写 RSS 订阅地址' : '请填写仓库（owner/repo）')
       return
     }
-    if (draft.kind === 'rss' && !/^https:\/\//i.test(url)) {
+    if (tab === 'rss' && !/^https:\/\//i.test(url)) {
       toast('RSS 源需以 https:// 开头')
       return
     }
     const [src] = parseSources([
-      { id: Date.now().toString(36), kind: draft.kind, url, folder: draft.folder, minutes: draft.minutes },
+      { id: Date.now().toString(36), kind: tab, url, folder: draft.folder, minutes: draft.minutes },
     ])
     if (!src) {
       toast('订阅源格式不对：检查地址后重试')
@@ -159,11 +160,12 @@ export function HubView({ root }: { root: string }) {
     }
   }
 
+  const tabSources = (sources ?? []).filter(s => s.kind === tab)
   return (
     <div className="mx-auto max-w-measure px-7.5 pb-30 pt-8.5" aria-label="信息中心视图">
       <div className="mb-4 flex items-baseline gap-3">
         <h2 className="text-headline font-semibold text-ink">信息中心</h2>
-        {sources && <span className="text-small text-faint">{sources.length} 个订阅源</span>}
+        {sources && <span className="text-small text-faint">{tabSources.length} 个{tab === 'rss' ? 'RSS' : 'GitHub'}源</span>}
         <span className="flex-1" />
         <button
           type="button"
@@ -179,22 +181,32 @@ export function HubView({ root }: { root: string }) {
       </p>
       {summary && <p className="mb-4 text-caption text-muted">{summary}</p>}
 
-      {/* 新建源表单 */}
-      <div className="mb-4 rounded-md border border-line bg-panel p-3" aria-label="添加订阅源">
-        <div className="mb-2 flex flex-wrap gap-2">
-          <select
-            value={draft.kind}
-            aria-label="源类型"
-            onChange={e => setDraft(d => ({ ...d, kind: e.target.value as HubSource['kind'] }))}
-            className="rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
+      {/* 页签壳（T-107 批3）：RSS / GitHub 分签，签内原功能不变 */}
+      <div role="tablist" aria-label="信息中心页签" className="mb-3 flex gap-1 border-b border-line-soft">
+        {(['rss', 'github'] as const).map(k => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+            className={cls(
+              '-mb-px rounded-t-md border-b-2 px-3 py-1.5 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
+              tab === k ? 'border-accent font-medium text-accent-ink' : 'border-transparent text-muted hover:text-ink',
+            )}
           >
-            <option value="rss">RSS</option>
-            <option value="github">GitHub</option>
-          </select>
+            {k === 'rss' ? 'RSS' : 'GitHub'}
+          </button>
+        ))}
+      </div>
+
+      {/* 新建源表单 */}
+      <div className="mb-4 rounded-md border border-line bg-panel p-3" aria-label={`添加${tab === 'rss' ? 'RSS' : 'GitHub'}源`}>
+        <div className="mb-2 flex flex-wrap gap-2">
           <input
             value={draft.url}
             aria-label="订阅地址"
-            placeholder={draft.kind === 'rss' ? 'https://example.com/feed.xml' : 'owner/repo（公开仓库）'}
+            placeholder={tab === 'rss' ? 'https://example.com/feed.xml' : 'owner/repo（公开仓库）'}
             onChange={e => setDraft(d => ({ ...d, url: e.target.value }))}
             className="min-w-40 flex-1 rounded-sm border border-line bg-paper px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
           />
@@ -232,15 +244,19 @@ export function HubView({ root }: { root: string }) {
         </div>
       </div>
 
-      {/* 源清单 */}
-      <h3 className="mb-2 text-small font-medium text-muted">订阅源</h3>
+      {/* 源清单（按页签过滤；空态给下一步动作） */}
+      <h3 className="mb-2 text-small font-medium text-muted">{tab === 'rss' ? 'RSS 订阅源' : 'GitHub 仓库'}</h3>
       {sources === null ? (
         <p className="text-small text-faint">加载中…</p>
-      ) : sources.length === 0 ? (
-        <p className="text-small text-faint">还没有订阅源。加一个 RSS 或 GitHub 公开仓库，新内容会自动收进知识库。</p>
+      ) : tabSources.length === 0 ? (
+        <p className="text-small text-faint">
+          {tab === 'rss'
+            ? '还没有 RSS 订阅。贴上订阅地址，新文章会自动收进知识库——不用再逐个网站翻更新。'
+            : '还没有 GitHub 仓库订阅。填 owner/repo，Release 与 Issue 有新动静就送进知识库，不用盯着仓库页刷新。'}
+        </p>
       ) : (
         <ul className="flex flex-col gap-1.5">
-          {sources.map(s => (
+          {tabSources.map(s => (
             <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-sm border border-line bg-panel px-3 py-2">
               <span className="rounded-full border border-line bg-paper px-2 py-0.5 text-caption text-muted">{s.kind === 'rss' ? 'RSS' : 'GitHub'}</span>
               <span className="min-w-0 flex-1 truncate text-small font-medium text-ink" title={s.url}>{s.name}</span>

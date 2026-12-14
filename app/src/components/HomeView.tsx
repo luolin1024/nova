@@ -348,7 +348,8 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, metas, aiConvs, onOp
                         disabled={i === 0}
                         onClick={() => move(id, -1)}
                         aria-label={`上移${titles.get(id)}`}
-                        className="flex-none px-1 text-caption text-muted disabled:opacity-40 hover:text-accent-ink"
+                        title={`上移「${titles.get(id)}」`}
+                        className="flex h-7 w-7 flex-none items-center justify-center rounded-xs text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-line-soft hover:text-accent-ink disabled:pointer-events-none disabled:opacity-40"
                       >
                         ↑
                       </button>
@@ -357,7 +358,8 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, metas, aiConvs, onOp
                         disabled={i === cfg.order.length - 1}
                         onClick={() => move(id, 1)}
                         aria-label={`下移${titles.get(id)}`}
-                        className="flex-none px-1 text-caption text-muted disabled:opacity-40 hover:text-accent-ink"
+                        title={`下移「${titles.get(id)}」`}
+                        className="flex h-7 w-7 flex-none items-center justify-center rounded-xs text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-line-soft hover:text-accent-ink disabled:pointer-events-none disabled:opacity-40"
                       >
                         ↓
                       </button>

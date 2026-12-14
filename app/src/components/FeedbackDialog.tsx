@@ -4,7 +4,7 @@ import { toast } from '../lib/store'
 import { FloatCard } from './FloatCard'
 
 /**
- * 反馈浮层（FloatCard 原语，点外 / Esc 关）：一个多行输入 + 一个「提交」，没有别的。
+ * 反馈浮层（FloatCard 原语，点外 / Esc 关）：多行输入（上限 2000 字）+ 显式 ✕ + 「提交」。
  * 提交进本地队列即回执（离线先入队，联网自动补送），飞书送达在 Rust 侧（feishu.rs）。
  * 输入为空禁提交；提交中禁用防重复。
  */
@@ -34,19 +34,40 @@ export function FeedbackDialog({ onClose }: { onClose(): void }) {
   return (
     <FloatCard labelledBy="nova-feedback-title" onClose={onClose}>
       <div className="px-5 pb-1 pt-4">
-        <h2 id="nova-feedback-title" className="text-title font-semibold text-ink">
-          快速反馈
-        </h2>
+        <div className="flex items-center justify-between">
+          <h2 id="nova-feedback-title" className="text-title font-semibold text-ink">
+            快速反馈
+          </h2>
+          <button
+            type="button"
+            aria-label="关闭"
+            title="关闭"
+            onClick={onClose}
+            className="flex h-6 w-6 items-center justify-center rounded-xs text-muted hover:bg-line-soft hover:text-ink"
+          >
+            <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
         <textarea
           ref={ta}
           aria-labelledby="nova-feedback-title"
           rows={4}
           value={desc}
+          maxLength={2000}
           onChange={e => setDesc(e.target.value)}
           placeholder="遇到了什么问题，或想改进什么（必填）"
           spellCheck={false}
           className="mt-3 w-full resize-y rounded-sm border border-line bg-panel px-2 py-1.5 text-body text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
         />
+        {desc.length >= 1800 && (
+          <p className="mt-1 text-caption text-faint" aria-live="polite">
+            {desc.length >= 2000
+              ? '已到 2000 字上限——把核心问题写在最前面，更多细节可以分几条提交'
+              : `还可输入 ${2000 - desc.length} 字`}
+          </p>
+        )}
         {/* 选填联系方式（T-117）：留了才随反馈带上，方便回访；空则载荷不含该字段 */}
         <div className="mt-2 flex gap-2">
           <input

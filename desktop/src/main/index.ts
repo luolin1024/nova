@@ -55,14 +55,20 @@ else {
   // 首实例——LaunchServices 不会为已运行实例再开第二个进程，这里就是唯一收口）
   app.on('open-file', (e, p) => void routeOpenPaths(openPathsFromArgv([p], process.execPath)))
   app.on('second-instance', (_e, argv) => {
-    void routeOpenPaths(openPathsFromArgv(argv, process.execPath))
+    void routeOpenPaths(openPathsFromArgv(argv, process.execPath, __filename))
     const e = focusedEntry()
     if (e) focusWin(e.win)
   })
 }
-/** 冷启动 argv 路径：窗口未就绪时先积压，首个窗口载入完成即路由 */
-const pendingOpenPaths: OpenPaths[] = [openPathsFromArgv(process.argv.slice(1), process.execPath)]
+/** 冷启动 argv 路径：窗口未就绪时先积压，首个窗口载入完成即路由。
+ * 入口脚本过滤要 app.getAppPath()（ready 后才有），故积压表懒建在首排空时 */
+const pendingOpenPaths: OpenPaths[] = []
+let drained = false
 function drainPending(): void {
+  if (pendingOpenPaths.length === 0 && !drained) {
+    drained = true
+    pendingOpenPaths.push(openPathsFromArgv(process.argv.slice(1), process.execPath, __filename))
+  }
   if (pendingOpenPaths.length === 0) return
   const merged: OpenPaths = { dirs: [], files: [] }
   for (const p of pendingOpenPaths.splice(0)) {

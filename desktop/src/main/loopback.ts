@@ -39,7 +39,10 @@ export function startLoopback(sidecar: Sidecar, novaHome: string): Loopback {
   const applySwitch = (): void => {
     if (switchApplied || !port) return
     switchApplied = true
-    app.commandLine.appendSwitch('host-resolver-rules', `MAP nova-asset.localhost 127.0.0.1:${port},MAP nova-plugin.localhost 127.0.0.1:${port}`)
+    // 命令行已带的 host-resolver-rules（测试 harness 注入的 MAP 等）合并保留，appendSwitch 同名会整体替换
+    const prev = app.commandLine.getSwitchValue('host-resolver-rules')
+    const maps = `MAP nova-asset.localhost 127.0.0.1:${port},MAP nova-plugin.localhost 127.0.0.1:${port}`
+    app.commandLine.appendSwitch('host-resolver-rules', prev ? `${prev},${maps}` : maps)
   }
   const server = http.createServer((req, res) => {
     void serve(sidecar, novaHome, req, res)

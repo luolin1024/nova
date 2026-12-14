@@ -30,6 +30,19 @@ test('openPathsFromArgv: file:// URI（Linux %u）解成裸路径再分类', () 
   assert.deepEqual(r, { dirs: [], files: ['D:\\navo-target-t115-nsis-1214\\qa\\loose-note.md'] })
 })
 
+test('openPathsFromArgv: 入口脚本（dev/e2e `electron.exe <entry.js>` 的 argv[1]）不是用户开路径，挡掉', () => {
+  const entry = path.join(root, 'desktop', 'out', 'main', 'index.js')
+  const note = path.join(dir, '笔记.md')
+  mkdirSync(path.dirname(entry), { recursive: true })
+  writeFileSync(entry, '// entry')
+  writeFileSync(note, '# x')
+  // 打包版无入口元素：appEntry 缺省 '' 不过滤
+  assert.deepEqual(openPathsFromArgv([entry, note], EXE), { dirs: [], files: [entry, note] })
+  // 冷启动 argv.slice(1) 带 entry：传 appEntry 即挡（大小写/斜杠不敏感）
+  assert.deepEqual(openPathsFromArgv([entry, note], EXE, entry), { dirs: [], files: [note] })
+  assert.deepEqual(openPathsFromArgv([entry], EXE, entry.replace(/\\/g, '/').toUpperCase()), { dirs: [], files: [] })
+})
+
 test('normalizeOsPath: 斜杠/大小写/尾分隔符归一；前缀同名字目录保持可区分', () => {
   assert.equal(normalizeOsPath('D:\\Lib\\'), normalizeOsPath('d:/lib'))
   assert.notEqual(normalizeOsPath('D:\\lib'), normalizeOsPath('D:\\lib-sub'))

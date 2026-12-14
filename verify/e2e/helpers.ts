@@ -66,11 +66,12 @@ export interface App {
 /** 启动隔离 Electron 实例并经 CDP 取页面（remote-debugging-port 与 Tauri 的 NOVA_CDP_PORT 同通道语义；
  * 页面对象来自浏览器既有 target，不新开标签）。sidecar = 隔离构建 nova-core（NOVA_E2E_CORE 可覆盖）。
  * extraEnv：场景级环境注入（s11 假 claude PATH 前插 / s31 NOVA_UPDATE_ENDPOINT） */
-export async function launchApp(port: number, home: string, userdata: string, extraEnv: Record<string, string> = {}): Promise<App> {
-  const child = spawn(ELECTRON, [`--remote-debugging-port=${port}`, `--user-data-dir=${userdata}`, DESKTOP_MAIN], {
+export async function launchApp(port: number, home: string, userdata: string, extraEnv: Record<string, string> = {}, extraArgs: string[] = []): Promise<App> {
+  const stderrLog = fs.openSync(`${ROOT}/verify/run-review/e2e/electron-stderr-${port}.log`, 'a')
+  const child = spawn(ELECTRON, [`--remote-debugging-port=${port}`, `--user-data-dir=${userdata}`, ...extraArgs, DESKTOP_MAIN], {
     cwd: path.join(ROOT, 'desktop'),
     detached: true,
-    stdio: 'ignore',
+    stdio: ['ignore', stderrLog, stderrLog],
     env: { ...process.env, NOVA_HOME: home, NOVA_CORE_CMD: process.env.NOVA_E2E_CORE ?? 'D:/navo-target-qa/debug/nova-core.exe', ...extraEnv },
   })
   recordPid(child.pid)

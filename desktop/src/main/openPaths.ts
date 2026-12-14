@@ -15,8 +15,9 @@ export interface OpenPaths {
  * -psn_*）、exe 自身、dev 模式的 `.`（相对路径）全部挡掉；挥发性路径（已被删）静默丢弃。
  * 分类在 main 完成（前端不探盘）；Windows 路径大小写不敏感，归一后比对。
  */
-export function openPathsFromArgv(argv: string[], exePath: string): OpenPaths {
+export function openPathsFromArgv(argv: string[], exePath: string, appEntry = ''): OpenPaths {
   const exe = path.normalize(exePath).toLowerCase()
+  const entry = appEntry ? path.normalize(appEntry).toLowerCase() : ''
   const out: OpenPaths = { dirs: [], files: [] }
   for (const raw of argv) {
     let a = raw
@@ -30,6 +31,9 @@ export function openPathsFromArgv(argv: string[], exePath: string): OpenPaths {
     }
     if (a.startsWith('-') || !path.isAbsolute(a)) continue
     if (path.normalize(a).toLowerCase() === exe) continue
+    // dev/e2e 冷启动 `electron.exe <entry.js>`：入口脚本是应用自身，不是用户要开的文档
+    // （打包版 argv 无该元素，不受影响）。不挡则 routeFile 把入口父目录当库根领养，静默切库。
+    if (entry && path.normalize(a).toLowerCase() === entry) continue
     let dir: boolean
     try {
       dir = statSync(a).isDirectory()
