@@ -508,7 +508,7 @@ test('工具伪标签（统一标签页架构 2026-12-10）：六钮开标签单
   store.openToolTab('timers')
   await until(() => store.getState().tabs.find(t => t.id === store.getState().activeId)?.path === 'tool:timers')
   const s1 = store.getState()
-  assert.equal(s1.tabs.find(t => t.id === s1.activeId)?.path, 'tool:timers', '定时任务标签打开且激活')
+  assert.equal(s1.tabs.find(t => t.id === s1.activeId)?.path, 'tool:timers', '工作流标签打开且激活')
   assert.equal(s1.content, '', '工具标签不装载正文（doc 通道不在场）')
   store.openToolTab('timers')
   assert.equal(store.getState().tabs.length, s1.tabs.length, '同 kind 再点只聚焦不重复开')

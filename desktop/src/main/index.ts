@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, net, Notification, protocol } from 'electron'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { EventHub } from './events'
@@ -9,8 +9,10 @@ import { Sidecar } from './sidecar'
 import { initCrashReporter, recordExit } from './crash'
 import { startLoopback } from './loopback'
 import { startAutomationWebhook } from './automationWebhook'
+import { handleSidecarEvent } from './workflow-sandbox'
 import { applyUpdateSource } from './updater'
 import { readSourceFrom } from './updateSource'
+import { isPathUnder, normalizeOsPath, openPathsFromArgv, parentDirOf, type OpenPaths } from './openPaths'
 import { resolveDistFile } from './appDist'
 
 // 窗口规格与 app/src-tauri/tauri.conf.json 一致（1280×800 / min 960×600 / decorations:false 自绘 chrome）
@@ -24,9 +26,131 @@ const novaHome = process.env.NOVA_HOME ?? path.join(app.getPath('appData'), 'com
 const devUrl = process.env.ELECTRON_RENDERER_URL
 const appDist = path.normalize(path.join(__dirname, '../../../app/dist'))
 
-let win: BrowserWindow | null = null
-const hub = new EventHub()
-const webTabs = new WebTabs(hub)
+/** T-115 单进程多窗口（负责人 2026-12-14 语义修正）：windowId → 窗口态。
+ * root = renderer 上报的当前库根（nova:vault-root）；files = 待开文档（载入完成后发） */
+interface WinEntry {
+  win: BrowserWindow
+  root: string | null
+  files: string[]
+  loaded: boolean
+}
+const wins = new Map<number, WinEntry>()
+let lastFocused: BrowserWindow | null = null
+const hub = new EventHub((wc) => {
+  const w = BrowserWindow.fromWebContents(wc)
+  return (w && wins.get(w.id)?.root) ?? null
+})
+const webTabsByWin = new Map<number, WebTabs>()
+// T-115 OS 右键/文件关联单实例：第二实例取锁失败即退，路径全部交给 routeOpenPaths
+// （首启 argv 与 second-instance 同一入口；macOS open-file 同路）
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) app.quit()
+else {
+  // macOS Finder 双击/「打开方式」/拖 Dock 走 open-file（首启先于 ready 到达；运行中直达
+  // 首实例——LaunchServices 不会为已运行实例再开第二个进程，这里就是唯一收口）
+  app.on('open-file', (e, p) => void routeOpenPaths(openPathsFromArgv([p], process.execPath)))
+  app.on('second-instance', (_e, argv) => {
+    void routeOpenPaths(openPathsFromArgv(argv, process.execPath))
+    const e = focusedEntry()
+    if (e) focusWin(e.win)
+  })
+}
+/** 冷启动 argv 路径：窗口未就绪时先积压，首个窗口载入完成即路由 */
+const pendingOpenPaths: OpenPaths[] = [openPathsFromArgv(process.argv.slice(1), process.execPath)]
+function drainPending(): void {
+  if (pendingOpenPaths.length === 0) return
+  const merged: OpenPaths = { dirs: [], files: [] }
+  for (const p of pendingOpenPaths.splice(0)) {
+    merged.dirs.push(...p.dirs)
+    merged.files.push(...p.files)
+  }
+  void routeOpenPaths(merged)
+}
+function focusedEntry(): WinEntry | undefined {
+  if (lastFocused && !lastFocused.isDestroyed() && wins.has(lastFocused.id)) return wins.get(lastFocused.id)
+  return [...wins.values()][0]
+}
+function focusWin(w: BrowserWindow): void {
+  if (w.isMinimized()) w.restore()
+  w.show()
+  w.focus()
+}
+/** OS 路径隐含的库根：目录本身 + 文件所在目录（去重） */
+function osRootsOf(paths: OpenPaths): string[] {
+  return [...new Set([...paths.dirs, ...paths.files.map(parentDirOf)])]
+}
+/** OS 右键/文件关联的路径 = 用户在资源管理器里的显式动作，与原生对话框选库同级信任
+ * （native.ts 同款 __grant_open 一次性凭据；renderer 不可自授权的 B4 边界不变——main 只
+ * 放行自己从 argv 分类的路径）。凭据单槽位：一次事件里出现多个不同库根时只有最后一个
+ * 有效（多选跨目录是病态用法；单文件/单目录/同目录多文件全部覆盖）。 */
+async function grantOsRoots(paths: OpenPaths): Promise<void> {
+  await Promise.all(
+    osRootsOf(paths).map(root => sidecar.invoke('__grant_open', { root }).catch(() => {})),
+  )
+}
+/** 窗口初始指令（建窗带库根/文件，或 rootless 首窗领养）：载入完成后发 nova:open-path。
+ * preload 从零点缓冲、App 在 boot 完成后接线排空——早于监听的 send 不丢 */
+function sendInitial(entry: WinEntry): void {
+  const dirs = entry.root ? [entry.root] : []
+  const files = entry.files.splice(0)
+  if (dirs.length === 0 && files.length === 0) return
+  void (async () => {
+    await grantOsRoots({ dirs, files })
+    if (!entry.win.isDestroyed()) entry.win.webContents.send('nova:open-path', { dirs, files })
+  })()
+}
+/** 路由总入口（负责人语义：目录=命中库根聚焦否则新窗；文件=最后聚焦窗开，库外=父目录作库） */
+function routeOpenPaths(paths: OpenPaths): void {
+  if (paths.dirs.length === 0 && paths.files.length === 0) return
+  for (const d of paths.dirs) routeDir(d)
+  for (const f of paths.files) routeFile(f)
+}
+function routeDir(dir: string): void {
+  const key = normalizeOsPath(dir)
+  const hit = [...wins.values()].find(e => e.root && normalizeOsPath(e.root) === key)
+  if (hit) {
+    focusWin(hit.win)
+    return
+  }
+  // 无命中：rootless 首窗领养该库，否则新开窗口（载入完成由 sendInitial 发切库指令）
+  const adopt = focusedEntry()
+  if (adopt && !adopt.root) {
+    adopt.root = dir
+    sendInitial(adopt)
+    focusWin(adopt.win)
+    return
+  }
+  createWindow({ root: dir })
+}
+function routeFile(file: string): void {
+  const parent = parentDirOf(file)
+  const target = focusedEntry()
+  if (target?.root && isPathUnder(file, target.root)) {
+    // 库内：最后聚焦窗口直接开文档（已授权名单里有该库，无需凭据）
+    target.win.webContents.send('nova:open-path', { dirs: [], files: [file] })
+    focusWin(target.win)
+    return
+  }
+  // 库外：父目录=库（与目录语义一致）——已开窗口命中父目录则去那开
+  const hit = [...wins.values()].find(e => e.root && normalizeOsPath(e.root) === normalizeOsPath(parent))
+  if (hit) {
+    void (async () => {
+      await grantOsRoots({ dirs: [], files: [file] })
+      if (!hit.win.isDestroyed()) hit.win.webContents.send('nova:open-path', { dirs: [], files: [file] })
+    })()
+    focusWin(hit.win)
+    return
+  }
+  // rootless 首窗领养（父目录作库再开文件），否则新开窗口
+  if (target && !target.root) {
+    target.root = parent
+    target.files.push(file)
+    sendInitial(target)
+    focusWin(target.win)
+    return
+  }
+  createWindow({ root: parent, files: [file] })
+}
 
 // 协议须在 app ready 前注册特权（standard = 支持绝对根路径解析）
 protocol.registerSchemesAsPrivileged([
@@ -45,22 +169,37 @@ function resourcesRoot(): string {
   return path.normalize(path.join(__dirname, '../../../app/src-tauri/resources'))
 }
 
+// 飞书反馈凭据（T-106/T-117）：本地文件注入 env（仓库零密钥）——优先级 env 显式设置 > 本地文件 > 内置空常量。
+// 打包 = resources/feishu.local.json（extraResources filter，构建机有才进包）；dev = desktop/build/feishu.local.json
+function feishuLocalConfig(): string | undefined {
+  const p = app.isPackaged ? path.join(process.resourcesPath, 'feishu.local.json') : path.join(__dirname, '../build/feishu.local.json')
+  try {
+    const raw = JSON.parse(readFileSync(p, 'utf8')) as Record<string, string>
+    return Object.values(raw).some(v => typeof v === 'string' && v.trim()) ? JSON.stringify(raw) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 const sidecar = new Sidecar({
   // 打包默认 = resourcesPath/nova-core.exe（extraResources 根；NOVA_CORE_CMD 可覆盖）
   cmd: process.env.NOVA_CORE_CMD ?? (app.isPackaged ? path.join(process.resourcesPath, 'nova-core.exe') : undefined),
   args: process.env.NOVA_CORE_ARGS?.split(' ').filter(Boolean) ?? [],
-  env: { ...process.env, NOVA_HOME: novaHome },
+  env: { ...process.env, NOVA_HOME: novaHome, ...(process.env.NOVA_FEEDBACK_CONFIG_JSON ? {} : { NOVA_FEEDBACK_CONFIG_JSON: feishuLocalConfig() ?? '' }) },
   timeoutMs: Number(process.env.NOVA_CORE_TIMEOUT_MS ?? 120_000),
   // T-58：workflow 运行收尾 → 系统通知（completed / failed 才打扰；用户取消与清扫不打扰）
+  // T-111：script 节点 → utilityProcess 沙箱（workflow-sandbox.ts，结果带运行 id 经 __ 命令回传）
   onEvent: (event, payload) => {
     hub.broadcast(event, payload)
     notifyAutomationRun(event, payload)
+    handleSidecarEvent(event, payload, (cmd, params) => sidecar.invoke(cmd, params))
   },
   onStatus: (status, detail) => {
     console.log(`[nova-core] ${status}${detail ? ` ${detail}` : ''}`)
     hub.broadcast('nova-core-status', { status, detail: detail ?? null })
   },
-  channelTarget: () => (win && !win.isDestroyed() ? win.webContents : undefined),
+  // sidecar 流式回包落最后聚焦窗口（多窗口面：编辑动作跟着焦点走）
+  channelTarget: () => focusedEntry()?.win.webContents ?? undefined,
 })
 
 // nova-asset / nova-plugin → 127.0.0.1:<port> MAP（loopback.ts：字节经 sidecar Rust 安全面回源）
@@ -69,8 +208,8 @@ const loopback = startLoopback(sidecar, novaHome)
 // T-58 Webhook 外部事件源：127.0.0.1 随机端口 loopback（automationWebhook.ts，token 比对在 Rust）
 const automationWebhook = startAutomationWebhook(sidecar, novaHome)
 
-function createWindow(): void {
-  win = new BrowserWindow({
+function createWindow(opts: { root?: string; files?: string[] } = {}): BrowserWindow {
+  const win = new BrowserWindow({
     ...WINDOW,
     title: 'Nova',
     frame: false,
@@ -84,32 +223,52 @@ function createWindow(): void {
       nodeIntegration: false,
     },
   })
-  win.once('ready-to-show', () => void win?.show())
+  const entry: WinEntry = { win, root: opts.root ?? null, files: opts.files ? [...opts.files] : [], loaded: false }
+  wins.set(win.id, entry)
+  if (!lastFocused || lastFocused.isDestroyed()) lastFocused = win
+  win.once('ready-to-show', () => void win.show())
+  win.on('focus', () => {
+    lastFocused = win
+  })
+  // 窗口就绪即发初始指令（建窗带库根/文件）并路由冷启动积压路径
+  win.webContents.on('did-finish-load', () => {
+    const e = wins.get(win.id)
+    if (!e) return
+    e.loaded = true
+    sendInitial(e)
+    drainPending()
+  })
   // WindowChrome 的 onResized（tauri://resize，payload = inner size 物理像素）；浏览器视图随视口重排
   win.on('resize', () => {
-    if (!win || win.isDestroyed()) return
+    if (win.isDestroyed()) return
     const [width, height] = win.getContentSize()
-    hub.broadcast('tauri://resize', { width, height })
-    webTabs.relayout()
+    hub.broadcastTo(win.webContents, 'tauri://resize', { width, height })
+    webTabsByWin.get(win.id)?.relayout()
   })
   // 分区处置只配一次（权限默认拒 / 下载系统目录）；网页视图随窗口重排
   // 主窗零外导航（安全基线，与 Tauri 壳语义对齐）：SPA 是 hash 路由，renderer 发起的
   // 顶层导航（外链 anchor 默认行为等）一律拦下——网页只进 WebContentsView，不进主窗
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  webTabs.attach(win)
+  const tabs = new WebTabs(hub)
+  tabs.attach(win)
+  webTabsByWin.set(win.id, tabs)
   win.on('closed', () => {
-    if (win) hub.dropWebContents(win.webContents)
-    win = null
+    hub.dropWebContents(win.webContents)
+    tabs.destroyAll()
+    webTabsByWin.delete(win.id)
+    wins.delete(win.id)
+    if (lastFocused === win) lastFocused = null
   })
   if (devUrl) void win.loadURL(devUrl)
   else void win.loadURL('nova://app/index.html')
+  return win
 }
 
 // Tauri 兼容 invoke 入口：preload JSON 序列化进来，这里按 browser / 原生命令表 / sidecar 分流。
 // 返回 {ok,value}|{ok,error} 信封，error 原值回填（Tauri 语义：invoke reject 收到的是
 // 序列化错误值本身，通常是字符串），由 preload 在隔离世界转 reject 保真传递。
-ipcMain.handle('nova:invoke', async (_event, cmd: string, paramsJson: string) => {
+ipcMain.handle('nova:invoke', async (event, cmd: string, paramsJson: string) => {
   let params: unknown
   try {
     params = paramsJson ? JSON.parse(paramsJson) : {}
@@ -118,13 +277,15 @@ ipcMain.handle('nova:invoke', async (_event, cmd: string, paramsJson: string) =>
   }
   const args = asRecord(params)
   try {
+    const senderWin = BrowserWindow.fromWebContents(event.sender)
     if (cmd.startsWith('plugin:browser|')) {
-      if (!win || win.isDestroyed()) throw new Error('窗口未就绪')
-      return { ok: true, value: await webTabs.handle(win, cmd.slice('plugin:browser|'.length), args) }
+      const tabs = senderWin ? webTabsByWin.get(senderWin.id) : undefined
+      if (!senderWin || !tabs) throw new Error('窗口未就绪')
+      return { ok: true, value: await tabs.handle(senderWin, cmd.slice('plugin:browser|'.length), args) }
     }
     if (isNativeCommand(cmd)) {
-      if (!win || win.isDestroyed()) throw new Error('窗口未就绪')
-      return { ok: true, value: await handleNative(cmd, args, win, hub, { sidecar, resourcesRoot: resourcesRoot(), novaHome, webhookPort: () => automationWebhook.port }) }
+      if (!senderWin) throw new Error('窗口未就绪')
+      return { ok: true, value: await handleNative(cmd, args, senderWin, hub, { sidecar, resourcesRoot: resourcesRoot(), novaHome, webhookPort: () => automationWebhook.port }) }
     }
     // B4 信任边界：`__` 前缀是壳内部命令（__grant_open 凭据/__asset_serve/__bootstrap…），
     // renderer 永不直达——否则可自授权任意 root 后 open_vault（终验 CR-1）
@@ -152,9 +313,23 @@ app.whenReady().then(async () => {
   void sidecar.invoke('__bootstrap', { resources: existsSync(resources) ? resources : '' }).catch(() => {})
 })
 
-app.on('window-all-closed', () => app.quit())
+// T-115 多窗口：renderer 载入完成/切库时上报当前库根（窗口路由与 vault 事件过滤据此）
+ipcMain.on('nova:vault-root', (event, root: unknown) => {
+  const w = BrowserWindow.fromWebContents(event.sender)
+  const entry = w ? wins.get(w.id) : undefined
+  if (!entry) return
+  entry.root = typeof root === 'string' && root ? root : null
+})
+
+app.on('window-all-closed', () => {
+  // macOS 惯例进程常驻（右键/文件关联随时唤起新窗口）；其余平台全窗关闭即退出
+  if (process.platform !== 'darwin') app.quit()
+})
+app.on('activate', () => {
+  if (process.platform === 'darwin' && wins.size === 0) createWindow()
+})
 app.on('will-quit', () => {
-  webTabs.destroyAll()
+  for (const tabs of webTabsByWin.values()) tabs.destroyAll()
   sidecar.shutdown()
   loopback.close()
   automationWebhook.close()
@@ -177,10 +352,8 @@ function notifyAutomationRun(event: string, payload: unknown): void {
     body: p.state === 'completed' ? '运行完成' : `运行失败：${(p.error ?? '未知错误').slice(0, 120)}`,
   })
   note.on('click', () => {
-    if (win && !win.isDestroyed()) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
-    }
+    const e = focusedEntry()
+    if (e) focusWin(e.win)
   })
   note.show()
 }

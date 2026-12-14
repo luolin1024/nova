@@ -80,3 +80,21 @@ void webFrame.insertCSS(
   '[data-tauri-drag-region] { -webkit-app-region: drag; user-select: none; cursor: default; }' +
     '[data-tauri-drag-region] * { -webkit-app-region: no-drag; }',
 )
+// T-115：OS 开路径桥（main → App.tsx）。preload 从零点监听缓冲、App 接线时一次排空——
+// 冷启动 argv 路径与 macOS open-file 都可能先于 React 挂载到达，不能丢
+const openPathQueue: { dirs: string[]; files: string[] }[] = []
+let openPathCb: ((paths: { dirs: string[]; files: string[] }) => void) | null = null
+ipcRenderer.on('nova:open-path', (_event, paths: { dirs: string[]; files: string[] }) => {
+  if (openPathCb) openPathCb(paths)
+  else openPathQueue.push(paths)
+})
+contextBridge.exposeInMainWorld('__NOVA_SHELL__', {
+  onOpenPath(cb: (paths: { dirs: string[]; files: string[] }) => void): void {
+    openPathCb = cb
+    for (const p of openPathQueue.splice(0)) cb(p)
+  },
+  // T-115 多窗口：App 在载入完成/切库时上报当前库根（main 据此路由目录命中/文件库外新窗）
+  reportVaultRoot(root: string | null): void {
+    ipcRenderer.send('nova:vault-root', root)
+  },
+})

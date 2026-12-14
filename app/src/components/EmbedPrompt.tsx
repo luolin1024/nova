@@ -73,7 +73,7 @@ export function EmbedPrompt() {
               正在下载内置向量模型（约 {mb} MB）{percent !== null ? `，${percent}%` : '…'}
             </p>
           )}
-          {phase === 'error' && <p className="text-danger">{error ?? '下载失败'}</p>}
+          {phase === 'error' && <p className="text-danger">{error ?? '下载失败，可稍后重试'}</p>}
         </div>
         {phase === 'downloading' && (
           <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-line-soft" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>

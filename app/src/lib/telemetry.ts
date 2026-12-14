@@ -37,7 +37,8 @@ import { parseDemo } from './links.ts'
  * Rust 按事件表校验事件名与字段（表外直接丢）、独立检查同意状态、端点编译期写死为空即整体 no-op；
  * IPC 不经 CSP，不为此放开 connect-src（B4 底线）。失败丢弃、不重试、无本地队列。
  *
- * 红线自查：默认关 + opt-in；数值只出分桶/0–7 小整数；查询词、文件名、正文、路径零采集
+ * 红线自查：默认开、可关（负责人 2026-12-14 修订硬规则 9④；显式拒绝过的用户保持关闭）；
+ * 数值只出分桶/0–7 小整数；查询词、文件名、正文、路径零采集
  * （本地状态里路径与链接目标只存 fnv 摘要，用于「新增链接」判定，永不离开设备）。
  */
 
@@ -282,9 +283,9 @@ const defaultIO: TelemetryIO = {
 }
 
 export interface Telemetry {
-  /** 首启尚未做出遥测选择（ consent 弹窗是否该出现） */
+  /** 首启尚未做出遥测选择（App 启动点据此应用「默认开」：为真即 decide(true)，T-116） */
   needsConsent(): boolean
-  /** 首启引导的一次性选择；granted 时补发积压的 app_started（保持 consent_outcome → app_started 顺序，02 §F1） */
+  /** 应用一次选择（App 启动点对未决者调 decide(true) = 默认开）；granted 时补发积压的 app_started（保持 consent_outcome → app_started 顺序，02 §F1） */
   decide(granted: boolean): void
   enabled(): boolean
   /** 设置里的开关：关闭立即生效并清掉本地计数（保留 consent 记录与 install_id） */

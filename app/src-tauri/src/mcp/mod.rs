@@ -736,6 +736,15 @@ fn hub_of(handle: &tauri::AppHandle) -> Res<tauri::State<'_, Arc<Hub>>> {
     handle.try_state::<Arc<Hub>>().ok_or_else(|| "MCP 未就绪".to_string())
 }
 
+/// sidecar 形态的全局 Hub 登记（autostart_dir 调一次）：自动化引擎的 mcp_tool 节点经它走
+/// 既有 P5 网关面（授权过滤与写类确认都在 Hub::execute 内，不旁路）
+static DIR_HUB: std::sync::OnceLock<Arc<Hub>> = std::sync::OnceLock::new();
+
+/// 自动化引擎取 Hub（headless 形态）：未装配 = 显式错误面
+pub fn shared_hub() -> Res<Arc<Hub>> {
+    DIR_HUB.get().cloned().ok_or_else(|| "MCP 网关未就绪（尚未完成启动装配）".into())
+}
+
 /// 保存配置后的运行态收敛：先断旧连接，enabled 再重连（配置变更生效）
 fn reconcile(handle: &tauri::AppHandle, hub: &Hub, cfg: &McpServerConfig) {
     let home = crate::settings::config_dir(handle).ok();
@@ -867,6 +876,7 @@ pub fn autostart(handle: &tauri::AppHandle) {
 
 /// dir 形态的启动连接（nova-core sidecar __bootstrap）：同 autostart，无壳句柄（事件走 SINK）
 pub fn autostart_dir(home: &std::path::Path, hub: Arc<Hub>) {
+    let _ = DIR_HUB.set(Arc::clone(&hub));
     let Ok(settings) = load_settings_dir(home) else { return };
     let home = home.to_path_buf();
     autostart_servers(&settings, |cfg| {

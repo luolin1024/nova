@@ -82,7 +82,8 @@ pub struct AppSettings {
     /// `browser`（默认，应用内浏览器标签）/ `system`（系统浏览器）；openLink 消费。
     /// 旧库存量 `reader` 值随未知值回落 browser（阅读视图已不存在）
     pub open_links_in: String,
-    /// 崩溃报告上传（MemCrashDiag 上报缺口）：opt-in 默认关；实际出网还需遥测同意门放行
+    /// 崩溃报告上传（MemCrashDiag 上报缺口）：默认开（T-116，负责人 2026-12-14 修订硬规则 9④）；
+    /// 已存用户的显式关闭随设置文件保留，不会被翻回开；实际出网还需遥测同意门放行
     /// （crash.rs 双门 fail-closed）。本地 crash 日志不受此开关影响（本地优先，明细只落本地）。
     pub crash_report: bool,
     /// AI 连接（凭据/模型分离 T-109）：端点凭据层（base_url + 协议），一条连接挂 N 条模型条目；
@@ -265,7 +266,7 @@ impl Default for AppSettings {
             tab_layout: HashMap::new(),
             left_pane: "files".to_string(),
             open_links_in: "browser".to_string(),
-            crash_report: false,
+            crash_report: true,
             ai_connections: Vec::new(),
             ai_models: Vec::new(),
             active_chat_model_id: String::new(),
@@ -943,6 +944,16 @@ mod tests {
         assert!(!parse(serde_json::json!({ "auto_update": false })).auto_update, "显式关闭可落盘");
         let text = serde_json::to_string(&AppSettings::default()).unwrap();
         assert!(text.contains("\"image_dir\":\"attachments\"") && text.contains("\"auto_update\":true"), "随整对象读写序列化");
+    }
+
+    /// T-116 崩溃报告默认开（2026-12-14 修订硬规则 9④）：缺字段回落默认开；显式 false 随文件保留不翻回
+    #[test]
+    fn crash_report_defaults_on_and_keeps_explicit_off() {
+        assert!(parse(serde_json::json!({})).crash_report, "缺字段 = 默认开（首装/旧库存量缺字段）");
+        assert!(!parse(serde_json::json!({ "crash_report": false })).crash_report, "用户显式关闭不翻回开");
+        assert!(parse(serde_json::json!({ "crash_report": true })).crash_report, "显式开启保留");
+        let text = serde_json::to_string(&AppSettings::default()).unwrap();
+        assert!(text.contains("\"crash_report\":true"), "默认开随整对象读写序列化");
     }
 
     /// N3a：mcp 段随设置文件往返；前端整对象保存（缺 mcp 字段）经 set() 原样保留磁盘段

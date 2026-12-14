@@ -69,6 +69,7 @@ import {
   openFind,
   openJournalDate,
   openPath,
+  openPathFromOs,
   onWebState,
   openToolTab,
   openSplit,
@@ -163,6 +164,16 @@ import { getSession } from './lib/plugins/bridge'
 import { normalizeLedger } from './lib/sync/cloud'
 import { telemetry } from './lib/telemetry'
 
+// T-115 OS 开路径桥（desktop/src/preload）：main 把 argv/second-instance/open-file 的路径
+// 按目录/文件分好类送到这；浏览器/Web 壳无此桥（可选链跳过）
+declare global {
+  interface Window {
+    __NOVA_SHELL__?: {
+      onOpenPath(cb: (paths: { dirs: string[]; files: string[] }) => void): void
+      reportVaultRoot(root: string | null): void
+    }
+  }
+}
 /** 非 md 可见类型的预览视图（六项打磨）：整组件动态 import，pdf.js / mammoth / SheetJS 只进惰性 chunk */
 const FilePreview = lazy(() => import('./components/FilePreview'))
 
@@ -366,49 +377,6 @@ function TagFilter({
 
 const countWords = (markdown: string) => markdown.replace(/\s|[#>*`\-[\]()!]/g, '').length
 
-/**
- * 首启遥测同意（02 §F1 / D-5 / D-7）：独立文案、显式勾选、默认关闭。
- * 勾选并继续 = 允许；不勾直接继续 = 拒绝，发一条 consent_outcome{denied} 后不再发任何事件，可随时在设置里打开。
- */
-function TelemetryConsent({ onDecide }: { onDecide(granted: boolean): void }) {
-  const [optIn, setOptIn] = useState(false)
-  return (
-    <div className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="nova-consent-title"
-        className="nova-fade-in w-full max-w-100 rounded-lg border border-line bg-panel p-5 shadow-overlay"
-      >
-        <h2 id="nova-consent-title" className="text-title font-semibold text-ink">
-          匿名使用统计
-        </h2>
-        <div className="py-3 text-small leading-relaxed text-muted">
-          <p>Nova 希望收集匿名的功能使用统计，帮助我们把改进花在真实需求上：</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            <li>只上报：随机生成的安装标识、应用版本、系统平台、功能计数与数值区间（如库规模区间）、每周汇总</li>
-            <li>永不采集：笔记正文、标题、标签、文件名、库路径、查询词、AI 对话内容</li>
-            <li>默认关闭；发送失败直接丢弃、不重试；随时可在 设置 → 隐私 关闭并清除本地数据</li>
-          </ul>
-        </div>
-        <label className="flex items-start gap-2 py-2 text-body text-ink">
-          <input type="checkbox" checked={optIn} onChange={e => setOptIn(e.target.checked)} className="mt-1 accent-(--nova-color-accent-default)" />
-          <span>允许匿名使用统计（不影响任何本地功能，可随时关闭）</span>
-        </label>
-        <div className="flex justify-end pt-2">
-          <button
-            type="button"
-            onClick={() => onDecide(optIn)}
-            className="rounded-sm bg-accent-solid px-3.5 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
-          >
-            继续
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 /** 兜底：子组件抛异常时不让整窗变白。状态在 store 里，重置界面后未保存的内容还在 */
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state: { error: Error | null } = { error: null }
@@ -421,7 +389,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
       <div className="flex h-full flex-col">
         <EmptyState
           title="界面出了点问题"
-          desc={this.state.error.message}
+          desc={`笔记数据不受影响。${this.state.error.message}`}
           action={{ label: '重新加载界面', onClick: () => this.setState({ error: null }) }}
         />
         <StatusBar words={null} mode="journal" index={null} saveState="saved" />
@@ -460,7 +428,6 @@ function Shell() {
   const hide = s.focus ? 'hidden' : undefined
   /** 列1 收起（布局七件 4）：左栏连宽度分隔条整列隐藏，组件不卸载（面板态保持） */
   const col1Hide = s.focus || s.col1Collapsed ? 'hidden' : undefined
-  const [consentAsk, setConsentAsk] = useState(false)
   /** 槽激活组件（PRD §11.3）：右槽头部四组件钮驱动，comp 态显示对应组件 */
   const [panelComponent, setPanelComponent] = useState<PanelComponent>('graph')
   /** 活跃标签的浏览器会话态（非网页标签 = null）；BrowserBar 与占位块按它在位 */
@@ -512,8 +479,9 @@ function Shell() {
       unsubs.push(await backend.onWebToast(toast))
       if (disposed) return unsubs.forEach(u => u())
       void boot().then(() => {
-        // 首启还没做过遥测选择：弹独立同意框（默认关闭，显式勾选）
-        if (telemetry.needsConsent()) setConsentAsk(true)
+        // 遥测默认开（负责人 2026-12-14 修订硬规则 9④）：首启未做过选择（consent=null）即应用默认开；
+        // 显式拒绝过的用户（consent='denied'）不被翻回开。开关随时可在 设置 → 关于 改。
+        if (telemetry.needsConsent()) telemetry.decide(true)
       })
     })()
     return () => {
@@ -522,6 +490,23 @@ function Shell() {
     }
   }, [])
 
+  // ---------- T-115 OS 右键/文件关联开路径：目录=切库（openVault 链），文件=开文档（openPath 链）。
+  // boot 完成后才接线（preload 有缓冲不丢），防冷启动路径与 boot 重建标签互踩；
+  // 目录先落库再开文件（新窗口同时收到 dirs+files 时同链顺序执行） ----------
+  useEffect(() => {
+    if (!s.booted) return
+    window.__NOVA_SHELL__?.onOpenPath(({ dirs, files }) => {
+      void (async () => {
+        for (const d of dirs) await openVault(d)
+        for (const f of files) await openPathFromOs(f)
+      })()
+    })
+  }, [s.booted])
+  // ---------- T-115 多窗口：上报当前库根给 main（目录命中=聚焦本窗；文件库外=父目录新窗） ----------
+  useEffect(() => {
+    if (!s.booted) return
+    window.__NOVA_SHELL__?.reportVaultRoot(s.root)
+  }, [s.booted, s.root])
   // ---------- 自动更新（条 17/18）：开关默认开；启动静默检查一次，发现新版只提示不打扰。
   // 检查失败（无发布产物 404 / 网络不通）静默——「已是最新」语义，与设置「关于」手动检查同一容错口径
   const updateChecked = useRef(false)
@@ -801,7 +786,7 @@ function Shell() {
 
   // ---------- 官方插件视图（ADR-056 / 33 规范 W-P1）：经注册表动态挂载，停用即摘除 ----------
   // 工作模式重构（PRD §0.1/§11）：插件视图不再占顶栏——projects/home 经顶栏贡献图标进入；
-  // automation 视图升格为顶层「定时任务」模式（数据链不变，界面等价迁移）。
+  // automation 视图升格为顶层「工作流」模式（T-111：数据链不变，三处合一的统一入口）。
   const officialViews = useMemo(() => OFFICIAL_PLUGIN_VIEWS.filter(p => officialEnabled(s.settings, p.id)), [s.settings.official_plugins])
   /** 顶栏贡献区（贡献点 v0，PRD §7.3）：核心主页 + 启用插件的 manifest 声明，registry 聚合排序 */
   const contributions = useMemo(
@@ -822,7 +807,7 @@ function Shell() {
       // 工具标签（统一标签页架构 2026-12-10）：六钮全部开标签（单实例，已有即聚焦）
       { id: 'ai', label: '打开 AI 助手', hint: 'Ctrl+J', run: () => (s.focus ? toggleFocusAi() : toggleAiDock()) },
       { id: 'chat', label: '打开 AI助手', run: () => openToolTab('ai') },
-      { id: 'timers', label: '打开定时任务', run: () => openToolTab('timers') },
+      { id: 'timers', label: '打开工作流', run: () => openToolTab('timers') },
       { id: 'todos', label: '打开任务清单', run: () => openToolTab('todos') },
       { id: 'onboard', label: '重看「三分钟上手」引导', run: () => restartOnboarding() },
       { id: 'vault', label: '切换知识库', run: () => toggle('vaultMenuOpen') },
@@ -971,7 +956,7 @@ function Shell() {
           .catch(e => {
             failed = true
             // T-43：invoke 拒绝（网关断连/后端未就绪等）不能静默吞成空串——显式 toast 后仍按失败口径返回
-            toast(`AI 生成失败：${e instanceof Error ? e.message : String(e)}`)
+            toast(`AI 生成失败：${e instanceof Error ? e.message : String(e)}。稍后重试；若连续失败，到 设置 → AI 检查连接`)
             resolve('')
           })
       })
@@ -1019,7 +1004,7 @@ function Shell() {
         const before = (await backend.readNote(root, target)).content
         setBlockDrop({ targetPath: target, before, after: appendBlock(before, blockMd), blockMd })
       } catch (e) {
-        toast(`读取目标失败：${e instanceof Error ? e.message : String(e)}`)
+        toast(`读取目标失败：${e instanceof Error ? e.message : String(e)}。可重试一次`)
       }
     },
     [root, path, s.splitActive],
@@ -1188,7 +1173,7 @@ function Shell() {
               onNew={() => void newNote()}
             />
           ) : tool === 'timers' ? (
-            /* 定时任务标签（PRD §0.8）：沿 automation 既有数据链与视图做界面等价迁移 */
+            /* 工作流标签（PRD §0.8）：automation 视图 = 统一工作流入口 */
             <div className="min-h-0 flex-1 overflow-y-auto">
               <AutomationView root={root} />
             </div>
@@ -1669,7 +1654,7 @@ function Shell() {
                 void (async () => {
                   // S20：恢复前先落盘未保存输入，落不了就不恢复（防丢稿）
                   if (!(await restoreVersionSafe(root, versionsPath, target.id))) {
-                    toast('有未保存的更改，恢复已取消')
+                    toast('先保存当前更改，再恢复版本')
                     return
                   }
                   if (versionsPath === path) void reload()
@@ -1792,15 +1777,6 @@ function Shell() {
 
       {/* 内置向量模型的一次性下载确认（情境触发，永不自动，ADR-048） */}
       {s.embedPrompt && <EmbedPrompt />}
-
-      {consentAsk && (
-        <TelemetryConsent
-          onDecide={granted => {
-            telemetry.decide(granted)
-            setConsentAsk(false)
-          }}
-        />
-      )}
 
       {s.toast && (
         <div

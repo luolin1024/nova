@@ -93,7 +93,7 @@ export function PluginSettings() {
       const fresh = getState().plugins.find(p => p.name === m.name && p.version === m.version) ?? null
       setPending(fresh)
     } catch (e) {
-      toast(`安装失败：${e instanceof Error ? e.message : String(e)}`)
+      toast(`安装失败：${e instanceof Error ? e.message : String(e)}。可重新安装一次`)
     } finally {
       setBusy(false)
     }

@@ -1,4 +1,4 @@
-// 场景一（首启）：全新 NOVA_HOME（真首启）→ 遥测同意 → 首启三选一 → 载入示例库 → 38 篇索引就绪（状态栏）。
+// 场景一（首启）：全新 NOVA_HOME（真首启）→ 首启三选一（遥测默认开，无同意框，T-116）→ 载入示例库 → 38 篇索引就绪（状态栏）。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
 import { stage, launchApp, stopAll, until, dismissConsent, shot, attachOnFailure, OUT } from './helpers'
@@ -11,7 +11,7 @@ test('首启三选一载入示例库，38 篇索引就绪', async ({}, testInfo)
   const app = await launchApp(PORT, home, userdata)
   let page = app.page
   try {
-    // 真首启：连 settings.json 都没有，先弹遥测同意
+    // 真首启：遥测默认开（T-116），无同意框；dismissConsent 保留为无害空转
     await until(page, `!!document.querySelector('button')`, 30000, 300)
     await dismissConsent(page)
     // 首启三选一（EmptyState：打开知识库文件夹 / 载入示例库 / 新建文件夹建库）

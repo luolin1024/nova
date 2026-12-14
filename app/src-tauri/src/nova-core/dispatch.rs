@@ -1246,11 +1246,20 @@ fn workflow_get(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     to_value(app.db().with_read(&root, |c| automation::get_workflow(c, &id)))
 }
 
-/// workflow_list → automation::list_workflows
+/// workflow_list → automation::list_workflows（先顺手迁掉 T-61 旧技能编排定义；失败只记日志重试）
 fn workflow_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
+    let _ = automation::migrate_legacy_workflows(app, &root);
     to_value(app.db().with_read(&root, |c| automation::list_workflows(c, &root)))
+}
+
+/// workflow_delete → automation::delete_workflow（定义 + 全部运行与节点日志同删）
+fn workflow_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    let id = param_str(p, "id")?;
+    authorize(app, &root)?;
+    to_value(app.db().with(&root, |c| automation::delete_workflow(c, &root, &id)).map(|_| true))
 }
 
 /// workflow_patch → automation::patch_workflow
@@ -1310,6 +1319,16 @@ fn workflow_node_logs(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcEr
     authorize(app, &root)?;
     let run_id = param_str(p, "run_id")?;
     to_value(app.db().with_read(&root, |c| automation::list_node_logs(c, &run_id)))
+}
+
+/// __workflow_script_complete → automation::complete_script（桌面壳脚本沙箱回传：utilityProcess
+/// 跑完 / 超时杀进程后带 id 送回；`__` 前缀 = 壳内部命令，renderer 永不可达）
+fn workflow_script_complete(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let id = param_str(p, "id")?;
+    let ok = param_bool(p, "ok")?;
+    let output = p.get("output").cloned().unwrap_or(Value::Null);
+    let error = p.get("error").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    Ok(json!({ "resolved": automation::complete_script(&id, ok, output, &error) }))
 }
 
 /// workflow_sweep → automation::sweep_runs（启动清扫同管线）
@@ -1455,53 +1474,6 @@ fn skills_newer_version(app: &App, _home: &Path, p: &Value) -> Result<Value, Rpc
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     to_value(skills::newer_version_dir(skills::pkg_src(), &root, &param_str(p, "id")?))
-}
-
-// ---- Skills Workflow（T-61 技能编排：定义/执行/历史，库内 .nova/workflows/）----
-
-/// skills_workflow_list → orchestrator::wf_list（定义都是小 JSON 全量读；坏文件汇总 errors）
-fn skills_workflow_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    to_plain(orchestrator::wf_list(&root))
-}
-
-/// skills_workflow_save → orchestrator::wf_save（校验 + 原子写；新建与编辑同一入口）
-fn skills_workflow_save(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let def = from_param::<orchestrator::WfDef>(p, "def")?;
-    to_value(orchestrator::wf_save(&root, &def).map(|_| ()))
-}
-
-/// skills_workflow_delete → orchestrator::wf_delete（定义与运行历史同删）
-fn skills_workflow_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    to_value(orchestrator::wf_delete(&root, &param_str(p, "name")?).map(|_| ()))
-}
-
-/// skills_workflow_run → orchestrator::workflow_run（登记 running 立即返回；后台线程执行，
-/// 逐步进度与终态走 `workflow-progress` 事件；home 供技能提示词通道定位 skills/ 基准目录）
-fn skills_workflow_run(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    to_plain(orchestrator::workflow_run(app, home, &root, &param_str(p, "name")?))
-}
-
-/// skills_workflow_runs → orchestrator::wf_load_runs（时间正序落盘；前端倒序展示）
-fn skills_workflow_runs(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    to_plain(orchestrator::wf_load_runs(&root, &param_str(p, "name")?))
-}
-
-/// skills_workflow_rerun → orchestrator::workflow_rerun（失败步续跑并覆盖后续记录）
-fn skills_workflow_rerun(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let step_index = param_u64(p, "step_index")? as usize;
-    to_plain(orchestrator::workflow_rerun(app, home, &root, &param_str(p, "name")?, &param_str(p, "run_id")?, step_index))
 }
 
 // ---- 插件系统 v0（ADR-052：清单校验/安装卸载 + 按插件 id 隔离的设置存储） ----
@@ -1920,8 +1892,12 @@ fn bootstrap(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
 
 /// feedback_submit → feishu::submit（无 root：反馈不落库面，只进 $NOVA_HOME outbox）
 fn feedback_submit(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    // 桌面壳 serializeRequest 把 camelCase 参数键统一下划线（contactName → contact_name），
+    // 这里的键必须是蛇形——键名写错时选填字段静默丢失（2026-12-14 Wave C 功能测试实证）
     let content = param_str(p, "content")?;
-    to_value(feishu::submit(home, &content))
+    let name = param_opt_str(p, "contact_name");
+    let email = param_opt_str(p, "contact_email");
+    to_value(feishu::submit(home, &content, name.as_deref(), email.as_deref()))
 }
 
 
@@ -2068,6 +2044,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("workflow_runs", workflow_runs);
     put("workflow_node_logs", workflow_node_logs);
     put("workflow_sweep", workflow_sweep);
+    put("workflow_delete", workflow_delete);
     put("automation_events", automation_events);
     put("automation_webhook", automation_webhook);
     put("automation_event_replay", automation_event_replay);
@@ -2157,12 +2134,6 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("ai_local_model_status", ai_local_model_status);
     put("ai_local_model_download", ai_local_model_download);
     // 技能编排工作流（T-61：定义/执行/历史，库内 .nova/workflows/）
-    put("skills_workflow_list", skills_workflow_list);
-    put("skills_workflow_save", skills_workflow_save);
-    put("skills_workflow_delete", skills_workflow_delete);
-    put("skills_workflow_run", skills_workflow_run);
-    put("skills_workflow_runs", skills_workflow_runs);
-    put("skills_workflow_rerun", skills_workflow_rerun);
     // 壳依赖（明确错误码）
     put("pick_folder", shell_bound);
     put("check_update", shell_bound);
@@ -2172,6 +2143,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("plugin_pick_folder", shell_bound);
     put("plugin_pick_zip", shell_bound);
     // 壳内部命令（__ 前缀：Electron main 专用）
+    put("__workflow_script_complete", workflow_script_complete);
     put("__grant_open", grant_open);
     put("__asset_serve", asset_serve);
     put("__plugin_serve", plugin_serve);

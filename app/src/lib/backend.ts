@@ -7,7 +7,6 @@ import { revealTarget } from './reveal'
 import type { McpConfirmEvent, McpServerConfig, McpServerView } from './mcp'
 import type { PluginInfo, PluginManifest } from './plugins/manifest'
 import type { SkillsList } from './skills'
-import type { WfList, WfProgress, WfRunRec, WorkflowDef } from './workflows'
 import type { CloudPullResponse, CloudPushResponse, CloudPushRevision, CloudStateResponse } from './sync/cloud'
 import type { ShareStatusResp } from './share'
 import type { WebAnnoList, WebTabState } from './web'
@@ -510,7 +509,6 @@ export type { McpConfirmEvent, McpServerConfig, McpServerView } from './mcp'
 
 /** Skills 本地技能（N3b）：类型权威实现在 `src-tauri/src/skills.rs` */
 export type { SkillView, SkillsList } from './skills'
-export type { WfList, WfProgress, WfRunRec, WorkflowDef } from './workflows'
 
 /** AI 面板徽标（`mcp_status`）：就绪 Server 数与可见工具数 */
 export interface McpSummary {
@@ -893,7 +891,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   editor_line_height: 1.85,
   editor_font_family: '',
   editor_dialog_preview: false,
-  crash_report: false,
+  // 崩溃报告默认开（T-116，2026-12-14 修订硬规则 9④）；与 Rust settings.rs Default 同口径
+  crash_report: true,
   auto_update: true,
 }
 
@@ -1791,6 +1790,10 @@ export const backend = {
   workflowPatch(root: string, id: string, patch: WorkflowPatch): Promise<WorkflowView> {
     return invoke<WorkflowView>('workflow_patch', { root, id, patch })
   },
+  /** 删除工作流（定义 + 全部运行与节点日志同删，Rust 侧一并清） */
+  workflowDelete(root: string, id: string): Promise<true> {
+    return invoke<true>('workflow_delete', { root, id })
+  },
   /** 手动运行（同步执行完返回；停用的工作流被 Rust 拒绝） */
   workflowRun(root: string, id: string): Promise<WorkflowRunView> {
     return invoke<WorkflowRunView>('workflow_run', { root, id })
@@ -2180,38 +2183,6 @@ export const backend = {
     return invoke<boolean>('skills_newer_version', { root, id })
   },
 
-  // ---------- 技能编排工作流（T-61）：定义/执行/历史，库内 .nova/workflows/ ----------
-
-  /** 全量工作流清单（坏定义文件汇总 errors） */
-  skillsWorkflowList(root: string): Promise<WfList> {
-    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
-    return invoke<WfList>('skills_workflow_list', { root })
-  },
-  /** 保存（新建/编辑同一入口）：Rust 侧同一道校验 + 原子写 */
-  skillsWorkflowSave(root: string, def: WorkflowDef): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
-    return invoke<void>('skills_workflow_save', { root, def })
-  },
-  skillsWorkflowDelete(root: string, name: string): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
-    return invoke<void>('skills_workflow_delete', { root, name })
-  },
-  /** 发起运行：立即返回 running 记录；逐步进度与终态经 onWorkflowProgress 推送 */
-  skillsWorkflowRun(root: string, name: string): Promise<WfRunRec> {
-    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
-    return invoke<WfRunRec>('skills_workflow_run', { root, name })
-  },
-  /** 运行历史（时间正序；前端倒序展示） */
-  skillsWorkflowRuns(root: string, name: string): Promise<WfRunRec[]> {
-    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
-    return invoke<WfRunRec[]>('skills_workflow_runs', { root, name })
-  },
-  /** 失败步重跑（从该步续跑并覆盖后续记录） */
-  skillsWorkflowRerun(root: string, name: string, runId: string, stepIndex: number): Promise<WfRunRec> {
-    if (!isTauri) return Promise.reject(new Error('工作流需要桌面版'))
-    return invoke<WfRunRec>('skills_workflow_rerun', { root, name, run_id: runId, step_index: stepIndex })
-  },
-
   // ---------- 回收站（B11）：.trash 的列出 / 恢复 / 彻底删除 / 清空 ----------
 
   /** 列出回收站全部条目（.trash 内相对路径；mtime 秒 = 删除时保留的最后修改时间） */
@@ -2264,9 +2235,10 @@ export const backend = {
   },
 
   /** 反馈提交（T-106）：入本地 outbox 即回，离线由 Rust 侧定时自动补送 */
-  feedbackSubmit(content: string): Promise<void> {
+  /** 提交反馈：联系方式选填（T-117），空串 = 载荷不含该字段 */
+  feedbackSubmit(content: string, contactName = '', contactEmail = ''): Promise<void> {
     if (!isTauri) return Promise.resolve()
-    return invoke<void>('feedback_submit', { content })
+    return invoke<void>('feedback_submit', { content, contactName, contactEmail })
   },
 }
 
@@ -2313,11 +2285,6 @@ export function onSkillsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen('skills-changed', () => handler())
 }
 
-/** 工作流逐步进度（`workflow-progress`）：index == total = 运行终态，工作流页签据此实时推进并刷新历史 */
-export function onWorkflowProgress(handler: (payload: WfProgress) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
-  return listen<WfProgress>('workflow-progress', event => handler(event.payload))
-}
 
 /** Automation 事件推送（`automation-event`：事件入库 / 运行状态变化），自动化视图据此刷新 */
 export function onAutomationEvent(handler: (payload: { root: string; type?: string }) => void): Promise<UnlistenFn> {

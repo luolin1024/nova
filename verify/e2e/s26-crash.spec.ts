@@ -1,7 +1,7 @@
 // 场景 26（崩溃捕获，HANDOFF 0ad MemCrashDiag 缺口清单落地验证）：
 // ①本地层零门槛：CDP 注入未处理拒绝 → fs 断言 crash 日志出现 js_error 行（本地明细只落本地，无同意门槛）；
-//   业务日志同步留 ERROR 痕（tracing）；②设置「崩溃报告」开关：默认关、未开遥测时开启项禁用（同意门联动）、
-//   开启遥测后可开、落盘持久化、重开对话框仍在。
+//   业务日志同步留 ERROR 痕（tracing）；②设置「关于 → 数据与隐私」（T-116 隐私并入关于）的「崩溃报告」开关：
+//   默认开、关遥测时开启项禁用（同意门联动）、落盘持久化、重开对话框仍在。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
 import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, sleep, attachOnFailure, shot } from './helpers'
@@ -34,7 +34,7 @@ const bizLog = (home: string): string => {
   }
 }
 
-test('s26 崩溃捕获：js_error 落盘 + 业务日志留痕；崩溃报告开关默认关/同意门联动/持久化', async ({}, testInfo) => {
+test('s26 崩溃捕获：js_error 落盘 + 业务日志留痕；崩溃报告开关默认开/同意门联动/持久化', async ({}, testInfo) => {
   const { home, userdata, dir } = stage('s26-crash')
   const VAULT = `${dir}/vault`
   fs.mkdirSync(`${VAULT}/pages`, { recursive: true })
@@ -67,12 +67,12 @@ test('s26 崩溃捕获：js_error 落盘 + 业务日志留痕；崩溃报告开�
     }
     expect(bizHit, '业务日志同步留 ERROR 痕（tracing 通道）').toBeTruthy()
 
-    // ---- AC2 设置「崩溃报告」：默认关；遥测未同意时开启项禁用（同意门联动）----
+    // ---- AC2 设置「关于 → 数据与隐私」（T-116 隐私并入关于）：崩溃报告默认开；遥测默认开（首启未选择 = 默认开）----
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? '').includes('设置'))?.click()`)
     await until(page, `!!document.querySelector('[aria-label="设置分组"]')`, 15000, 300)
-    await page.evaluate(`[...document.querySelectorAll('[aria-label="设置分组"] button')].find(b => (b.textContent ?? '').trim() === '隐私')?.click()`)
+    await page.evaluate(`[...document.querySelectorAll('[aria-label="设置分组"] button')].find(b => (b.textContent ?? '').trim() === '关于')?.click()`)
     const crashRow = await until(page, `document.body.innerText.includes('崩溃报告')`, 15000, 300)
-    expect(crashRow, '设置「崩溃报告」行在位').toBeTruthy()
+    expect(crashRow, '「崩溃报告」行随「关于」组在位（隐私组已并入）').toBeTruthy()
     const radioState = await until(
       page,
       `(() => {
@@ -85,20 +85,16 @@ test('s26 崩溃捕获：js_error 落盘 + 业务日志留痕；崩溃报告开�
       300,
     )
     const radios = JSON.parse(String(radioState)) as { checked: (string | null)[]; disabled: boolean[] }
-    expect(radios.checked, '默认值 = 关闭').toEqual(['true', 'false'])
-    expect(radios.disabled[1], '遥测未同意 → 「开启」禁用（同意门联动）').toBe(true)
+    expect(radios.checked, '默认值 = 开启（T-116 遥测默认开）').toEqual(['false', 'true'])
+    expect(radios.disabled[1], '遥测默认开 → 「开启」可用').toBe(false)
 
-    // ---- AC3 开启遥测后可开崩溃报告；再关遥测立即禁用；重开遥测恢复 ----
+    // ---- AC3 同意门联动：关遥测 → 崩溃报告「开启」立即禁用；重开遥测恢复（双门 fail-closed 的 UI 面）----
+    await page.evaluate(`[...document.querySelectorAll('[aria-labelledby$="-telemetry"] [role="radio"]')].find(b => (b.textContent ?? '').trim() === '关闭')?.click()`)
+    const lockedAgain = await until(page, `(() => { const r = [...document.querySelectorAll('[aria-labelledby$="-crash"] [role="radio"]')][1]; return r && r.disabled ? 'ok' : null })()`, 15000, 300)
+    expect(lockedAgain, '遥测关闭 → 「开启」立即禁用（同意门联动）').toBe('ok')
     await page.evaluate(`[...document.querySelectorAll('[aria-labelledby$="-telemetry"] [role="radio"]')].find(b => (b.textContent ?? '').trim() === '开启')?.click()`)
     const enabled = await until(page, `(() => { const r = [...document.querySelectorAll('[aria-labelledby$="-crash"] [role="radio"]')][1]; return r && !r.disabled ? 'ok' : null })()`, 15000, 300)
     expect(enabled, '遥测开启 → 「开启」解禁').toBe('ok')
-    await page.evaluate(`[...document.querySelectorAll('[aria-labelledby$="-crash"] [role="radio"]')].find(b => (b.textContent ?? '').trim() === '开启')?.click()`)
-    const onChecked = await until(page, `(() => { const r = [...document.querySelectorAll('[aria-labelledby$="-crash"] [role="radio"]')][1]; return r?.getAttribute('aria-checked') === 'true' ? 'ok' : null })()`, 15000, 300)
-    expect(onChecked, '崩溃报告切到开启').toBe('ok')
-    await page.evaluate(`[...document.querySelectorAll('[aria-labelledby$="-telemetry"] [role="radio"]')].find(b => (b.textContent ?? '').trim() === '关闭')?.click()`)
-    const lockedAgain = await until(page, `(() => { const r = [...document.querySelectorAll('[aria-labelledby$="-crash"] [role="radio"]')][1]; return r?.disabled ? 'ok' : null })()`, 15000, 300)
-    expect(lockedAgain, '遥测关闭 → 「开启」立即再禁用（双门 fail-closed 的 UI 面）').toBe('ok')
-    await page.evaluate(`[...document.querySelectorAll('[aria-labelledby$="-telemetry"] [role="radio"]')].find(b => (b.textContent ?? '').trim() === '开启')?.click()`)
     await sleep(300)
 
     // ---- AC4 持久化：保存 → settings.json 落 crash_report=true；重开对话框仍为开启 ----
@@ -117,9 +113,9 @@ test('s26 崩溃捕获：js_error 落盘 + 业务日志留痕；崩溃报告开�
     }
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? '').includes('设置'))?.click()`)
     await until(page, `!!document.querySelector('[aria-label="设置分组"]')`, 15000, 300)
-    await page.evaluate(`[...document.querySelectorAll('[aria-label="设置分组"] button')].find(b => (b.textContent ?? '').trim() === '隐私')?.click()`)
+    await page.evaluate(`[...document.querySelectorAll('[aria-label="设置分组"] button')].find(b => (b.textContent ?? '').trim() === '关于')?.click()`)
     const rowAgain = await until(page, `document.body.innerText.includes('崩溃报告')`, 15000, 300)
-    expect(rowAgain, '重开对话框：隐私组在位').toBeTruthy()
+    expect(rowAgain, '重开对话框：「关于 → 数据与隐私」在位').toBeTruthy()
     const stillOn = await until(page, `(() => { const r = [...document.querySelectorAll('[aria-labelledby$="-crash"] [role="radio"]')][1]; return r?.getAttribute('aria-checked') === 'true' ? 'ok' : null })()`, 15000, 300)
     expect(stillOn, '重开对话框：崩溃报告仍为开启').toBe('ok')
     await shot(page, 's26-crash')

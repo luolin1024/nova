@@ -156,7 +156,7 @@ export function VersionsDialog({ open, root, path, tick, stars, onToggleStar, on
                   run(async () => {
                     // S20：恢复前先落盘未保存输入，落不了就不恢复（防丢稿）
                     if (!(await restoreVersionSafe(root ?? '', path ?? '', v.id))) {
-                      throw new Error('有未保存的更改，恢复已取消')
+                      throw new Error('先保存当前更改，再恢复版本')
                     }
                     onReload()
                     onClose()

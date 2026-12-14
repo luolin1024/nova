@@ -8,16 +8,21 @@ import {
   NODE_TYPES,
   TRIGGER_LABELS,
   buildDefinition,
+  defToDraft,
+  isLinear,
   nodeChain,
   nodeFields,
   nodeLabel,
+  parseDomains,
   triggerText,
   webhookCurl,
   webhookUrl,
+  type WorkflowDefinition,
   type WorkflowDraft,
+  type WorkflowTriggerKind,
 } from './automation.ts'
 
-test('14 种节点类型与 Rust NODE_TYPES 对齐，标签与参数字段齐全', () => {
+test('17 种节点类型与 Rust NODE_TYPES 对齐，标签与参数字段齐全', () => {
   assert.deepEqual(
     NODE_TYPES.map(t => t.value),
     [
@@ -35,6 +40,9 @@ test('14 种节点类型与 Rust NODE_TYPES 对齐，标签与参数字段齐全
       'update_task',
       'loop_each',
       'parallel',
+      'skill_step',
+      'mcp_tool',
+      'script',
     ],
   )
   assert.equal(nodeLabel('ai_analysis'), 'AI 分析')
@@ -91,6 +99,64 @@ test('定时 / 文件触发各带自己的触发器参数；触发摘要与标�
   assert.equal(EVENT_TYPE_LABELS['task.created'], '任务新建')
   assert.equal(EVENT_TYPE_LABELS['webhook.triggered'], 'Webhook 事件')
   assert.equal(triggerText({ type: 'webhook', token: 'wht-1' }), 'Webhook')
+})
+
+test('T-111 三类新节点：表单字段、脚本域名解析、线性编辑判定与草稿还原', () => {
+  assert.deepEqual(nodeFields('skill_step'), [['参数模板 JSON（可写 {{prev.output}} / {{输出名}}）', 'params']])
+  assert.deepEqual(nodeFields('mcp_tool'), [['Server 名', 'server'], ['工具名', 'tool'], ['参数 JSON（可选）', 'arguments']])
+  assert.deepEqual(nodeFields('script'), [], 'script 的代码 textarea 与域名 chips 在表单单独渲染')
+  assert.deepEqual(parseDomains(' a.com, b.cn  ，c.io\n d.dev '), ['a.com', 'b.cn', 'c.io', 'd.dev'], '逗号/空白/中文逗号都拆')
+  assert.deepEqual(parseDomains(''), [])
+
+  // script 节点：draft 的 allowed_domains 字符串 → definition 数组；skill_step 的输出名 → output_key
+  const scriptDef = buildDefinition({
+    trigger: 'manual',
+    eventType: '',
+    schedule: '',
+    pattern: '',
+    nodes: [
+      { id: 'n1', type: 'manual_trigger', params: {}, attempts: 1 },
+      { id: 'n2', type: 'script', params: { code: 'return 1', allowed_domains: 'a.com, b.cn' }, attempts: 1 },
+    ],
+  })
+  assert.deepEqual(scriptDef.nodes[1]!.params, { code: 'return 1', allowed_domains: ['a.com', 'b.cn'] })
+
+  const skillDef = buildDefinition({
+    trigger: 'manual',
+    eventType: '',
+    schedule: '',
+    pattern: '',
+    nodes: [
+      { id: 'n1', type: 'manual_trigger', params: {}, attempts: 1 },
+      { id: 'n2', type: 'skill_step', params: { skill: 'digest' }, outputKey: 'out', attempts: 2 },
+    ],
+  })
+  assert.equal(skillDef.nodes[1]!.output_key, 'out')
+  assert.equal(skillDef.nodes[1]!.retry?.max_attempts, 2)
+
+  // 线性判定：链式 next + 无 next_false 才可编辑；分支定义不进表单
+  assert.equal(isLinear(skillDef), true)
+  const base = { trigger: 'manual' as WorkflowTriggerKind, eventType: '', schedule: '', pattern: '' }
+  assert.equal(isLinear(buildDefinition({ ...base, nodes: [{ id: 'n1', type: 'manual_trigger', params: {}, attempts: 1 }] })), true, '单触发节点也是线性')
+  // 分支/驳回定义只可能来自 API 手工维护（表单 buildDefinition 出不了 next_false），表单不放行
+  const branchDef: WorkflowDefinition = {
+    trigger: { type: 'manual' },
+    nodes: [
+      { id: 'n1', type: 'manual_trigger', next: 'n2' },
+      { id: 'n2', type: 'create_task', next: 'n3', next_false: 'n3' },
+      { id: 'n3', type: 'create_task', next: '' },
+    ],
+  }
+  assert.equal(isLinear(branchDef), false, '带驳回分支不进编辑表单')
+
+  // defToDraft ↔ buildDefinition 对称（webhook token 保留防轮换）
+  const withToken: WorkflowDefinition = { ...scriptDef, trigger: { type: 'webhook', token: 'wht-9' } }
+  const draft = defToDraft(withToken)
+  assert.equal(draft.webhookToken, 'wht-9')
+  assert.deepEqual(draft.nodes[1]!.params.allowed_domains, 'a.com, b.cn', '数组还原成 chips 字符串')
+  const rebuilt = buildDefinition(draft)
+  assert.deepEqual(rebuilt.trigger, { type: 'webhook', token: 'wht-9' }, 'token 原样带回')
+  assert.deepEqual(rebuilt.nodes[1]!.params, { code: 'return 1', allowed_domains: ['a.com', 'b.cn'] })
 })
 
 test('T-58 Webhook 调用面：URL 固定路径、token 走请求头不进 URL', () => {

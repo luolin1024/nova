@@ -26,6 +26,10 @@ export const NODE_TYPES: NodeTypeSpec[] = [
   { value: 'update_task', label: '更新任务', fields: [['任务 id', 'task_id'], ['目标状态', 'status']] },
   { value: 'loop_each', label: '循环执行', fields: [['列表 items（JSON 数组）', 'items'], ['子步骤 steps（JSON，input_map 写 $item 引当前项）', 'steps']] },
   { value: 'parallel', label: '并行分支', fields: [['分支 branches（JSON 数组的数组）', 'branches']] },
+  // T-111 统一引擎三类新节点（script 的代码 textarea 与域名白名单 chips 在 CreateForm 单独渲染）
+  { value: 'skill_step', label: '技能步骤', fields: [['参数模板 JSON（可写 {{prev.output}} / {{输出名}}）', 'params']] },
+  { value: 'mcp_tool', label: 'MCP 工具', fields: [['Server 名', 'server'], ['工具名', 'tool'], ['参数 JSON（可选）', 'arguments']] },
+  { value: 'script', label: '脚本', fields: [] },
 ]
 
 export const nodeLabel = (type: string): string => NODE_TYPES.find(t => t.value === type)?.label ?? type
@@ -55,6 +59,8 @@ export interface NodeDraft {
   id: string
   type: string
   params: Record<string, string>
+  /** 技能步骤的输出名（输出映射；后续步骤参数可写 {{名字}} 引用），空 = 无 */
+  outputKey?: string
   /** 重试次数（1 = 不重试） */
   attempts: number
 }
@@ -66,7 +72,17 @@ export interface WorkflowDraft {
   schedule: string
   /** 文件触发：路径模式（notes/*.md），仅 file 用 */
   pattern: string
+  /** 编辑已有 Webhook 工作流时原样带回的调用令牌（防换定义后令牌轮换） */
+  webhookToken?: string
   nodes: NodeDraft[]
+}
+
+/** 域名白名单草稿（逗号/空白分隔字符串）→ 数组（script 节点 definition 形态） */
+export function parseDomains(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(/[\s,，]+/)
+    .map(d => d.trim())
+    .filter(Boolean)
 }
 
 /** 表单草稿 → definition_json（PRD §1）：节点序列按顺序连 next（线性链，非画布）。
@@ -75,7 +91,8 @@ export function buildDefinition(draft: WorkflowDraft): WorkflowDefinition {
   const nodes: WorkflowNodeDef[] = draft.nodes.map((n, i) => ({
     id: n.id,
     type: n.type,
-    params: n.params,
+    params: n.type === 'script' ? { code: n.params.code ?? '', allowed_domains: parseDomains(n.params.allowed_domains) } : n.params,
+    ...(n.outputKey ? { output_key: n.outputKey } : {}),
     retry: { max_attempts: Math.max(1, n.attempts) },
     next: i + 1 < draft.nodes.length ? draft.nodes[i + 1]!.id : '',
   }))
@@ -83,7 +100,40 @@ export function buildDefinition(draft: WorkflowDraft): WorkflowDefinition {
   if (draft.trigger === 'event') trigger.event_type = draft.eventType.trim()
   if (draft.trigger === 'schedule') trigger.schedule = draft.schedule.trim()
   if (draft.trigger === 'file') trigger.pattern = draft.pattern.trim()
+  if (draft.trigger === 'webhook' && draft.webhookToken) trigger.token = draft.webhookToken
   return { trigger, nodes }
+}
+
+/** 线性链判定（编辑入口只放线性工作流：分支/回环定义走 API 手工维护，表单不展示）。
+ * 语义：首节点是触发节点；每个节点的 next 恰为下一个节点 id（末节点 next 为空）；无 next_false 分支 */
+export function isLinear(definition: WorkflowDefinition | null): boolean {
+  const nodes = definition?.nodes ?? []
+  if (nodes.length === 0 || !nodes[0]!.type.endsWith('_trigger')) return false
+  return nodes.every((n, i) => !n.next_false && n.next === (i + 1 < nodes.length ? nodes[i + 1]!.id : ''))
+}
+
+/** definition_json → 表单草稿（编辑向导起点；与 buildDefinition 对称） */
+export function defToDraft(definition: WorkflowDefinition): WorkflowDraft {
+  const t = definition.trigger
+  return {
+    trigger: t.type,
+    eventType: t.event_type ?? '',
+    schedule: t.schedule ?? '',
+    pattern: t.pattern ?? '',
+    webhookToken: t.token ?? '',
+    nodes: definition.nodes.map(n => {
+      const params: Record<string, string> = {}
+      for (const [k, v] of Object.entries(n.params ?? {})) {
+        params[k] = typeof v === 'string' ? v : JSON.stringify(v)
+      }
+      const draft: NodeDraft = { id: n.id, type: n.type, params, attempts: Math.max(1, n.retry?.max_attempts ?? 1) }
+      if (n.output_key) draft.outputKey = n.output_key
+      if (n.type === 'script' && Array.isArray(n.params?.allowed_domains)) {
+        params.allowed_domains = (n.params.allowed_domains as string[]).join(', ')
+      }
+      return draft
+    }),
+  }
 }
 
 /** 触发方式中文标签（手动 / 事件 / 定时 / 文件 / Webhook） */

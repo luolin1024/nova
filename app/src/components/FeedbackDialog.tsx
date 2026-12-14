@@ -10,6 +10,8 @@ import { FloatCard } from './FloatCard'
  */
 export function FeedbackDialog({ onClose }: { onClose(): void }) {
   const [desc, setDesc] = useState('')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
   const [sending, setSending] = useState(false)
   const ta = useRef<HTMLTextAreaElement>(null)
   // FloatCard 挂载时把焦点交给卡片容器（父组件 effect 晚于它执行）：这里再夺还给输入框，打字直达
@@ -18,7 +20,7 @@ export function FeedbackDialog({ onClose }: { onClose(): void }) {
   const submit = () => {
     if (!ready) return
     setSending(true)
-    backend.feedbackSubmit(desc.trim()).then(
+    backend.feedbackSubmit(desc.trim(), name.trim(), email.trim()).then(
       () => {
         onClose()
         toast('已提交，感谢反馈；离线时会先入队，联网后自动补送')
@@ -45,6 +47,27 @@ export function FeedbackDialog({ onClose }: { onClose(): void }) {
           spellCheck={false}
           className="mt-3 w-full resize-y rounded-sm border border-line bg-panel px-2 py-1.5 text-body text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
         />
+        {/* 选填联系方式（T-117）：留了才随反馈带上，方便回访；空则载荷不含该字段 */}
+        <div className="mt-2 flex gap-2">
+          <input
+            aria-label="怎么称呼（选填）"
+            value={name}
+            onChange={e => setName(e.target.value)}
+            placeholder="怎么称呼（选填）"
+            spellCheck={false}
+            className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2 py-1 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
+          />
+          <input
+            aria-label="联系邮箱（选填）"
+            type="email"
+            value={email}
+            onChange={e => setEmail(e.target.value)}
+            placeholder="联系邮箱（选填）"
+            spellCheck={false}
+            className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2 py-1 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
+          />
+        </div>
+        <p className="mt-1 text-caption text-faint">选填——留下称呼和邮箱，我们才能回访你反馈的问题。不会随反馈带任何笔记内容、文件名或搜索词。</p>
       </div>
       <div className="flex flex-none justify-end gap-2 px-5 py-3">
         <button

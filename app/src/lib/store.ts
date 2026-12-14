@@ -391,7 +391,7 @@ export const cls = (...parts: (string | false | null | undefined)[]) => parts.fi
 
 function readIn(root: string, path: string, quiet = false): Promise<ReadResult | null> {
   return backend.readNote(root, path).catch(() => {
-    if (!quiet) toast(`无法打开「${stem(path)}」`)
+    if (!quiet) toast(`无法打开「${stem(path)}」：文件可能已被移动或删除，可从文件树重新打开`)
     return null
   })
 }
@@ -474,7 +474,7 @@ export async function insertFileLink(file: string): Promise<void> {
     }
     toast(`已在「${titleOf(target)}」插入链接`)
   } catch (e) {
-    toast(`插入失败：${e instanceof Error ? e.message : String(e)}`)
+    toast(`插入失败：${e instanceof Error ? e.message : String(e)}。可重试一次`)
   }
 }
 
@@ -649,7 +649,7 @@ export async function convertLinksDoc(fmt: LinkFormat): Promise<void> {
     await reload()
     toast(`已转换 ${n} 处双链`)
   } catch {
-    toast('链接转换写入失败')
+    toast('链接转换写入失败，可重试一次')
   }
 }
 
@@ -660,7 +660,7 @@ export async function convertLinksDoc(fmt: LinkFormat): Promise<void> {
 export async function convertLinksVault(fmt: LinkFormat): Promise<void> {
   if (state.root === null) return
   if (!(await flush())) {
-    toast('有更改没能保存，全库互转没有执行')
+    toast('有笔记没保存成：先保存，再运行全库互转')
     return
   }
   const root = state.root
@@ -828,6 +828,30 @@ export async function openPath(path: string, newTab: boolean, focusEditor = true
   const cur = activeTab(state)
   if (newTab || !cur || isToolPath(cur.path)) await load({ id: ++idSeq, path, history: [path], index: 0 }, focusEditor)
   else await load(navigate(cur, path), focusEditor)
+}
+
+/** 库内绝对路径 → 库内相对路径（'/' 分隔）；越出库根返回 null。Windows 大小写不敏感按分隔符接界 */
+export function relInside(root: string, abs: string): string | null {
+  const norm = (p: string) => p.replace(/\\/g, '/')
+  const r = norm(root).replace(/\/+$/, '').toLowerCase()
+  const a = norm(abs).toLowerCase()
+  if (a === r || !a.startsWith(r + '/')) return null
+  const raw = norm(abs).slice(norm(root).replace(/\/+$/, '').length + 1)
+  return raw.replace(/\\/g, '/')
+}
+
+/** T-115：OS 右键/文件关联送来的绝对路径。库内文件按相对路径直开；库外文件先把它所在目录
+ * 开成库（与「目录右键=作为库打开」同一条链），再以相对路径打开文档 */
+export async function openPathFromOs(abs: string): Promise<void> {
+  const root = state.root
+  if (root) {
+    const rel = relInside(root, abs)
+    if (rel !== null) return openPath(rel, true)
+  }
+  const i = Math.max(abs.lastIndexOf('\\'), abs.lastIndexOf('/'))
+  if (i <= 0) return
+  await openVault(abs.slice(0, i))
+  await openPath(abs.slice(i + 1), true)
 }
 
 /** 工具伪标签开/聚焦（统一标签页架构 2026-12-10 负责人裁定）：六钮全部改开标签——
@@ -1918,7 +1942,7 @@ export async function appendBlockToDoc(target: string, blockMd: string): Promise
     }
     return true
   } catch (e) {
-    toast(`插入失败：${e instanceof Error ? e.message : String(e)}`)
+    toast(`插入失败：${e instanceof Error ? e.message : String(e)}。可重试一次`)
     return false
   }
 }

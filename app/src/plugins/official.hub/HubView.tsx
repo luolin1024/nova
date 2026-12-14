@@ -135,7 +135,7 @@ export function HubView({ root }: { root: string }) {
       { id: Date.now().toString(36), kind: draft.kind, url, folder: draft.folder, minutes: draft.minutes },
     ])
     if (!src) {
-      toast('订阅源格式不对')
+      toast('订阅源格式不对：检查地址后重试')
       return
     }
     if ((sources ?? []).some(s => s.url === src.url)) {

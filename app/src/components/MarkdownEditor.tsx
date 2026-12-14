@@ -1422,7 +1422,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
               onClick={() => {
                 void navigator.clipboard.writeText(imgBar.rel).then(
                   () => onToastRef.current?.('已复制相对路径'),
-                  () => onToastRef.current?.('复制失败'),
+                  () => onToastRef.current?.('复制失败，请重试'),
                 )
                 setImgBar(null)
               }}

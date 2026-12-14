@@ -19,11 +19,11 @@ const REJECT_TEXT = '该工作流在审批节点被驳回且无驳回分支，�
 
 const invoke = (page: import('@playwright/test').Page, expr: string) => page.evaluate(`window.__TAURI_INTERNALS__.invoke(...(${expr}))`)
 
-/** 打开自动化视图（工作模式重构：顶栏「定时任务」模式，同一视图组件） */
+/** 打开自动化视图（工作模式重构：顶栏「工作流」模式，同一视图组件） */
 async function openAutomation(page: import('@playwright/test').Page) {
-  await page.evaluate(`document.querySelector('[aria-label="工作模式"] button[aria-label="定时任务"]')?.click()`)
+  await page.evaluate(`document.querySelector('[aria-label="工作模式"] button[aria-label="工作流"]')?.click()`)
   const ok = await until(page, `!!document.querySelector('[aria-label="自动化视图"]')`, 15000, 300)
-  expect(ok, '定时任务模式打开（automation 视图等价迁移）').toBeTruthy()
+  expect(ok, '工作流模式打开（automation 视图等价迁移）').toBeTruthy()
 }
 
 /** 在工作流列表里按名称点「运行」 */

@@ -28,7 +28,7 @@ interface Props {
   root: string | null
 }
 
-type Draft = Pick<AppSettings, 'journal_folder' | 'pages_folder' | 'image_dir' | 'theme' | 'crash_report'>
+type Draft = Pick<AppSettings, 'journal_folder' | 'pages_folder' | 'image_dir' | 'theme'>
 
 const THEMES: { key: AppSettings['theme']; text: string }[] = [
   { key: 'light', text: '浅色' },
@@ -41,7 +41,6 @@ const pick = (s: AppSettings): Draft => ({
   pages_folder: s.pages_folder,
   image_dir: s.image_dir,
   theme: s.theme,
-  crash_report: s.crash_report ?? false,
 })
 
 /**
@@ -143,7 +142,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
         setModelDl(d => ({ ...d, phase: 'idle', received: p.total, total: p.total }))
         setLocalModel({ downloaded: true, bytes: p.total })
       } else if (p.state === 'error') {
-        setModelDl(d => ({ ...d, phase: 'error', message: p.message ?? '下载失败' }))
+        setModelDl(d => ({ ...d, phase: 'error', message: p.message ?? '下载失败，可重试' }))
       }
     }).then(stop => {
       if (disposed) stop()
@@ -235,7 +234,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
       // V2 漏斗：测试结果按 err_code 枚举上报（不含 URL / Key / 错误原文）
       const result: AiTestResult = r.ok ? 'ok' : ((r.code as AiTestResult | null) ?? 'conn')
       telemetry.aiConfigTest(result)
-      setAiMsg(r.ok ? { ok: true, text: `连接成功，服务上有 ${r.models.length} 个模型` } : { ok: false, text: r.error ?? '连接失败' })
+      setAiMsg(r.ok ? { ok: true, text: `连接成功，服务上有 ${r.models.length} 个模型` } : { ok: false, text: r.error ?? '连接失败：检查地址与网络后重试' })
     } catch (e) {
       telemetry.aiConfigTest('conn')
       setAiMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
@@ -308,7 +307,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
         pages_folder: draft.pages_folder.trim().replace(/^\/+|\/+$/g, ''),
         image_dir: draft.image_dir.trim().replace(/^\/+|\/+$/g, ''),
         theme: draft.theme,
-        crash_report: draft.crash_report,
         // 连接与条目随整对象落盘；Key 不在其中（见下，钥匙串按连接 alias 分存）
         ai_connections: connections,
         ai_models: entries,
@@ -679,49 +677,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
             </>
           )}
 
-          {group === 'privacy' && (
-            <>
-              <GroupTitle>隐私</GroupTitle>
-              <Row
-                label="匿名使用统计"
-                labelledBy={`${base}-telemetry`}
-                hint="不采集正文、标题、标签、文件名、路径与查询词；数值只按区间上报。关闭立即生效并清除本地计数"
-              >
-                <Segmented
-                  labelledBy={`${base}-telemetry`}
-                  options={[
-                    { key: 'off', text: '关闭' },
-                    { key: 'on', text: '开启' },
-                  ]}
-                  value={telemetryOn ? 'on' : 'off'}
-                  onChange={key => {
-                    setTelemetryOn(key === 'on')
-                    telemetry.setEnabled(key === 'on')
-                  }}
-                />
-              </Row>
-              <Row
-                label="崩溃报告"
-                labelledBy={`${base}-crash`}
-                hint="崩溃与前端错误的明细只落本地日志；开启后额外上传归一化枚举（类型/错误码/时间桶），不含消息与堆栈。需先开启匿名使用统计"
-              >
-                <Segmented
-                  labelledBy={`${base}-crash`}
-                  options={[
-                    { key: 'off', text: '关闭' },
-                    { key: 'on', text: '开启', disabled: !telemetryOn, title: telemetryOn ? undefined : '需先开启匿名使用统计' },
-                  ]}
-                  value={draft.crash_report ? 'on' : 'off'}
-                  onChange={key => setDraft(d => ({ ...d, crash_report: key === 'on' }))}
-                />
-              </Row>
-              <div className="py-3 text-small leading-relaxed text-muted">
-                统计默认关闭，开启与否不影响任何功能。上报内容只有：随机安装标识、应用版本、系统平台、功能计数与数值区间、
-                每周汇总；发送失败直接丢弃。首次引导时提供过独立的同意选择，这里随时可改。
-              </div>
-            </>
-          )}
-
           {group === 'about' && (
             <>
               <GroupTitle>关于</GroupTitle>
@@ -780,6 +735,47 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                 </div>
               )}
               {update.note && <div className="py-1 text-small text-muted">{update.note}</div>}
+              {/* T-116（2026-12-14）：隐私并入关于——遥测两开关随关于页；文案按利他口径（说清采集如何帮到用户与社区） */}
+              <div className="mt-2 border-t border-line-soft pt-2">
+                <GroupTitle>数据与隐私</GroupTitle>
+                <Row
+                  label="匿名使用统计"
+                  labelledBy={`${base}-telemetry`}
+                  hint="告诉我们大家最常卡在哪里，我们会优先修复最多人遇到的问题。只上报功能计数与数值区间，发送失败直接丢弃。永不上传：笔记内容、文件名、搜索词"
+                >
+                  <Segmented
+                    labelledBy={`${base}-telemetry`}
+                    options={[
+                      { key: 'off', text: '关闭' },
+                      { key: 'on', text: '开启' },
+                    ]}
+                    value={telemetryOn ? 'on' : 'off'}
+                    onChange={key => {
+                      setTelemetryOn(key === 'on')
+                      telemetry.setEnabled(key === 'on')
+                    }}
+                  />
+                </Row>
+                <Row
+                  label="崩溃报告"
+                  labelledBy={`${base}-crash`}
+                  hint="帮我们把下一次崩溃修在发生之前：只上传错误类别、版本与计数，不含堆栈、路径、文件名；明细始终只落本地日志。需先开启匿名使用统计"
+                >
+                  <Segmented
+                    labelledBy={`${base}-crash`}
+                    options={[
+                      { key: 'off', text: '关闭' },
+                      { key: 'on', text: '开启', disabled: !telemetryOn, title: telemetryOn ? undefined : '需先开启匿名使用统计' },
+                    ]}
+                    value={(settings.crash_report ?? true) ? 'on' : 'off'}
+                    onChange={key => void onSave({ crash_report: key === 'on' })}
+                  />
+                </Row>
+                <div className="py-3 text-small leading-relaxed text-muted">
+                  两项默认开启：数据只用于改进 Nova，数值按区间上报、不识别个人。关闭立即生效并清除本地计数，不影响任何功能。
+                  永不上传：笔记内容、文件名、搜索词。
+                </div>
+              </div>
             </>
           )}
         </div>

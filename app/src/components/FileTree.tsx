@@ -585,7 +585,7 @@ export const FileTree = memo(function FileTree({
       case 'copylink':
         void navigator.clipboard.writeText(`[[${stem(node.name)}]]`).then(
           () => toast('已复制双链'),
-          () => toast('复制失败'),
+          () => toast('复制失败，请重试'),
         )
         break
       case 'favorite':

@@ -358,8 +358,9 @@ pub fn replay_event(app: &App, root: &str, event_id: &str) -> Res<Vec<String>> {
 
 // ---------- 定义（definition_json 的形状与保存校验，PRD §1） ----------
 
-/// 14 种节点（PRD §1 + T-28 的 schedule / file + T-58 的 webhook 触发与 loop_each / parallel 编排节点）
-pub const NODE_TYPES: [&str; 14] = [
+/// 17 种节点（PRD §1 + T-28 的 schedule / file + T-58 的 webhook 触发与 loop_each / parallel 编排节点
+/// + T-111 统一引擎的三类新节点：skill_step 技能步骤 / mcp_tool 网关工具 / script 脚本沙箱）
+pub const NODE_TYPES: [&str; 17] = [
     "manual_trigger",
     "event_trigger",
     "schedule_trigger",
@@ -374,6 +375,9 @@ pub const NODE_TYPES: [&str; 14] = [
     "update_task",
     "loop_each",
     "parallel",
+    "skill_step",
+    "mcp_tool",
+    "script",
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -482,6 +486,49 @@ pub fn validate_def(def: &WorkflowDef) -> Res<()> {
         if n.kind == "parallel" {
             parallel_params(&n).map_err(|e| format!("并行节点 {} 参数无效：{e}", n.id))?;
         }
+        if n.kind == "skill_step" {
+            let skill = n.params.get("skill").and_then(|v| v.as_str()).unwrap_or_default().trim();
+            if skill.is_empty() {
+                return Err(format!("技能步骤 {} 缺少技能 id", n.id));
+            }
+            // 表单把 params 存成 JSON 对象字符串（textarea），API 直发是对象——两形态都收
+            if let Some(raw) = n.params.get("params") {
+                let parsed: Option<serde_json::Map<String, serde_json::Value>> = match raw {
+                    serde_json::Value::Object(o) => Some(o.clone()),
+                    serde_json::Value::String(s) => serde_json::from_str(s).ok(),
+                    _ => None,
+                };
+                match parsed {
+                    Some(obj) if obj.keys().any(|k| k.trim().is_empty()) => {
+                        return Err(format!("技能步骤 {} 有空白参数名", n.id));
+                    }
+                    Some(_) => {}
+                    None => return Err(format!("技能步骤 {} 的 params 必须是对象（或 JSON 对象字符串）", n.id)),
+                }
+            }
+            if !n.output_key.trim().is_empty()
+                && !n.output_key.trim().chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            {
+                return Err(format!("节点 {} 的输出名「{}」只允许字母数字与 -_", n.id, n.output_key.trim()));
+            }
+        }
+        if n.kind == "mcp_tool" {
+            for key in ["server", "tool"] {
+                if n.params.get(key).and_then(|v| v.as_str()).unwrap_or_default().trim().is_empty() {
+                    return Err(format!("MCP 工具节点 {} 缺少 {key}", n.id));
+                }
+            }
+        }
+        if n.kind == "script" {
+            if n.params.get("code").and_then(|v| v.as_str()).unwrap_or_default().trim().is_empty() {
+                return Err(format!("脚本节点 {} 缺少代码", n.id));
+            }
+            for d in script_domains(&n.params)? {
+                if !valid_domain_entry(&d) {
+                    return Err(format!("脚本节点 {} 的白名单域名无效：{d}（形如 example.com 或 *.example.com）", n.id));
+                }
+            }
+        }
         index_of.insert(n.id.as_str(), i);
     }
     for (i, n) in def.nodes.iter().enumerate() {
@@ -565,6 +612,124 @@ fn parallel_params(n: &NodeDef) -> Res<()> {
         check_steps(b).map_err(|e| format!("分支子步骤无效：{e}"))?;
     }
     Ok(())
+}
+
+// ---------- T-111 三类新节点的参数解析与执行面 ----------
+
+/// 技能步骤的系统提示词（沿 AI_NODE_SYSTEM 口径：技能提示词本体是用户消息）
+const SKILL_NODE_SYSTEM: &str = "你是 Nova 工作流的技能执行节点。直接输出执行结果正文，不写开场白。";
+
+/// 脚本沙箱事件（Rust → 桌面壳主进程）：payload = { id, script, allowed_domains, timeout_secs }，
+/// 壳起 utilityProcess 跑完后经 `__workflow_script_complete` 带 id 回传（B4：`__` 前缀 = 壳内部命令）
+pub const SCRIPT_EVENT: &str = "workflow-script-request";
+/// 单脚本执行上限（秒）：壳侧超时杀 utilityProcess 进程，Rust 侧等 70s 收尾
+pub const SCRIPT_TIMEOUT_SECS: i64 = 60;
+/// Rust 侧等待回传的上限（壳的 60s 杀进程 + 回传余量）；测试形态调小成毫秒级
+static SCRIPT_WAIT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(70_000);
+
+#[cfg(test)]
+fn set_script_wait_ms(ms: u64) {
+    SCRIPT_WAIT_MS.store(ms, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 脚本回传登记（script 节点阻塞等待 → 桌面壳回传解除）。key = 每次执行生成的唯一 id
+static SCRIPT_WAITERS: std::sync::LazyLock<std::sync::Mutex<HashMap<String, std::sync::mpsc::Sender<(bool, serde_json::Value, String)>>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+/// 桌面壳回传脚本结果（dispatch `__workflow_script_complete` 调用）：
+/// 有在等的节点则投递返回 true；无（超时已放弃 / 重复回传）= false 静默丢弃
+pub fn complete_script(id: &str, ok: bool, output: serde_json::Value, error: &str) -> bool {
+    let tx = crate::util::lock(&SCRIPT_WAITERS).remove(id);
+    match tx {
+        Some(tx) => tx.send((ok, output, error.to_string())).is_ok(),
+        None => false,
+    }
+}
+
+/// 脚本节点执行：发沙箱请求（壳事件桥）→ 阻塞等回传。壳不在（Tauri 遗留形态 / 单元测试）= 超时报错
+fn script_exec(app: &App, code: &str, domains: Vec<String>) -> Res<serde_json::Value> {
+    let id = new_id("wsc");
+    let (tx, rx) = std::sync::mpsc::channel::<(bool, serde_json::Value, String)>();
+    crate::util::lock(&SCRIPT_WAITERS).insert(id.clone(), tx);
+    app.emit_value(
+        SCRIPT_EVENT,
+        serde_json::json!({ "id": id, "script": code, "allowed_domains": domains, "timeout_secs": SCRIPT_TIMEOUT_SECS }),
+    );
+    let wait = std::time::Duration::from_millis(SCRIPT_WAIT_MS.load(std::sync::atomic::Ordering::Relaxed));
+    match rx.recv_timeout(wait) {
+        Ok((true, output, _)) => Ok(output),
+        Ok((false, _, error)) => Err(if error.is_empty() { "脚本执行失败".into() } else { error }),
+        Err(_) => {
+            crate::util::lock(&SCRIPT_WAITERS).remove(&id);
+            Err(format!("脚本沙箱在 {}s 内未回传结果（需要桌面壳执行脚本；或脚本超过 {}s 已被终止）", wait.as_secs(), SCRIPT_TIMEOUT_SECS))
+        }
+    }
+}
+
+/// 脚本节点白名单域名（params.allowed_domains）：数组或 JSON 数组字符串；缺省 = 空（全禁）
+fn script_domains(params: &serde_json::Value) -> Res<Vec<String>> {
+    match params.get("allowed_domains") {
+        None | Some(serde_json::Value::Null) => Ok(Vec::new()),
+        Some(serde_json::Value::Array(a)) => Ok(a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()),
+        Some(serde_json::Value::String(s)) if s.trim().is_empty() => Ok(Vec::new()),
+        Some(serde_json::Value::String(s)) => serde_json::from_str(s).map_err(|_| "allowed_domains 不是合法的 JSON 数组".to_string()),
+        Some(_) => Err("allowed_domains 必须是字符串数组".into()),
+    }
+}
+
+/// 白名单条目合法性：`example.com` 精确 / `*.example.com` 子域通配（执行侧同口径）
+fn valid_domain_entry(entry: &str) -> bool {
+    let host = entry.trim().trim_start_matches("*.").trim_start_matches('.');
+    !host.is_empty() && host.len() <= 253 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_')
+}
+
+/// 参数模板解析（T-61 skill_step 语义原样迁移）：{{prev.output}} / {{<输出名>}} → vars 里的值；
+/// 未知占位原样保留（与技能参数替换「未声明的占位不动」同口径）；注入值超 20k 字符截断
+const WF_INJECT_CAP: usize = 20_000;
+
+static WF_VAR_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\{\{\s*([^{}]+?)\s*\}\}").unwrap());
+
+fn wf_resolve(template: &str, vars: &HashMap<String, String>) -> String {
+    WF_VAR_RE
+        .replace_all(template, |c: &regex::Captures| match vars.get(c[1].trim()) {
+            Some(v) => {
+                let n = v.chars().count();
+                if n > WF_INJECT_CAP {
+                    format!("{}\n…（注入内容过长，已截断）", v.chars().take(WF_INJECT_CAP).collect::<String>())
+                } else {
+                    v.clone()
+                }
+            }
+            None => c[0].to_string(),
+        })
+        .into_owned()
+}
+
+/// skill_step 的模板变量表：prev.output = 逆序最近一个有产出的前序动作节点（非触发/审批/编排）的
+/// 文本输出；各前序节点声明的 output_key（迁移前的 {{输出名}}）同样映射
+fn skill_vars(nodes: &[NodeDef], node: &NodeDef, outputs: &serde_json::Map<String, serde_json::Value>) -> HashMap<String, String> {
+    let mut vars = HashMap::new();
+    let Some(i) = nodes.iter().position(|n| n.id == node.id) else { return vars };
+    let text_of = |o: &serde_json::Value| o.get("text").and_then(|t| t.as_str()).map(str::to_string).unwrap_or_else(|| o.to_string());
+    for n in nodes[..i].iter().rev() {
+        if matches!(n.kind.as_str(), "manual_trigger" | "event_trigger" | "schedule_trigger" | "file_trigger" | "webhook_trigger" | "human_approval") {
+            continue;
+        }
+        let Some(out) = outputs.get(n.id.as_str()) else { continue };
+        vars.entry("prev.output".to_string()).or_insert_with(|| text_of(out));
+        if !n.output_key.is_empty() {
+            vars.insert(n.output_key.clone(), text_of(out));
+        }
+    }
+    vars
+}
+
+/// AI 运行时的配置目录（技能提示词渲染需要 home）：sidecar = 登记的 NOVA_HOME，壳形态 = config_dir
+fn rt_home(rt: &crate::ai::AiRt) -> Res<std::path::PathBuf> {
+    match rt {
+        crate::ai::AiRt::Dir(p) => Ok(p.clone()),
+        crate::ai::AiRt::Shell(h) => crate::settings::config_dir(h),
+    }
 }
 
 // ---------- 定时表达式与文件模式（schedule / file 触发的参数解析） ----------
@@ -1088,6 +1253,114 @@ pub fn patch_workflow(conn: &Connection, id: &str, patch: WorkflowPatch) -> Res<
     Ok(get_workflow(conn, id)?.unwrap_or_else(|| unreachable!("刚更新过的行必须能读回来")))
 }
 
+/// 删除（定义 + 全部运行与节点日志一并清；三连删在写连接里，行级原子）
+pub fn delete_workflow(conn: &Connection, root: &str, id: &str) -> Res<()> {
+    let _ = root;
+    get_workflow_row(conn, id)?.ok_or_else(|| format!("工作流不存在：{id}"))?;
+    conn.execute(
+        "DELETE FROM workflow_node_logs WHERE run_id IN (SELECT id FROM workflow_runs WHERE workflow_id = ?1)",
+        params![id],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM workflow_runs WHERE workflow_id = ?1", params![id]).map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM workflows WHERE id = ?1", params![id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------- T-111 迁移器：orchestrator T-61 的技能编排工作流（.nova/workflows/<名>.json）→ 统一引擎 ----------
+
+/// 旧 T-61 定义的形状（steps 顺序 + 参数模板 + 命名输出）；未知字段忽略
+#[derive(Deserialize)]
+struct LegacyWf {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    runtime: String,
+    #[serde(default)]
+    steps: Vec<LegacyStep>,
+}
+
+#[derive(Deserialize)]
+struct LegacyStep {
+    #[serde(default)]
+    skill: String,
+    #[serde(default)]
+    params: HashMap<String, String>,
+    #[serde(rename = "as", default)]
+    output_as: String,
+}
+
+/// 旧定义 → 统一引擎定义：manual 触发 + skill_step 线性链。参数模板原样保留（执行期解析
+/// {{prev.output}} / {{输出名}}，见 skill_vars）；runtime 字段保留进节点 params 作 provenance
+/// （执行一律走 AI 运行时活跃条目投影，不再直连 CLI）。
+fn legacy_def(legacy: LegacyWf) -> Res<WorkflowDef> {
+    if legacy.steps.is_empty() {
+        return Err("旧定义没有步骤".into());
+    }
+    let mut nodes = Vec::with_capacity(legacy.steps.len() + 1);
+    nodes.push(NodeDef {
+        id: "t1".into(),
+        kind: "manual_trigger".into(),
+        params: serde_json::json!({}),
+        input_map: serde_json::json!({}),
+        output_key: String::new(),
+        on_error: String::new(),
+        retry: RetryDef::default(),
+        next: "s1".into(),
+        next_false: String::new(),
+    });
+    for (i, s) in legacy.steps.iter().enumerate() {
+        nodes.push(NodeDef {
+            id: format!("s{}", i + 1),
+            kind: "skill_step".into(),
+            params: serde_json::json!({ "skill": s.skill, "params": s.params, "runtime": legacy.runtime }),
+            input_map: serde_json::json!({}),
+            output_key: s.output_as.trim().to_string(),
+            on_error: String::new(),
+            retry: RetryDef::default(),
+            next: if i + 1 < legacy.steps.len() { format!("s{}", i + 2) } else { String::new() },
+            next_false: String::new(),
+        });
+    }
+    Ok(WorkflowDef { trigger: TriggerDef { kind: "manual".into(), event_type: String::new(), event_filter: String::new(), schedule: String::new(), pattern: String::new(), token: String::new() }, nodes })
+}
+
+/// 迁移库内 .nova/workflows/ 的旧定义 → workflows 表。成功的删定义与运行历史文件（运行历史不迁：
+/// 运行史已由统一引擎落库），失败的保留原文件并汇总进返回错误（下次工作流清单拉取自动重试）。
+pub fn migrate_legacy_workflows(app: &App, root: &str) -> Vec<String> {
+    let dir = std::path::Path::new(root).join(".nova").join("workflows");
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+    let mut names: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.ends_with(".json") && !n.ends_with(".runs.json"))
+        .collect();
+    names.sort();
+    let mut errors = Vec::new();
+    for name in names {
+        let stem = name.trim_end_matches(".json").to_string();
+        let migrated = app.db().with(root, |c| {
+            let text = std::fs::read_to_string(dir.join(&name)).map_err(|e| e.to_string())?;
+            let legacy: LegacyWf = serde_json::from_str(&text).map_err(|e| format!("旧定义解析失败：{e}"))?;
+            // 工作流名 = 旧定义 name（缺省回落文件名）；名字走 workflows 表列，定义本体不含
+            let wf_name = if legacy.name.trim().is_empty() { stem.clone() } else { legacy.name.trim().to_string() };
+            let def = legacy_def(legacy)?;
+            create_workflow(c, root, &wf_name, serde_json::to_value(&def).map_err(|e| e.to_string())?)
+        });
+        match migrated {
+            Ok(_) => {
+                let _ = std::fs::remove_file(dir.join(&name));
+                let _ = std::fs::remove_file(dir.join(format!("{stem}.runs.json")));
+            }
+            Err(e) => errors.push(format!("{name}：{e}")),
+        }
+    }
+    if !errors.is_empty() {
+        tracing::warn!("旧技能编排工作流迁移未完成：{}", errors.join("；"));
+    }
+    errors
+}
+
 // ---------- 运行的发起 / 取消 / 审批 / 清扫 / 续跑 ----------
 
 /// 手动运行（PRD §4：停用的工作流拒绝手动运行）
@@ -1305,7 +1578,8 @@ pub fn execute_run(app: &App, rt: Option<&crate::ai::AiRt>, root: &str, run_id: 
             return get_run_with(app, root, run_id);
         }
 
-        let input = resolve_input(&node, &app.db().with_read(root, |c| context_outputs(c, run_id))?)?;
+        let outputs = app.db().with_read(root, |c| context_outputs(c, run_id))?;
+        let input = resolve_input(&node, &outputs)?;
         let max_attempts = node.retry.max_attempts.clamp(1, 10);
         let event_payload = event_payload_with(app, root, &row.event_id)?;
         let mut outcome: Result<serde_json::Value, String> = Ok(serde_json::json!({}));
@@ -1320,7 +1594,7 @@ pub fn execute_run(app: &App, rt: Option<&crate::ai::AiRt>, root: &str, run_id: 
                 )
                 .map_err(|e| e.to_string())
             })?;
-            outcome = exec_node_once(app, rt, root, &node, &input, &event_payload);
+            outcome = exec_node_once(app, rt, root, &def.nodes, &node, &input, &outputs, &event_payload);
             let (state, output, error) = match &outcome {
                 Ok(v) => ("succeeded".to_string(), v.to_string(), String::new()),
                 Err(e) => ("failed".to_string(), serde_json::json!({}).to_string(), e.clone()),
@@ -1481,6 +1755,9 @@ fn run_steps(
     steps: &[serde_json::Value],
     item: &serde_json::Value,
 ) -> Res<serde_json::Value> {
+    // 子步骤拿不到定义与运行上下文（def 只在 execute_run 侧）——skill_step 的模板变量与
+    // $nodes 引用在子步骤里都不可用（白名单本就不放它们进来）
+    let no_outputs = serde_json::Map::new();
     let mut last = serde_json::json!({});
     for (j, s) in steps.iter().enumerate() {
         let node = NodeDef {
@@ -1494,8 +1771,8 @@ fn run_steps(
             next: String::new(),
             next_false: String::new(),
         };
-        let input = resolve_input(&node, &serde_json::Map::new())?;
-        last = exec_node_once(app, rt, root, &node, &input, &serde_json::json!({}))?;
+        let input = resolve_input(&node, &no_outputs)?;
+        last = exec_node_once(app, rt, root, &[], &node, &input, &no_outputs, &serde_json::json!({}))?;
     }
     Ok(last)
 }
@@ -1503,12 +1780,16 @@ fn run_steps(
 const AI_NODE_SYSTEM: &str = "你是 Nova 工作流的 AI 分析节点。直接输出分析结果正文，不写开场白。";
 
 /// rt = AI 运行时形态（壳句柄或 sidecar 的 NOVA_HOME）；None = 单元测试形态，AI/检索节点拒绝。
+/// nodes = 同一工作流的节点序列（skill_step 的 {{prev.output}} / {{输出名}} 模板变量从这定位；
+/// 子步骤传空 = 无模板变量）；outputs = 已完成节点的输出表。
 fn exec_node_once(
     app: &App,
     rt: Option<&crate::ai::AiRt>,
     root: &str,
+    nodes: &[NodeDef],
     node: &NodeDef,
     input: &serde_json::Value,
+    outputs: &serde_json::Map<String, serde_json::Value>,
     event_payload: &serde_json::Value,
 ) -> Res<serde_json::Value> {
     let text_of = |key: &str| input.get(key).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
@@ -1629,6 +1910,62 @@ fn exec_node_once(
                 results.push(run_steps(app, rt, root, steps, item)?);
             }
             Ok(serde_json::json!({ "count": results.len(), "results": results }))
+        }
+        "skill_step" => {
+            let skill = text_of("skill");
+            if skill.is_empty() {
+                return Err("技能步骤的技能 id 不能为空".into());
+            }
+            let rt = rt.ok_or("技能步骤需要应用运行时（单元测试形态不可用）")?;
+            // 参数模板先解析（{{prev.output}} / {{输出名}} → 前序文本输出），再交给技能提示词替换；
+            // params 表单形态是 JSON 对象字符串，这里与保存校验同口径双形态都收
+            let mut params = HashMap::new();
+            let raw_params = match input.get("params") {
+                Some(serde_json::Value::Object(_)) | Some(serde_json::Value::String(_)) => json_param(input, "params", "技能参数")?,
+                _ => serde_json::json!({}),
+            };
+            if let Some(obj) = raw_params.as_object() {
+                for (k, v) in obj {
+                    let s = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+                    params.insert(k.clone(), s);
+                }
+            }
+            let vars = skill_vars(nodes, node, outputs);
+            let params: HashMap<String, String> = params.into_iter().map(|(k, v)| (k, wf_resolve(&v, &vars))).collect();
+            let home = rt_home(rt)?;
+            let Some(active) = crate::skills::active_dir(&home, Some(root), &skill, "", &[], &params)? else {
+                return Err(format!("技能「{skill}」不可用：不存在、已停用，或它不是提示词型技能"));
+            };
+            // entry_type != prompt 的技能没有可执行提示词（沿 T-61 工作流步骤的拒绝口径）
+            let prompt = active.prompt.ok_or_else(|| format!("技能「{skill}」没有可执行提示词：只有提示词型（prompt）技能能作为工作流步骤"))?;
+            let raw = crate::ai::complete_once(app, rt, SKILL_NODE_SYSTEM, &prompt)?;
+            Ok(serde_json::json!({ "text": raw.trim() }))
+        }
+        "mcp_tool" => {
+            let server = text_of("server");
+            let tool = text_of("tool");
+            if server.is_empty() || tool.is_empty() {
+                return Err("MCP 工具节点需要 server 与 tool".into());
+            }
+            let arguments = match input.get("arguments") {
+                None | Some(serde_json::Value::Null) => serde_json::json!({}),
+                Some(v @ (serde_json::Value::Object(_) | serde_json::Value::Array(_))) => v.clone(),
+                Some(serde_json::Value::String(s)) => {
+                    serde_json::from_str(s).map_err(|_| "arguments 不是合法的 JSON")?
+                }
+                Some(_) => return Err("arguments 必须是对象".into()),
+            };
+            // 既有 P5 网关面：授权过滤 + 写类逐次确认都在 Hub::execute 内（不旁路）
+            let text = crate::mcp::shared_hub()?.execute(None, &server, &tool, &arguments)?;
+            Ok(serde_json::json!({ "text": text }))
+        }
+        "script" => {
+            let code = text_of("code");
+            if code.is_empty() {
+                return Err("脚本节点的代码不能为空".into());
+            }
+            let domains = script_domains(input)?;
+            script_exec(app, &code, domains)
         }
         "parallel" => {
             let branches = json_param(input, "branches", "分支 branches")?;
@@ -2620,5 +2957,209 @@ mod tests {
             { "id": "n1", "type": "manual_trigger", "next": "n2" },
             { "id": "n2", "type": "parallel", "params": { "branches": [ [ { "type": "loop_each", "params": { "items": [], "steps": [ { "type": "create_task" } ] } } ] ] } } ] });
         assert!(create_workflow(&conn, "/v", "嵌套循环", nested).is_err(), "子步骤白名单外（含嵌套编排）拒绝");
+    }
+
+    // ---------- T-111：三类新节点的校验与执行 ----------
+
+    #[test]
+    fn t111_node_types_validate() {
+        let conn = mem();
+        let wf = |nodes: serde_json::Value| serde_json::json!({ "trigger": { "type": "manual" }, "nodes": nodes });
+        let ok = |name: &str, nodes| create_workflow(&conn, "/v", name, wf(nodes)).is_ok();
+        let bad = |name: &str, nodes| create_workflow(&conn, "/v", name, wf(nodes)).is_err();
+
+        // skill_step：合法（params 缺省 = 无参数；output_key 沿 T-61 输出名口径）
+        assert!(ok("技能合法", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "skill_step", "params": { "skill": "digest" }, "output_key": "out" } ])));
+        assert!(bad("技能缺 id", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "skill_step", "params": {} } ])), "缺 skill");
+        assert!(bad("技能坏输出名", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "skill_step", "params": { "skill": "s" }, "output_key": "a.b" } ])), "输出名带点");
+        assert!(bad("技能坏参数", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "skill_step", "params": { "skill": "s", "params": "x" } } ])), "params 非对象");
+        // 表单形态：params 是 JSON 对象字符串
+        assert!(ok("技能字符串参数", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "skill_step", "params": { "skill": "s", "params": "{\"a\":\"1\"}" } } ])));
+        assert!(bad("技能坏参数字符串", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "skill_step", "params": { "skill": "s", "params": "not json" } } ])), "params 非法 JSON");
+
+        // mcp_tool / script：缺关键字段拒绝
+        assert!(ok("工具合法", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "mcp_tool", "params": { "server": "srv", "tool": "search" } } ])));
+        assert!(bad("工具缺 server", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "mcp_tool", "params": { "tool": "t" } } ])));
+        assert!(ok("脚本合法", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "script", "params": { "code": "return 1", "allowed_domains": ["example.com", "*.example.com"] } } ])));
+        assert!(bad("脚本缺代码", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "script", "params": {} } ])));
+        assert!(bad("脚本坏域名", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "script", "params": { "code": "x", "allowed_domains": ["not a domain!"] } } ])));
+        assert!(bad("脚本坏域名形状", serde_json::json!([
+            { "id": "n1", "type": "manual_trigger", "next": "n2" },
+            { "id": "n2", "type": "script", "params": { "code": "x", "allowed_domains": 3 } } ])));
+    }
+
+    #[test]
+    fn wf_resolve_replaces_known_vars_keeps_unknown_and_caps_injection() {
+        let vars = HashMap::from([
+            ("prev.output".to_string(), "上一步产出".to_string()),
+            ("digest".to_string(), "摘要内容".to_string()),
+        ]);
+        assert_eq!(wf_resolve("把 {{ prev.output }} 转成标题", &vars), "把 上一步产出 转成标题");
+        assert_eq!(wf_resolve("基于 {{digest}} 写三条要点", &vars), "基于 摘要内容 写三条要点");
+        assert_eq!(wf_resolve("未知 {{nope}} 不动，{{prev.output}} 替换", &vars), "未知 {{nope}} 不动，上一步产出 替换");
+        assert_eq!(wf_resolve("没有占位", &vars), "没有占位");
+        let long = "长".repeat(WF_INJECT_CAP + 10);
+        let out = wf_resolve("{{prev.output}}", &HashMap::from([("prev.output".to_string(), long)]));
+        assert_eq!(out.chars().count(), WF_INJECT_CAP + "\n…（注入内容过长，已截断）".chars().count(), "注入截断");
+    }
+
+    #[test]
+    fn skill_vars_collects_prev_and_named_outputs() {
+        let ndef = |id: &str, kind: &str, output_key: &str| NodeDef {
+            id: id.into(),
+            kind: kind.into(),
+            output_key: output_key.into(),
+            ..nodes_stub()
+        };
+        let nodes = vec![ndef("t1", "manual_trigger", ""), ndef("s1", "skill_step", "digest"), ndef("s2", "skill_step", "")];
+        let mut outputs = serde_json::Map::new();
+        outputs.insert("s1".into(), serde_json::json!({ "text": "第一步产出" }));
+        let vars = skill_vars(&nodes, &nodes[2], &outputs);
+        assert_eq!(vars.get("prev.output").map(String::as_str), Some("第一步产出"), "prev = 最近有产出的前序步骤");
+        assert_eq!(vars.get("digest").map(String::as_str), Some("第一步产出"), "命名输出同源");
+        assert!(skill_vars(&nodes, &nodes[0], &outputs).is_empty(), "触发节点自身无前序动作");
+        assert!(skill_vars(&nodes, &nodes[2], &serde_json::Map::new()).is_empty(), "前序无产出 = 无变量");
+    }
+
+    /// 占位 NodeDef（用例只关心 id/kind/output_key，其余字段给默认）
+    fn nodes_stub() -> NodeDef {
+        NodeDef {
+            id: String::new(),
+            kind: String::new(),
+            params: serde_json::json!({}),
+            input_map: serde_json::json!({}),
+            output_key: String::new(),
+            on_error: String::new(),
+            retry: RetryDef::default(),
+            next: String::new(),
+            next_false: String::new(),
+        }
+    }
+
+    #[test]
+    fn script_node_reports_sandbox_unavailable_and_registry_roundtrips() {
+        // 回传登记：有在等的 waiter → 投递成功；重复回传 = false
+        let (tx, rx) = std::sync::mpsc::channel();
+        crate::util::lock(&SCRIPT_WAITERS).insert("wsc-test".into(), tx);
+        assert!(complete_script("wsc-test", true, serde_json::json!({ "text": "你好" }), ""));
+        let (ok, out, err) = rx.recv().unwrap();
+        assert!(ok && err.is_empty());
+        assert_eq!(out["text"], "你好");
+        assert!(!complete_script("wsc-test", false, serde_json::json!({}), "迟到"), "重复回传丢弃");
+
+        // 无壳形态：请求发出后无人回传 → 快速超时报错（登记项清理）
+        set_script_wait_ms(200);
+        let app = App::new();
+        let node = NodeDef { id: "s1".into(), kind: "script".into(), params: serde_json::json!({ "code": "return 1" }), ..nodes_stub() };
+        let input = serde_json::json!({ "code": "return 1" });
+        let no_outputs = serde_json::Map::new();
+        let e = exec_node_once(&app, None, "/v", &[], &node, &input, &no_outputs, &serde_json::json!({})).unwrap_err();
+        assert!(e.contains("脚本沙箱"), "{e}");
+        assert!(crate::util::lock(&SCRIPT_WAITERS).is_empty(), "超时后登记项已清");
+    }
+
+    #[test]
+    fn mcp_tool_requires_ready_gateway() {
+        let app = App::new();
+        let node = NodeDef { id: "s1".into(), kind: "mcp_tool".into(), params: serde_json::json!({ "server": "srv", "tool": "t" }), ..nodes_stub() };
+        let input = serde_json::json!({ "server": "srv", "tool": "t" });
+        let no_outputs = serde_json::Map::new();
+        let e = exec_node_once(&app, None, "/v", &[], &node, &input, &no_outputs, &serde_json::json!({})).unwrap_err();
+        assert!(e.contains("MCP 网关未就绪"), "{e}");
+    }
+
+    #[test]
+    fn delete_workflow_removes_definition_runs_and_logs() {
+        let conn = mem();
+        let id = linear_wf(&conn, "/v", "要删的", 1);
+        conn.execute("INSERT INTO workflow_runs (id, vault_root, workflow_id, trigger_kind, event_id, state, created_at, updated_at) VALUES ('r1', '/v', ?1, 'manual', '', 'failed', 1, 1)", params![id]).unwrap();
+        conn.execute("INSERT INTO workflow_node_logs (id, run_id, node_id, node_type, state, attempt, created_at, updated_at) VALUES ('l1', 'r1', 'n2', 'create_task', 'failed', 1, 1, 1)", []).unwrap();
+        delete_workflow(&conn, "/v", &id).unwrap();
+        let left: i64 = conn.query_row(
+            "SELECT (SELECT COUNT(*) FROM workflows) + (SELECT COUNT(*) FROM workflow_runs) + (SELECT COUNT(*) FROM workflow_node_logs)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+        assert_eq!(left, 0, "定义 / 运行 / 日志全清");
+        assert_eq!(delete_workflow(&conn, "/v", "wf-无").unwrap_err(), "工作流不存在：wf-无");
+    }
+
+    // ---------- T-111：迁移器（orchestrator T-61 定义 → 统一引擎） ----------
+
+    #[test]
+    fn legacy_workflows_migrate_to_skill_step_chains() {
+        let dir = crate::util::test_dir("auto-migrate");
+        let root = dir.to_string_lossy().into_owned();
+        std::fs::create_dir_all(dir.join(".nova").join("workflows")).unwrap();
+        let good = r#"{
+            "name": "晨报",
+            "description": "两步编排",
+            "runtime": "claude",
+            "steps": [
+                { "skill": "digest", "params": { "material": "今天是周一" }, "as": "digest" },
+                { "skill": "title", "params": { "content": "{{prev.output}}" } }
+            ]
+        }"#;
+        std::fs::write(dir.join(".nova").join("workflows").join("晨报.json"), good).unwrap();
+        std::fs::write(dir.join(".nova").join("workflows").join("晨报.runs.json"), r#"{"runs":[]}"#).unwrap();
+        std::fs::write(dir.join(".nova").join("workflows").join("坏.json"), "not json").unwrap();
+
+        let app = App::new();
+        app.grant(&root);
+        let errors = migrate_legacy_workflows(&app, &root);
+        assert!(errors.iter().any(|e| e.contains("坏.json")), "坏文件保留并报错：{errors:?}");
+
+        // 迁移结果：manual 触发 + skill_step 链，参数模板与输出名原样保留，runtime 进 params
+        let rows = app.db().with_read(&root, |c| list_workflows(c, &root)).unwrap();
+        assert_eq!(rows.len(), 1, "{:?}", rows.iter().map(|w| &w.name).collect::<Vec<_>>());
+        let def = rows[0].definition.as_object().unwrap();
+        let nodes = def["nodes"].as_array().unwrap();
+        assert_eq!(nodes.len(), 3);
+        assert_eq!(nodes[0]["type"], "manual_trigger");
+        assert_eq!(nodes[1]["type"], "skill_step");
+        assert_eq!(nodes[1]["params"]["skill"], "digest");
+        assert_eq!(nodes[1]["params"]["runtime"], "claude", "runtime 字段保留");
+        assert_eq!(nodes[1]["params"]["params"]["material"], "今天是周一");
+        assert_eq!(nodes[1]["output_key"], "digest");
+        assert_eq!(nodes[1]["next"], "s2");
+        assert_eq!(nodes[2]["params"]["params"]["content"], "{{prev.output}}", "模板原样保留（执行期解析）");
+        assert_eq!(nodes[2]["next"], "");
+
+        // 文件清理：定义 + 运行历史都删；再跑一遍 = 无事发生（幂等）
+        assert!(!dir.join(".nova").join("workflows").join("晨报.json").exists());
+        assert!(!dir.join(".nova").join("workflows").join("晨报.runs.json").exists());
+        assert!(dir.join(".nova").join("workflows").join("坏.json").exists(), "失败文件保留待修");
+        let again = migrate_legacy_workflows(&app, &root);
+        assert!(again.iter().all(|e| e.contains("坏.json")), "重跑只报坏文件（成功的不再迁）：{again:?}");
+        assert_eq!(app.db().with_read(&root, |c| list_workflows(c, &root)).unwrap().len(), 1, "不重复迁移");
+
+        // 缺步骤的旧定义保留原文件
+        std::fs::write(dir.join(".nova").join("workflows").join("空.json"), r#"{ "name": "空", "steps": [] }"#).unwrap();
+        let errors = migrate_legacy_workflows(&app, &root);
+        assert!(errors.iter().any(|e| e.contains("空.json")), "{errors:?}");
+        assert!(dir.join(".nova").join("workflows").join("空.json").exists());
     }
 }

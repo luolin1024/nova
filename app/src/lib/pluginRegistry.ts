@@ -205,7 +205,7 @@ export interface OfficialPluginEntry {
 
 export const OFFICIAL_PLUGINS: OfficialPluginEntry[] = [
   { id: 'official.projects', name: 'Projects', version: '1.0.0', description: '项目管理与任务看板', view: 'projects', permission: 'view.projects', navLabel: '项目', contributes: { views: [{ view: 'projects', label: '项目', icon: 'projects', order: 10 }] } },
-  { id: 'official.automation', name: 'Automation', version: '1.0.0', description: '自动化工作流与执行历史', view: 'automation', permission: 'view.automation', navLabel: '自动化', contributes: { views: [] } },
+  { id: 'official.automation', name: 'Automation', version: '1.0.0', description: '工作流引擎与执行历史', view: 'automation', permission: 'view.automation', navLabel: '工作流', contributes: { views: [] } },
   { id: 'official.hub', name: 'Hub', version: '1.0.0', description: '信息中心：RSS/GitHub 订阅收集入库', view: 'hub', permission: 'view.hub', navLabel: '信息中心', contributes: { views: [{ view: 'hub', label: '信息中心', icon: 'hub', order: 11 }] } },
   // 服务型官方插件（T-48）：无顶级视图、无权限；贡献命令 + 侧栏面板，粘贴上传器经 lib/picgo 注册槽接线
   { id: 'official.picgo', name: 'PicGo', version: '1.0.0', description: 'PicGo 图床：粘贴图片经本机 PicGo 上传图床并回链（需本机运行 PicGo 应用或 picgo server）', view: undefined, permission: undefined, navLabel: 'PicGo 图床', contributes: { views: [], commands: [{ id: 'open-panel', title: 'PicGo：打开图床面板' }], sidebar: [{ id: 'panel', title: 'PicGo 图床' }] } },

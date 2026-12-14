@@ -493,6 +493,10 @@ const MIGRATION_V24: &str = r#"
 DROP TABLE IF EXISTS learning_mastery;
 DROP TABLE IF EXISTS learning_materials;
 "#;
+
+/// T-111 工作流统一引擎（V_NEXT 占位，合并时主 Agent 统一重编号）：skill_step / mcp_tool / script
+/// 三类新节点都存在 workflows.definition_json 里，无 schema 变更——版本槽仅保编号纪律。
+const MIGRATION_V_NEXT: &str = "SELECT 1;";
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -518,8 +522,9 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (22, MIGRATION_V22),
     (23, MIGRATION_V23),
     (24, MIGRATION_V24),
+    (25, MIGRATION_V_NEXT),
 ];
-const LATEST: i64 = 24;
+const LATEST: i64 = 25;
 
 struct DbHandle {
     root: String,

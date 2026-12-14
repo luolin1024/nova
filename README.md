@@ -6,9 +6,9 @@
 
 ### Your Knowledge. Your Work. Your AI.
 
-**AI Personal Workspace** —— AI 驱动的个人工作空间
+**AI Personal Workspace** —— AI原生的个人工作空间
 
-Nova 是一个 AI 驱动的个人工作空间，将个人知识库、项目任务管理与 AI Agent 融为一体。从信息收集、知识研究到任务规划与执行，让知识不再只是被存储，而是持续参与和推动你的工作。
+Nova 是一个 AI原生的个人工作空间，将个人知识库、项目任务管理与 AI Agent 融为一体。从信息收集、知识研究到任务规划与执行，让知识不再只是被存储，而是持续参与和推动你的工作。
 
 > **Local-first** 数据由用户掌控 · **AI-native** AI 深度参与工作流程 · **Knowledge-driven** 知识持续积累与复用 · **Workflow-oriented** 从信息到行动，再到成果
 

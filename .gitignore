@@ -48,3 +48,6 @@ verify/run-*/
 
 # 产物落位：临时构建目录（规则 6 navo-target-* 口径，任意层级）
 navo-target-*/
+
+# 飞书反馈凭据（T-117/T-106）：本地真实值不入库，模板见 feishu.local.example.json
+desktop/build/feishu.local.json

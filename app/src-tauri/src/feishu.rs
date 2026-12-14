@@ -1,6 +1,7 @@
 //! 反馈收口基座（T-106）：feedback_submit 落 outbox（`$NOVA_HOME/feedback-outbox.jsonl`），
 //! 后台 flush 走飞书开放平台：tenant_access_token → Bitable 追加记录 → 群机器人 webhook 通知。
-//! 零采集红线：载荷只有 content / version / created_at——无日志、文件名、路径、机器信息。
+//! 零采集红线：载荷只有 content / version / created_at，外加用户显式选填的称呼/邮箱（T-117；
+//! 空则整字段不出现）——无日志、文件名、路径、机器信息。
 //! 凭据默认全空常量（真实值负责人后填 DEFAULT_JSON），NOVA_FEEDBACK_CONFIG_JSON 整体覆盖（测试口）；
 //! 未配置凭据 = flush 零网络安全跳过。离线不丢：outbox 常驻，失败 attempts+1 下轮重试。
 
@@ -97,6 +98,12 @@ pub struct OutboxItem {
     pub version: String,
     pub created_at: String,
     pub attempts: u32,
+    /// 用户选填称呼（T-117）：空 = 序列化时整字段省略，载荷回落三字段
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub contact_name: String,
+    /// 用户选填邮箱（T-117）：同上
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub contact_email: String,
 }
 
 fn outbox_path(home: &Path) -> PathBuf {
@@ -110,7 +117,7 @@ static FLUSHING: AtomicBool = AtomicBool::new(false);
 static OUTBOX_LOCK: Mutex<()> = Mutex::new(());
 
 /// 提交反馈：trim 后 1..=2000 字校验 → 追加 outbox → 异步 flush（命令立即返回，不打断用户）
-pub fn submit(home: &Path, content: &str) -> Res<()> {
+pub fn submit(home: &Path, content: &str, contact_name: Option<&str>, contact_email: Option<&str>) -> Res<()> {
     let content = content.trim();
     let n = content.chars().count();
     if n == 0 {
@@ -119,12 +126,22 @@ pub fn submit(home: &Path, content: &str) -> Res<()> {
     if n > MAX_CHARS {
         return Err(format!("反馈内容不能超过 {MAX_CHARS} 字"));
     }
+    // 选填联系方式（T-117）：只做轻校验——邮箱需含 @（否则回访信必退，白白让用户等）；称呼去首尾空白
+    let name = contact_name.map(str::trim).unwrap_or_default();
+    let name = name.chars().take(40).collect::<String>();
+    let email = contact_email.map(str::trim).unwrap_or_default();
+    if !email.is_empty() && !email.contains('@') {
+        return Err("邮箱格式看起来少了 @：补上或留空都可以".into());
+    }
+    let email = email.chars().take(120).collect::<String>();
     let item = OutboxItem {
         id: format!("fb-{}-{}", chrono::Utc::now().timestamp_millis(), SEQ.fetch_add(1, Ordering::Relaxed)),
         content: content.to_string(),
         version: env!("CARGO_PKG_VERSION").into(),
         created_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
         attempts: 0,
+        contact_name: name,
+        contact_email: email,
     };
     append_item(home, &item)?;
     let home = home.to_path_buf();
@@ -193,9 +210,21 @@ fn flush_with(cfg: &FeedbackConfig, home: &Path) -> Res<()> {
     result
 }
 
-/// Bitable 记录字段：只带 content / version / created_at——零采集红线，多一个字段都不行
+/// Bitable 记录字段：content / version / created_at + 非空的选填称呼/邮箱（T-117）。
+/// 多维表格需建「称呼」「邮箱」两列（负责人侧建表时）；空选填不携带 = 零采集默认保持三字段
 fn bitable_fields(item: &OutboxItem) -> Value {
-    json!({ "fields": { "content": item.content, "version": item.version, "created_at": item.created_at } })
+    let mut fields = serde_json::Map::from_iter([
+        ("content".to_string(), json!(item.content)),
+        ("version".to_string(), json!(item.version)),
+        ("created_at".to_string(), json!(item.created_at)),
+    ]);
+    if !item.contact_name.is_empty() {
+        fields.insert("称呼".into(), json!(item.contact_name));
+    }
+    if !item.contact_email.is_empty() {
+        fields.insert("邮箱".into(), json!(item.contact_email));
+    }
+    json!({ "fields": fields })
 }
 
 /// tenant_access_token：进程内缓存，约 2h 过期前刷新
@@ -250,14 +279,30 @@ fn notify_webhook(cfg: &FeedbackConfig, sent: &[OutboxItem]) {
     if cfg.group_webhook.trim().is_empty() || sent.is_empty() {
         return;
     }
-    let head = truncate(&sent[0].content, 180);
-    let text = if sent.len() == 1 {
-        format!("收到 1 条 Nova 反馈：{head}")
-    } else {
-        format!("收到 {} 条 Nova 反馈（最新）：{head}", sent.len())
-    };
-    let body = json!({ "msg_type": "text", "content": { "text": text } });
+    let body = json!({ "msg_type": "text", "content": { "text": notify_text(sent) } });
     let _ = client().post(cfg.group_webhook.trim()).send_string(&body.to_string());
+}
+
+/// 群通知文本（T-117）：带最新一条的选填称呼/邮箱（留了才带），方便群里直接回访
+fn notify_text(sent: &[OutboxItem]) -> String {
+    let latest = &sent[0];
+    let mut who = String::new();
+    if !latest.contact_name.is_empty() || !latest.contact_email.is_empty() {
+        who = format!("（{}", latest.contact_name.clone());
+        if !latest.contact_email.is_empty() {
+            if !who.is_empty() && who != "（" {
+                who.push_str("，");
+            }
+            who.push_str(&latest.contact_email);
+        }
+        who.push('）');
+    }
+    let head = truncate(&latest.content, 180);
+    if sent.len() == 1 {
+        format!("收到 1 条 Nova 反馈{who}：{head}")
+    } else {
+        format!("收到 {} 条 Nova 反馈（最新{}）：{head}", sent.len(), who)
+    }
 }
 
 fn truncate(s: &str, n: usize) -> String {
@@ -334,13 +379,28 @@ mod tests {
             version: env!("CARGO_PKG_VERSION").into(),
             created_at: "2026-12-14 10:00:00".into(),
             attempts: 0,
+            contact_name: String::new(),
+            contact_email: String::new(),
         }
     }
 
     #[test]
     fn payload_carries_only_content_version_created_at() {
         let fields = bitable_fields(&item("a"))["fields"].as_object().unwrap().clone();
-        assert_eq!(fields.len(), 3, "零采集红线：字段面收紧到 content/version/created_at");
+        assert_eq!(fields.len(), 3, "零采集红线：未填联系方式时字段面恰 content/version/created_at");
+
+        // T-117 选填联系方式：填了才携带（用户显式披露）；webhook 通知文本带称呼
+        let mut with_contact = item("b");
+        with_contact.contact_name = "小张".into();
+        with_contact.contact_email = "z@example.com".into();
+        let fields = bitable_fields(&with_contact)["fields"].as_object().unwrap().clone();
+        assert_eq!(fields.len(), 5);
+        assert_eq!((fields["称呼"].as_str(), fields["邮箱"].as_str()), (Some("小张"), Some("z@example.com")));
+        let text = notify_text(std::slice::from_ref(&with_contact));
+        assert!(text.contains("小张") && text.contains("z@example.com"));
+        let bare = notify_text(&[item("c")]);
+        assert!(bare.contains('：'), "未留联系方式时通知不带括号段：{bare}");
+        assert!(!bare.contains('（'));
         assert_eq!(fields["content"], json!("内容"));
         assert_eq!(fields["version"], json!(env!("CARGO_PKG_VERSION")));
         assert_eq!(fields["created_at"], json!("2026-12-14 10:00:00"));
@@ -365,16 +425,21 @@ mod tests {
     #[test]
     fn submit_validates_length_and_enqueues() {
         let home = crate::util::test_dir("feishu-validate");
-        assert!(submit(&home, "   ").is_err());
-        assert!(submit(&home, &"字".repeat(MAX_CHARS + 1)).is_err());
+        assert!(submit(&home, "   ", None, None).is_err());
+        assert!(submit(&home, &"字".repeat(MAX_CHARS + 1), None, None).is_err());
+        // 选填邮箱轻校验（T-117）：不含 @ 拒绝（回访信必退，不入队）；trim 后联系方式落库
+        assert!(submit(&home, "正文", None, Some("zhang example.com")).is_err());
+        assert!(submit(&home, "带联系方式的反馈", Some(" 小张 "), Some(" z@example.com ")).is_ok());
         // 关闸：submit 的异步 flush 立即让路，测试零网络、无文件竞态
         FLUSHING.store(true, Ordering::Relaxed);
-        submit(&home, "  正常反馈  ").unwrap();
+        submit(&home, "  正常反馈  ", None, None).unwrap();
         FLUSHING.store(false, Ordering::Relaxed);
         let items = read_items(&home);
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].content, "正常反馈", "trim 后入库");
-        assert_eq!(items[0].version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(items.len(), 2);
+        assert_eq!((items[0].contact_name.as_str(), items[0].contact_email.as_str()), ("小张", "z@example.com"), "trim 后落库");
+        assert_eq!(items[1].content, "正常反馈", "trim 后入库");
+        assert_eq!(items[1].version, env!("CARGO_PKG_VERSION"));
+        assert!(items[1].contact_name.is_empty() && items[1].contact_email.is_empty(), "空选填 = 字段不落");
     }
 
     #[test]

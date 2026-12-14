@@ -1152,7 +1152,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
               允许调用写类工具？
             </h2>
             <p className="pt-1 text-caption text-warning">
-              {confirm.server} / {confirm.tool} 会修改它所连接服务上的数据。请确认参数后再批准。
+              {confirm.server} / {confirm.tool} 将修改它所连接服务上的数据。参数先给你过目，确认无误再批准。
             </p>
             <pre className="mt-3 max-h-50 overflow-y-auto rounded-md border border-line bg-paper-deep p-2.5 text-caption leading-relaxed text-muted" aria-label="调用参数">
               {summarizeArgs(confirm.arguments)}
@@ -1318,7 +1318,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                 派活
               </button>
             </div>
-            <p className="text-caption text-faint">Agent 以只读模式在库内运行；产物经 Diff 确认后才写入知识库。</p>
+            <p className="text-caption text-faint">Agent 以只读模式在库内运行；改动先经 Diff 给你过目，确认后才写入知识库。</p>
           </div>
         </FloatCard>
       )}

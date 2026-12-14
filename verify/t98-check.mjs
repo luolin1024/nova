@@ -181,7 +181,7 @@ try {
 
 // ---------- ② Webhook 202（全链：UI 建流 → loopback POST） ----------
 try {
-  await win.getByRole('button', { name: '定时任务' }).click()
+  await win.getByRole('button', { name: '工作流' }).click()
   await sleep(500)
   await win.getByRole('button', { name: '新建工作流' }).click()
   await win.getByLabel('工作流名称').fill('T98Webhook')

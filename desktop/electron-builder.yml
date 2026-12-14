@@ -25,6 +25,9 @@ win:
     - nsis
   icon: build/icon.ico
 nsis:
+  # T-115 资源管理器右键集成：customInstall 写 HKCU\Software\Classes 两键（文件/目录），
+  # customUnInstall 删净——卸载不留系统残留（红线）
+  include: build/installer.nsh
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
@@ -33,8 +36,40 @@ nsis:
     - zh_CN
   # 沿旧 tauri NSIS 产物命名口径（Nova_0.1.0_x64-setup.exe）
   artifactName: '${productName}_${version}_${arch}-setup.exe'
+# T-115 macOS 文件关联（产物已出、未真机验证）：Finder 双击/「打开方式」/拖 Dock 全走
+# Electron open-file 事件（main 已路由）。NSServices 不声明：Electron 未内置任意 services
+# selector 的处理器（openFilePath 等不生效），声明即成死菜单——违背「不留尾巴」。
+mac:
+  extendInfo:
+    CFBundleDocumentTypes:
+      - CFBundleTypeName: Markdown
+        CFBundleTypeRole: Editor
+        LSHandlerRank: Alternate
+        LSItemContentTypes:
+          - net.daringfireball.markdown
+      - CFBundleTypeName: Text
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+        LSItemContentTypes:
+          - public.text
+# T-115 Linux 桌面集成（产物已出、未真机验证）：MimeType 随包管理器落 .desktop；主入口
+# 逻辑与 Win/mac 完全一致（路由函数收路径：目录=命中库根聚焦否则新窗；文件=最后聚焦窗开）。
+# %u = 按字段码传目标（file:// URI 或裸路径，文件/目录皆可；main 统一解到裸路径再路由）。
+# [Desktop Action] 附加段不加：electron-builder 26.18 的 desktopActions 仅收 JS 函数（yml
+# schema anyOf function|null），配置面表达不了；需要时经 .desktop 后处理加。
+linux:
+  executableArgs:
+    - '%u'
+  desktop:
+    entry:
+      MimeType: text/markdown;text/plain
 # <install>/resources/：app.asar 之外的全部运行物料
 extraResources:
+  # 飞书反馈凭据（T-106/T-117）：本地文件构建机有才进包（gitignored，模板 feishu.local.example.json）
+  - from: build
+    to: .
+    filter:
+      - feishu.local.json
   # renderer 前端 dist（main 的 appDist = __dirname/../../../app/dist → 装机位 <install>/resources/app/dist；
   # nova:// 协议根，实测装机 body=0 空白的根因即缺它）
   - from: ../app/dist

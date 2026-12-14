@@ -41,7 +41,7 @@ export const TrashSection = memo(function TrashSection() {
   }, [root])
 
   if (!root) {
-    return <p className="py-2 text-caption text-faint">打开一个知识库后可用；删除的笔记都暂存在库内 .trash/ 文件夹里。</p>
+    return <p className="py-2 text-caption text-faint">打开一个知识库后，删除的笔记都暂存在库内 .trash/ 文件夹里，随时可在这里还原。</p>
   }
 
   const run = async (action: () => Promise<string>, doing: string) => {

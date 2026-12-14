@@ -93,6 +93,7 @@ test('week dates are monday-first utc', () => {
  */
 function fakeIO(clock = { t: Date.parse('2026-11-25T10:00:00Z') }) {
   const sent: TelemetryEvent[] = []
+  const announced: boolean[] = [] // Rust 同意门同步记录（telemetry_set_enabled）
   let store: Partial<TlmState> | null = null
   const io: TelemetryIO = {
     load: () => store,
@@ -103,13 +104,16 @@ function fakeIO(clock = { t: Date.parse('2026-11-25T10:00:00Z') }) {
       if (e.event === 'boom') throw new Error('网络炸了') // 供「失败丢弃」用例
       sent.push(e)
     },
+    announce: enabled => {
+      announced.push(enabled)
+    },
     now: () => new Date(clock.t),
     uuid: () => 'install-uuid-1',
   }
-  return { io, sent, clock, read: () => store ?? {} }
+  return { io, sent, announced, clock, read: () => store ?? {} }
 }
 
-test('default off: nothing is sent before an explicit opt-in', () => {
+test('consent 未决前不发任何事件（默认开在 App 启动点经 decide(true) 应用，T-116）', () => {
   const { io, sent } = fakeIO()
   const t = createTelemetry(io)
   assert.equal(t.needsConsent(), true)
@@ -120,6 +124,32 @@ test('default off: nothing is sent before an explicit opt-in', () => {
   t.maybeRollup()
   assert.deepEqual(sent, [])
   assert.equal(t.enabled(), false)
+})
+
+test('T-116 默认开：首启未做选择时，App 启动点应用默认开——consent_outcome{granted} 恰一条，事件照发', () => {
+  const { io, sent, announced } = fakeIO()
+  const t = createTelemetry(io)
+  if (t.needsConsent()) t.decide(true) // App.tsx boot 的默认应用点
+  assert.equal(t.enabled(), true)
+  t.appStarted(1200)
+  const outcomes = sent.filter(e => e.event === 'consent_outcome')
+  assert.equal(outcomes.length, 1, '每安装恰一条 consent_outcome')
+  assert.equal(outcomes[0]?.outcome, 'granted')
+  assert.ok(sent.some(e => e.event === 'app_started'), '默认开后事件正常发送')
+  assert.deepEqual(announced, [true], 'Rust 同意门同步为开')
+})
+
+test('T-116 用户显式关闭持久：重启不翻回默认开（denied 优先于默认），Rust 门同步为关', () => {
+  const { io, sent, announced } = fakeIO()
+  const t1 = createTelemetry(io)
+  t1.setEnabled(false) // 设置 → 关于 里显式关闭
+  assert.equal(sent.length, 0)
+  const t2 = createTelemetry(io) // 重启（同一份本地状态）
+  assert.equal(t2.needsConsent(), false, '已显式选择：不再触发默认开')
+  assert.equal(t2.enabled(), false, '显式关闭不被默认开翻回')
+  assert.equal(announced.at(-1), false, '重启启动即把关同步给 Rust（fail-closed 门保持关）')
+  t2.appStarted(50)
+  assert.equal(sent.length, 0, '关闭态下不发任何事件')
 })
 
 test('grant: consent_outcome then buffered app_started, in that order', () => {

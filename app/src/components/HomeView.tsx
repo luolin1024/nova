@@ -32,7 +32,7 @@ interface Props {
   aiConvs: ConversationInfo[]
   /** 打开 AI 会话（null = 新会话）；App 接 store.openConversation */
   onOpenConversation(convId: number | null): void
-  /** 打开工具标签（快速跳转：todos 任务清单 / timers 定时任务·工作流） */
+  /** 打开工具标签（快速跳转：todos 任务清单 / timers 工作流） */
   onOpenTool(kind: string): void
   /** 打开今日日志（App 接 store.openJournalDate(今日)，缺了自动建） */
   onOpenToday(): void
@@ -286,7 +286,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, metas, aiConvs, onOp
                 任务清单
               </button>
               <button type="button" onClick={() => onOpenTool('timers')} className={ghostBtn}>
-                定时任务
+                工作流
               </button>
             </div>
           </Card>

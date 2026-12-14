@@ -1,19 +1,21 @@
 // 运行：node --test src/lib/settingsGroups.test.ts
 // 设计波 2026-12-03：设置双栏（左分组目录 + 右内容）。目录清单是纯数据，这里锁定其完整性。
 // 打磨五波 2026-12-04 重组：AI 一个菜单（模型对接/MCP/技能三子节）、网页并入文件与链接、云同步并入账号。
+// T-116（2026-12-14）：「隐私」并入「关于」（遥测两开关随关于页「数据与隐私」小节），目录 9 项 → 8 项。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AI_TABS, SETTINGS_GROUPS } from './settingsGroups.ts'
 
-test('设置目录：分组清单完整（设置中心批后 9 项）且 key 与 label 均不重复', () => {
+test('设置目录：分组清单完整（隐私并入关于后 8 项）且 key 与 label 均不重复', () => {
   const keys = SETTINGS_GROUPS.map(g => g.key)
   const labels = SETTINGS_GROUPS.map(g => g.label)
   assert.equal(new Set(keys).size, keys.length, 'key 不重复')
   assert.equal(new Set(labels).size, labels.length, 'label 不重复')
-  for (const required of ['appearance', 'ai', 'account', 'plugins', 'editor', 'files', 'shortcuts', 'privacy', 'about']) {
+  for (const required of ['appearance', 'ai', 'account', 'plugins', 'editor', 'files', 'shortcuts', 'about']) {
     assert.ok(keys.includes(required), `目录含分组 ${required}`)
   }
   assert.ok(!keys.includes('ui'), '「界面」组撤销：默认组织模式行删除（Ctrl+\\ 切换仍持久化）')
+  assert.ok(!keys.includes('privacy'), '「隐私」组并入「关于」：遥测两开关随关于页「数据与隐私」小节（T-116）')
 })
 
 test('设置重组（打磨五波）：MCP/技能并进 AI 菜单、网页并入文件与链接、云同步并入账号（不再有独立目录项）', () => {

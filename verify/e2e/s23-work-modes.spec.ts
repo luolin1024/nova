@@ -1,10 +1,10 @@
 // 场景二十三（统一标签页架构，负责人裁定 2026-12-10：六钮全部改开标签，work_mode 退役）：
-// ①六钮 = 六种标签：AI助手/定时任务/任务清单/项目/主页/全局图谱逐钮点击开标签、内容渲染、单实例（再点聚焦不重复开）；
+// ①六钮 = 六种标签：AI助手/工作流/任务清单/项目/主页/全局图谱逐钮点击开标签、内容渲染、单实例（再点聚焦不重复开）；
 //   各自状态保持（知识库标签组 / 会话滚动位 / 任务筛选）；
 // ②AI 会话：新建 + 多会话并行交代任务（假网关），跨会话流式不串扰；
 // ③坞交接单向：点引用 → 笔记标签 + 树定位 + 右坞 280；回 AI 标签走模式栏图标，流式中交接不中断；
 // ④任务清单：笔记勾选项与 AI 创建项聚合显示；勾选笔记项 → fs 断言 .md 回写；筛选三态；来源胶囊跳转；
-// ⑤定时任务标签：与既有 automation 视图等价（数据链不变）；
+// ⑤工作流标签：与既有 automation 视图等价（更名工作流）（数据链不变）；
 // ⑥重启恢复：知识库标签组还原（工具标签为会话态，重启后重开即现）。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
@@ -50,12 +50,12 @@ test('s23a 模式矩阵 + AI 会话多会话并行 + 坞交接往返', async ({}
 
     // ---- AC1：六钮 = 六种标签（统一标签页架构）：逐钮开标签、内容渲染、单实例 ----
     expect(await page.evaluate(`!!${modeBtn('知识库')}`), '模式栏在位（知识库）').toBeTruthy()
-    expect(await page.evaluate(`!!${modeBtn('AI助手')} && !!${modeBtn('定时任务')}`), 'AI 会话与定时任务入口在位').toBeTruthy()
+    expect(await page.evaluate(`!!${modeBtn('AI助手')} && !!${modeBtn('工作流')}`), 'AI 会话与工作流入口在位').toBeTruthy()
     const tabCount = () => `document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length`
     const tabOf = (label: string) => `[...document.querySelectorAll('[aria-label="主列标签"] [role="tab"]')].some(t => (t.textContent ?? '').trim() === '${label}')`
     const six: [string, string, string][] = [
       ['AI助手', 'AI助手', 'aside[aria-label="会话列表"]'],
-      ['定时任务', '定时任务', '[aria-label="自动化视图"]'],
+      ['工作流', '工作流', '[aria-label="自动化视图"]'],
       ['任务清单', '任务清单', 'div[aria-label="任务清单"]'],
       ['项目', '项目', '[aria-label="项目视图"]'],
       ['主页', '主页', '[aria-label="主页视图"]'],
@@ -293,13 +293,13 @@ test('s23b 坞交接往返 + 任务清单勾选回写 + 重启恢复', async ({}
     const jumped = await until(page, `document.querySelector('.ProseMirror')?.textContent.includes('给美的调研报告补数据来源')`, 15000, 300)
     expect(jumped, '来源胶囊跳转打开来源笔记').toBeTruthy()
 
-    // ---- AC5：定时任务标签（automation 界面等价迁移，数据链不变）----
-    await page.evaluate(`${modeBtn('定时任务')}.click()`)
+    // ---- AC5：工作流标签（automation 界面等价迁移，数据链不变）----
+    await page.evaluate(`${modeBtn('工作流')}.click()`)
     const timers = await until(page, `!!document.querySelector('[aria-label="自动化视图"]')`, 15000, 300)
-    expect(timers, '定时任务标签挂 automation 视图（数据链不变）').toBeTruthy()
+    expect(timers, '工作流标签挂 automation 视图（数据链不变）').toBeTruthy()
 
     // ---- AC6：重启恢复（知识库标签组；工具标签为会话态，重启后重开即现）----
-    // 停在定时任务标签强杀 → 重启恢复笔记标签组；定时任务钮再点 = 定时任务标签重现（单实例语义不变）
+    // 停在工作流标签强杀 → 重启恢复笔记标签组；工作流钮再点 = 工作流标签重现（单实例语义不变）
     await sleep(1500) // 等设置防抖落盘
     killPid(app.child.pid)
     await sleep(4000)
@@ -310,12 +310,12 @@ test('s23b 坞交接往返 + 任务清单勾选回写 + 重启恢复', async ({}
       await until(pageB, `!!document.querySelector('.ProseMirror')`, 60000, 500)
       await dismissConsent(pageB)
       expect(await pageB.evaluate(`document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length >= 1`), '重启恢复：知识库标签组还原').toBeTruthy()
-      await pageB.evaluate(`${modeBtn('定时任务')}.click()`)
+      await pageB.evaluate(`${modeBtn('工作流')}.click()`)
       const timersB = await until(pageB, `(() => {
         const tabs = [...document.querySelectorAll('[aria-label="主列标签"] [role="tab"]')]
-        return tabs.some(t => (t.textContent ?? '').trim() === '定时任务') && !!document.querySelector('[aria-label="自动化视图"]') ? 'ok' : null
+        return tabs.some(t => (t.textContent ?? '').trim() === '工作流') && !!document.querySelector('[aria-label="自动化视图"]') ? 'ok' : null
       })()`, 15000, 300)
-      expect(timersB, '重启后重开定时任务标签：automation 视图照常').toBe('ok')
+      expect(timersB, '重启后重开工作流标签：automation 视图照常').toBe('ok')
       // 会话消息重建（原 s20c 关键断言迁移）：重启后 AI 会话模式列表在、点开消息完整（在途回合不落库不残留）
       await pageB.evaluate(`${modeBtn('AI助手')}.click()`)
       await until(pageB, `!!document.querySelector('aside[aria-label="会话列表"]')`, 15000, 300)

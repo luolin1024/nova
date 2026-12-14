@@ -15,18 +15,22 @@ import {
   RUN_STATE_LABELS,
   TRIGGER_LABELS,
   buildDefinition,
+  defToDraft,
+  isLinear,
   nodeChain,
   nodeFields,
   nodeLabel,
+  parseDomains,
   triggerText,
   webhookCurl,
   type NodeDraft,
   type WorkflowDraft,
 } from '../../lib/automation'
+import { enabledSkills } from '../../lib/skills'
 import { cls, toast } from '../../lib/store'
 
-/** 自动化视图（PRD docs/prd/2026-12-07-Automation-MVP-PRD.md）：工作流列表（启停）+ 表单式新建
- * （节点序列增删排序，非画布）+ 执行历史 + 单次执行节点日志 + 待审批入口。
+/** 工作流视图（原自动化视图，T-111 统一引擎）：工作流列表（新建/编辑/启停/删除）+ 节点编辑器
+ * （原有动作 + skill_step / mcp_tool / script 三类新节点表单）+ 执行历史 + 待审批入口。
  * 定义校验 / 状态机 / 事件去重全在 Rust（automation.rs），这里只读表与提交。 */
 
 interface Props {
@@ -40,6 +44,7 @@ const STATE_DOT: Record<string, string> = {
   running: 'bg-ok',
   waiting_approval: 'bg-warning',
   completed: 'bg-accent',
+  succeeded: 'bg-accent',
   failed: 'bg-danger',
   cancelled: 'bg-line',
   interrupted: 'bg-warning',
@@ -54,8 +59,8 @@ const TRIGGER_NODE_TYPES: Record<string, true> = {
   webhook_trigger: true,
 }
 
-function StateChip({ state }: { state: string }) {
-  const labels = { ...RUN_STATE_LABELS, ...NODE_STATE_LABELS }
+function StateChip({ state, kind = 'run' }: { state: string; kind?: 'run' | 'node' }) {
+  const labels = kind === 'node' ? NODE_STATE_LABELS : RUN_STATE_LABELS
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2 py-0.5 text-caption text-muted">
       <span className={cls('h-1.5 w-1.5 rounded-full', STATE_DOT[state] ?? 'bg-faint')} />
@@ -76,10 +81,61 @@ const newDraft = (): WorkflowDraft => ({
   ],
 })
 
-/** 表单式新建（折叠面板）：触发方式 + 节点序列（首节点固定为触发节点） */
-function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
-  const [draft, setDraft] = useState<WorkflowDraft>(newDraft)
-  const [name, setName] = useState('')
+const inputCls = 'rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent'
+
+/** script 节点的域名白名单 chips：逐域添加/移除；空 = 默认全禁 */
+function DomainChips({ value, onChange }: { value: string; onChange(v: string): void }) {
+  const [draft, setDraft] = useState('')
+  const domains = parseDomains(value)
+  const add = () => {
+    const host = draft.trim()
+    if (!host || domains.includes(host)) return
+    onChange([...domains, host].join(', '))
+    setDraft('')
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" aria-label="域名白名单">
+      <span className="text-caption text-faint">域名白名单（默认全禁）：{domains.length === 0 && '空 = 脚本无法访问网络'}</span>
+      {domains.map(d => (
+        <span key={d} className="inline-flex items-center gap-1 rounded-full border border-line bg-paper-deep px-1.5 py-0.5 text-caption text-muted">
+          {d}
+          <button
+            type="button"
+            title={`移除 ${d}`}
+            aria-label={`移除白名单域名-${d}`}
+            onClick={() => onChange(domains.filter(x => x !== d).join(', '))}
+            className="text-faint hover:text-danger"
+          >
+            ✕
+          </button>
+        </span>
+      ))}
+      <input
+        value={draft}
+        aria-label="添加白名单域名"
+        placeholder="example.com 或 *.example.com"
+        onChange={e => setDraft(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            add()
+          }
+        }}
+        className="w-48 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-caption text-ink outline-none focus:border-accent"
+      />
+      <button type="button" onClick={add} disabled={!draft.trim()} className="rounded-sm border border-line px-1.5 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink disabled:opacity-45">
+        添加
+      </button>
+    </div>
+  )
+}
+
+/** 表单式新建/编辑（折叠面板）：触发方式 + 节点序列（首节点固定为触发节点）。
+ * initial 传入 = 编辑既有线性工作流（保存走 workflowPatch），缺省 = 新建 */
+function CreateForm({ root, initial, onDone }: { root: string; initial?: WorkflowView; onDone(): void }) {
+  const [draft, setDraft] = useState<WorkflowDraft>(() => (initial?.definition ? defToDraft(initial.definition) : newDraft()))
+  const [name, setName] = useState(initial?.name ?? '')
+  const [skills, setSkills] = useState<{ id: string; name: string }[]>([])
   const patchNode = (i: number, patch: Partial<NodeDraft>) =>
     setDraft(d => ({ ...d, nodes: d.nodes.map((n, j) => (j === i ? { ...n, ...patch, params: patch.params ?? n.params } : n)) }))
   const move = (i: number, dir: -1 | 1) =>
@@ -90,30 +146,54 @@ function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
       ;[nodes[i], nodes[j]] = [nodes[j]!, nodes[i]!]
       return { ...d, nodes }
     })
+  // 技能步骤需要技能清单做下拉（只列已启用的提示词型技能）
+  useEffect(() => {
+    if (!draft.nodes.some(n => n.type === 'skill_step')) return
+    void backend
+      .skillsList(root)
+      .then(l => setSkills(enabledSkills(l).filter(s => s.entry_type === 'prompt' && !s.shadowed).map(s => ({ id: s.id, name: s.name }))))
+      .catch(() => {})
+  }, [root, draft.nodes.some(n => n.type === 'skill_step')])
   const save = () => {
     if (!name.trim()) {
       toast('工作流名称不能为空')
       return
     }
-    backend
-      .workflowCreate(root, name.trim(), buildDefinition(draft))
-      .then(() => {
-        setName('')
-        setDraft(newDraft())
-        onDone()
-      })
-      .catch(e => toast(e instanceof Error ? e.message : String(e)))
+    const definition = buildDefinition(draft)
+    const done = (e: unknown) => {
+      toast(e instanceof Error ? e.message : String(e))
+    }
+    if (initial) {
+      backend
+        .workflowPatch(root, initial.id, { name: name.trim(), definition })
+        .then(onDone)
+        .catch(done)
+    } else {
+      backend
+        .workflowCreate(root, name.trim(), definition)
+        .then(() => {
+          setName('')
+          setDraft(newDraft())
+          onDone()
+        })
+        .catch(done)
+    }
   }
   return (
-    <div className="mb-4 rounded-md border border-line bg-panel p-3" aria-label="新建工作流">
+    <div className="mb-4 rounded-md border border-line bg-panel p-3" aria-label={initial ? '编辑工作流' : '新建工作流'}>
+      <div className="mb-2 flex gap-2">
+        <h3 className="self-center text-label font-semibold text-faint">{initial ? '编辑工作流' : '新建工作流'}</h3>
+        <button type="button" onClick={onDone} className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink">
+          取消
+        </button>
+      </div>
       <div className="mb-2 flex gap-2">
         <input
-          autoFocus
           value={name}
           aria-label="工作流名称"
           placeholder="工作流名称…"
           onChange={e => setName(e.target.value)}
-          className="min-w-0 flex-1 rounded-sm border border-line bg-paper px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+          className={cls('min-w-0 flex-1', inputCls)}
         />
         <select
           value={draft.trigger}
@@ -127,7 +207,7 @@ function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
               nodes: d.nodes.map((n, i) => (i === 0 ? { ...n, type: `${trigger}_trigger` } : n)),
             }))
           }}
-          className="rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
+          className={inputCls}
         >
           <option value="manual">手动触发</option>
           <option value="event">事件触发</option>
@@ -141,7 +221,7 @@ function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
             aria-label="事件类型"
             placeholder="事件类型，如 research.completed"
             onChange={e => setDraft(d => ({ ...d, eventType: e.target.value }))}
-            className="min-w-0 flex-1 rounded-sm border border-line bg-paper px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+            className={cls('min-w-0 flex-1', inputCls)}
           />
         )}
         {draft.trigger === 'schedule' && (
@@ -150,7 +230,7 @@ function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
             aria-label="调度表达式"
             placeholder="调度表达式：5m、1h 或 */5 * * * *"
             onChange={e => setDraft(d => ({ ...d, schedule: e.target.value }))}
-            className="min-w-0 flex-1 rounded-sm border border-line bg-paper px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+            className={cls('min-w-0 flex-1', inputCls)}
           />
         )}
         {draft.trigger === 'file' && (
@@ -159,69 +239,120 @@ function CreateForm({ root, onDone }: { root: string; onDone(): void }) {
             aria-label="路径模式"
             placeholder="路径模式：notes/*.md 或 **/*.md"
             onChange={e => setDraft(d => ({ ...d, pattern: e.target.value }))}
-            className="min-w-0 flex-1 rounded-sm border border-line bg-paper px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+            className={cls('min-w-0 flex-1', inputCls)}
           />
         )}
       </div>
       <ul className="flex flex-col gap-1.5" aria-label="节点序列">
-        {draft.nodes.map((n, i) => (
-          <li key={n.id} className="flex flex-wrap items-center gap-1.5 rounded-sm border border-line-soft bg-paper px-2 py-1.5">
-            <span className="text-caption text-faint">{i + 1}</span>
-            <select
-              value={n.type}
-              aria-label={`节点类型-${i}`}
-              disabled={i === 0}
-              onChange={e => patchNode(i, { type: e.target.value, params: {} })}
-              className="rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent disabled:opacity-60"
-            >
-              {NODE_TYPES.filter(t => i === 0 === (t.value in TRIGGER_NODE_TYPES)).map(t => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-            {nodeFields(n.type).map(([label, field]) => (
-              <input
-                key={field}
-                value={String(n.params[field] ?? '')}
-                aria-label={`节点参数-${i}-${field}`}
-                placeholder={label}
-                onChange={e => patchNode(i, { params: { ...n.params, [field]: e.target.value } })}
-                className="min-w-24 flex-1 rounded-sm border border-line bg-paper px-2 py-0.5 text-small text-ink outline-none focus:border-accent"
-              />
-            ))}
-            <label className="text-caption text-faint">
-              重试
-              <input
-                type="number"
-                min={1}
-                value={n.attempts}
-                aria-label={`节点重试-${i}`}
-                onChange={e => patchNode(i, { attempts: Math.max(1, Number(e.target.value) || 1) })}
-                className="ml-1 w-12 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
-              />
-            </label>
-            {i > 0 && (
-              <span className="flex gap-1">
-                <button type="button" title="上移" aria-label={`节点上移-${i}`} onClick={() => move(i, -1)} className="text-caption text-muted hover:text-accent-ink">
-                  ↑
-                </button>
-                <button type="button" title="下移" aria-label={`节点下移-${i}`} onClick={() => move(i, 1)} className="text-caption text-muted hover:text-accent-ink">
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  title="删除节点"
-                  aria-label={`节点删除-${i}`}
-                  onClick={() => setDraft(d => (d.nodes.length > 2 ? { ...d, nodes: d.nodes.filter((_, j) => j !== i) } : d))}
-                  className="text-caption text-muted hover:text-danger"
+        {draft.nodes.map((n, i) => {
+          const isSkill = n.type === 'skill_step'
+          return (
+            <li key={n.id} className="flex flex-wrap items-center gap-1.5 rounded-sm border border-line-soft bg-paper px-2 py-1.5">
+              <span className="text-caption text-faint">{i + 1}</span>
+              <select
+                value={n.type}
+                aria-label={`节点类型-${i}`}
+                disabled={i === 0}
+                onChange={e => patchNode(i, { type: e.target.value, params: {}, outputKey: undefined })}
+                className={cls('rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent disabled:opacity-60')}
+              >
+                {NODE_TYPES.filter(t => i === 0 === (t.value in TRIGGER_NODE_TYPES)).map(t => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+              {isSkill && (
+                <select
+                  value={n.params.skill ?? ''}
+                  aria-label={`节点技能-${i}`}
+                  onChange={e => patchNode(i, { params: { ...n.params, skill: e.target.value } })}
+                  className={cls('min-w-32 flex-1', inputCls)}
                 >
-                  ✕
-                </button>
-              </span>
-            )}
-          </li>
-        ))}
+                  <option value="">{skills.length === 0 ? '加载技能中…' : '选择技能…'}</option>
+                  {skills.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                  {n.params.skill && !skills.some(s => s.id === n.params.skill) && <option value={n.params.skill}>{n.params.skill}（未启用？）</option>}
+                </select>
+              )}
+              {n.type !== 'script' &&
+                nodeFields(n.type).map(([label, field]) => (
+                  <label key={field} className="min-w-24 flex-1">
+                    {isSkill && field === 'params' ? (
+                      <textarea
+                        rows={2}
+                        value={String(n.params[field] ?? '')}
+                        aria-label={`节点参数-${i}-${field}`}
+                        placeholder={label}
+                        onChange={e => patchNode(i, { params: { ...n.params, [field]: e.target.value } })}
+                        className={cls('w-full', inputCls)}
+                      />
+                    ) : (
+                      <input
+                        value={String(n.params[field] ?? '')}
+                        aria-label={`节点参数-${i}-${field}`}
+                        placeholder={label}
+                        onChange={e => patchNode(i, { params: { ...n.params, [field]: e.target.value } })}
+                        className={cls('w-full', inputCls)}
+                      />
+                    )}
+                  </label>
+                ))}
+              {n.type === 'script' && (
+                <div className="w-full">
+                  <textarea
+                    rows={6}
+                    value={String(n.params.code ?? '')}
+                    aria-label={`脚本代码-${i}`}
+                    placeholder={'async 脚本体：可用 fetch(url)（仅白名单域名）与 readArticle(url)（抓网页正文转 Markdown），return 输出对象'}
+                    onChange={e => patchNode(i, { params: { ...n.params, code: e.target.value } })}
+                    className={cls('w-full font-mono', inputCls)}
+                  />
+                  <DomainChips value={n.params.allowed_domains ?? ''} onChange={v => patchNode(i, { params: { ...n.params, allowed_domains: v } })} />
+                </div>
+              )}
+              {isSkill && (
+                <label className="w-full text-caption text-faint">
+                  输出名（可选；后续步骤参数里写 {'{{名字}}'} 就能引用本步产出）
+                  <input className={cls('w-full', inputCls)} placeholder="如：digest" value={n.outputKey ?? ''} onChange={e => patchNode(i, { outputKey: e.target.value })} />
+                </label>
+              )}
+              <label className="text-caption text-faint">
+                重试
+                <input
+                  type="number"
+                  min={1}
+                  value={n.attempts}
+                  aria-label={`节点重试-${i}`}
+                  onChange={e => patchNode(i, { attempts: Math.max(1, Number(e.target.value) || 1) })}
+                  className="ml-1 w-12 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
+                />
+              </label>
+              {i > 0 && (
+                <span className="flex gap-1">
+                  <button type="button" title="上移" aria-label={`节点上移-${i}`} onClick={() => move(i, -1)} className="text-caption text-muted hover:text-accent-ink">
+                    ↑
+                  </button>
+                  <button type="button" title="下移" aria-label={`节点下移-${i}`} onClick={() => move(i, 1)} className="text-caption text-muted hover:text-accent-ink">
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    title="删除节点"
+                    aria-label={`节点删除-${i}`}
+                    onClick={() => setDraft(d => (d.nodes.length > 2 ? { ...d, nodes: d.nodes.filter((_, j) => j !== i) } : d))}
+                    className="text-caption text-muted hover:text-danger"
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+            </li>
+          )
+        })}
       </ul>
       <div className="mt-2 flex gap-2">
         <button
@@ -250,6 +381,9 @@ export function AutomationView({ root }: Props) {
   const [runs, setRuns] = useState<WorkflowRunView[] | null>(null)
   const [events, setEvents] = useState<AutomationEventView[] | null>(null)
   const [creating, setCreating] = useState(false)
+  // T-111：编辑既有工作流（线性定义才开放表单；分支/回环定义走 API 维护）
+  const [editing, setEditing] = useState<WorkflowView | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
   const [openRun, setOpenRun] = useState<string | null>(null)
   const [logs, setLogs] = useState<NodeLogView[]>([])
   const [tick, setTick] = useState(0)
@@ -325,14 +459,26 @@ export function AutomationView({ root }: Props) {
 
   const pending = (runs ?? []).filter(r => r.state === 'waiting_approval')
 
+  const removeWorkflow = (w: WorkflowView) => {
+    if (confirmRemove !== w.id) {
+      setConfirmRemove(w.id)
+      return
+    }
+    setConfirmRemove(null)
+    act(backend.workflowDelete(root, w.id))
+  }
+
   return (
     <div className="mx-auto max-w-measure px-7.5 pb-30 pt-8.5" aria-label="自动化视图">
       <div className="mb-4 flex items-baseline gap-3">
-        <h2 className="text-headline font-semibold text-ink">自动化</h2>
+        <h2 className="text-headline font-semibold text-ink">工作流</h2>
         {workflows && <span className="text-small text-faint">{workflows.length} 个工作流</span>}
         <button
           type="button"
-          onClick={() => setCreating(v => !v)}
+          onClick={() => {
+            setEditing(null)
+            setCreating(v => !v)
+          }}
           className="ml-auto rounded-sm border border-line bg-panel px-2.5 py-1 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
         >
           新建工作流
@@ -355,6 +501,16 @@ export function AutomationView({ root }: Props) {
           root={root}
           onDone={() => {
             setCreating(false)
+            refresh()
+          }}
+        />
+      )}
+      {editing && (
+        <CreateForm
+          root={root}
+          initial={editing}
+          onDone={() => {
+            setEditing(null)
             refresh()
           }}
         />
@@ -409,7 +565,7 @@ export function AutomationView({ root }: Props) {
                       void navigator.clipboard
                         .writeText(webhookCurl(hookUrl, w.definition?.trigger?.token ?? ''))
                         .then(() => toast('已复制 Webhook 调用命令'))
-                        .catch(() => toast('复制失败'))
+                        .catch(() => toast('复制失败，请重试'))
                     }}
                     className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
                   >
@@ -425,6 +581,25 @@ export function AutomationView({ root }: Props) {
                   className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
                 >
                   运行
+                </button>
+                {isLinear(w.definition) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreating(false)
+                      setEditing(w)
+                    }}
+                    className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+                  >
+                    编辑
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => removeWorkflow(w)}
+                  className={cls('rounded-sm border px-2.5 py-0.5 text-small', confirmRemove === w.id ? 'border-danger font-medium text-danger' : 'border-line text-muted hover:border-danger hover:text-danger')}
+                >
+                  {confirmRemove === w.id ? '再点一次确认删除' : '删除'}
                 </button>
                 <button
                   type="button"
@@ -480,7 +655,7 @@ export function AutomationView({ root }: Props) {
                   <ul className="mt-2 flex flex-col gap-1 border-t border-line-soft pt-2" aria-label="节点日志">
                     {logs.map(l => (
                       <li key={l.id} className="flex flex-wrap items-center gap-2 text-caption">
-                        <StateChip state={l.state} />
+                        <StateChip state={l.state} kind="node" />
                         <span className="font-medium text-muted">{nodeLabel(l.node_type)}</span>
                         <span className="text-faint">{l.node_id}</span>
                         {l.attempt > 1 && <span className="text-faint">第 {l.attempt} 次尝试</span>}
