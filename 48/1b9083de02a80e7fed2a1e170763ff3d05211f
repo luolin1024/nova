@@ -1,0 +1,131 @@
+"b/requirement/1214-/345/205/255/351/241/271/344/277/256/345/244/215-/347/241/256/350/256/244/345/215/225.md"
+  af119751f0779a49 45-59
+"b/verify/archive/run-waveb-1214/vault/pages//346/263/242 B /351/252/214/346/224/266.md"
+  af119751f0779a49 1-3
+app/src-tauri/src/ai/mod.rs
+  af119751f0779a49 33-35,86-87,90,93-96,122,124,136,149,152,157,700,746,750,757-767,789,814-816,821,869,895,897,899-901,916,938-943,946,960-961,1013-1028,1031,1046-1047,1062-1063,1271-1272,1311-1312,1321-1334,1336-1344,1350,1357,1365,1372,1428,1462,1464,1566,1568,1622-1624,1628,1634-1662,1673-1674,1681,1697,1699,1701-1702,1704-1706,2079-2080,2100,2104-2106,2108-2110,2114,2117-2118,2122,2127,2129-2136,2138,2140,2146,2148-2155
+app/src-tauri/src/ai/relay.rs
+  af119751f0779a49 95-97,111,113-116,121
+app/src-tauri/src/nova-core/dispatch.rs
+  af119751f0779a49 467,1397-1459,1907,2102-2108,2312-2388
+app/src-tauri/src/nova-mcp.rs
+  af119751f0779a49 563-564
+app/src-tauri/src/settings.rs
+  af119751f0779a49 88-97,269-272,349-366,368-377,379-382,384-385,387,389-391,393-394,396,411-414,416-426,429-486,650-651,761,786,802-804,807-809,812-818,820-829,831-857
+app/src-tauri/src/skills.rs
+  af119751f0779a49 352-353,745-921,1625-1792
+app/src/components/settings/SkillsSection.tsx
+  af119751f0779a49 1,5-6,11-116,141,143-148,153-164,187-238,289-296,299-314,347-368,370,375-376,387,411-413
+app/src/components/SettingsDialog.tsx
+  af119751f0779a49 2,59-64,66-71,104-112,215-216,221-222,225-226,228-231,246-248,251,253,255,258,264,266-272,274-278,312-316,319,322,458-492
+app/src/lib/backend.ts
+  af119751f0779a49 198-205,218,231-261,295,297,299-300,386-388,391,394,888-891,1448,1456-1457,2146-2182,2500
+app/src/lib/store.ts
+  af119751f0779a49 235-238
+docs/review/2026-12-14-waveb-t109-t110-uiux.md
+  af119751f0779a49 1-34
+TASKS.md
+  af119751f0779a49 130-131,135-137
+verify/archive/run-waveb-1214/cleanup-keys.mjs
+  af119751f0779a49 1-33
+verify/archive/run-waveb-1214/home/ai.json
+  af119751f0779a49 1-14
+verify/archive/run-waveb-1214/home/models/bge-small-zh-v1.5-tokenizer.json
+  af119751f0779a49 1-21278
+verify/archive/run-waveb-1214/home/plugins/webdav/entry.js
+  af119751f0779a49 1-102
+verify/archive/run-waveb-1214/home/plugins/webdav/manifest.json
+  af119751f0779a49 1-6
+verify/archive/run-waveb-1214/home/plugins/webdav/style.css
+  af119751f0779a49 1-16
+verify/archive/run-waveb-1214/home/settings.json
+  af119751f0779a49 1-95
+verify/archive/run-waveb-1214/home/skills-state.json
+  af119751f0779a49 1-18
+verify/archive/run-waveb-1214/home/skills/knowledge-link/manifest.json
+  af119751f0779a49 1-8
+verify/archive/run-waveb-1214/home/skills/knowledge-link/prompts/main.md
+  af119751f0779a49 1-8
+verify/archive/run-waveb-1214/home/skills/knowledge-link/SKILL.md
+  af119751f0779a49 1-11
+verify/archive/run-waveb-1214/home/skills/knowledge-organize/manifest.json
+  af119751f0779a49 1-8
+verify/archive/run-waveb-1214/home/skills/knowledge-organize/prompts/main.md
+  af119751f0779a49 1-9
+verify/archive/run-waveb-1214/home/skills/knowledge-organize/SKILL.md
+  af119751f0779a49 1-12
+verify/archive/run-waveb-1214/home/skills/knowledge-research/manifest.json
+  af119751f0779a49 1-8
+verify/archive/run-waveb-1214/home/skills/knowledge-research/prompts/main.md
+  af119751f0779a49 1
+verify/archive/run-waveb-1214/home/skills/knowledge-research/SKILL.md
+  af119751f0779a49 1-12
+verify/archive/run-waveb-1214/home/skills/knowledge-review/manifest.json
+  af119751f0779a49 1-8
+verify/archive/run-waveb-1214/home/skills/knowledge-review/prompts/main.md
+  af119751f0779a49 1-9
+verify/archive/run-waveb-1214/home/skills/knowledge-review/SKILL.md
+  af119751f0779a49 1-12
+verify/archive/run-waveb-1214/home/skills/knowledge-summary/manifest.json
+  af119751f0779a49 1-8
+verify/archive/run-waveb-1214/home/skills/knowledge-summary/prompts/main.md
+  af119751f0779a49 1-9
+verify/archive/run-waveb-1214/home/skills/knowledge-summary/SKILL.md
+  af119751f0779a49 1-12
+verify/archive/run-waveb-1214/home/skills/knowledge-writing/manifest.json
+  af119751f0779a49 1-8
+verify/archive/run-waveb-1214/home/skills/knowledge-writing/prompts/main.md
+  af119751f0779a49 1-9
+verify/archive/run-waveb-1214/home/skills/knowledge-writing/SKILL.md
+  af119751f0779a49 1-12
+verify/archive/run-waveb-1214/observations-r2.json
+  af119751f0779a49 1-58
+verify/archive/run-waveb-1214/observations-r3.json
+  af119751f0779a49 1-33
+verify/archive/run-waveb-1214/observations.json
+  af119751f0779a49 1-67
+verify/archive/run-waveb-1214/probe-copy.mjs
+  af119751f0779a49 1-54
+verify/archive/run-waveb-1214/probe-draft.mjs
+  af119751f0779a49 1-50
+verify/archive/run-waveb-1214/probe-embed.mjs
+  af119751f0779a49 1-49
+verify/archive/run-waveb-1214/REPORT.md
+  af119751f0779a49 1-67
+verify/archive/run-waveb-1214/run-uiux-2.mjs
+  af119751f0779a49 1-206
+verify/archive/run-waveb-1214/run-uiux-3.mjs
+  af119751f0779a49 1-118
+verify/archive/run-waveb-1214/run-uiux.mjs
+  af119751f0779a49 1-260
+verify/archive/run-waveb-1214/scrub-keys.mjs
+  af119751f0779a49 1-48
+verify/archive/run-waveb-1214/settings.json.phase1-backup
+  af119751f0779a49 1-95
+verify/archive/run-waveb-1214/UIUX.md
+  af119751f0779a49 1-64
+verify/archive/run-waveb-1214/vault/journal/2026-12-14.md
+  af119751f0779a49 1-4
+verify/archive/run-waveb-1214/waveb.mjs
+  af119751f0779a49 1-536
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "481b9083de02a80e7fed2a1e170763ff3d05211f",
+  "prompts": {
+    "af119751f0779a49": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27201-7be7-74cf-8aff-70c84a22419d",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 24790,
+      "total_deletions": 0,
+      "accepted_lines": 24790,
+      "overriden_lines": 0
+    }
+  }
+}
