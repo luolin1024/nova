@@ -1,0 +1,35 @@
+"b/docs/review/2026-12-15-/346/211/2713/347/273/210/345/256/241.md"
+  c68bc505b306d33b 1-29
+app/src-tauri/src/messaging.rs
+  c68bc505b306d33b 133-134,276,282-285,384,432,567,573,659,689,796,1070,1075,1085,1414,1433-1442,2136,2246
+app/src-tauri/src/nova-core/dispatch.rs
+  c68bc505b306d33b 2571-2582,2622-2623,3174,3179,3186,3193-3200
+app/src/components/HomeView.tsx
+  c68bc505b306d33b 70-78
+app/src/lib/backend.ts
+  c68bc505b306d33b 2331,2333,2398-2399
+app/src/lib/messaging.ts
+  c68bc505b306d33b 26
+app/src/plugins/official.hub/HubView.tsx
+  c68bc505b306d33b 135-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "cb3d0b751da4e9a084efd6344052f97d26255bd2",
+  "prompts": {
+    "c68bc505b306d33b": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27201-7be7-74cf-8aff-70c84a22419d",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 103,
+      "total_deletions": 0,
+      "accepted_lines": 103,
+      "overriden_lines": 0
+    }
+  }
+}
