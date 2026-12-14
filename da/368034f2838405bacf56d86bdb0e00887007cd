@@ -1,446 +1,432 @@
-"b/verify/archive/run-wavec-1214/vault-c/pages//346/214/207/350/267/257/347/211/214-vault-c.md"
-  e18103dc035af0f7 1-3
-"b/verify/archive/run-wavec-1214/vault-c/pages//351/207/215/345/244/215/347/233/256/345/275/225-/345/205/266/344/270/200.md"
-  e18103dc035af0f7 1-3
-"b/verify/archive/run-wavec-1214/vault-c/pages//351/207/215/345/244/215/347/233/256/345/275/225-/345/205/266/344/272/214.md"
-  e18103dc035af0f7 1-3
-"b/verify/archive/run-wavec-1214/vault-d/pages//345/217/246/344/270/200/345/272/223/346/226/207/344/273/266.md"
-  e18103dc035af0f7 1-3
-"b/verify/archive/run-wavec-1214/vault/pages//351/207/217/345/255/220/347/272/240/347/274/240/345/205/245/351/227/250.md"
-  e18103dc035af0f7 1-5
-TASKS.md
-  e18103dc035af0f7 131
-verify/archive/2026-12-15-hubshell/probe.mjs
-  e18103dc035af0f7 1-43
-verify/archive/final-probe-reveal.mjs
-  e18103dc035af0f7 1-49
-verify/archive/run-batch3-1215/b3-results.json
-  e18103dc035af0f7 1-241
-verify/archive/run-batch3-1215/b3.mjs
-  e18103dc035af0f7 1-618
-verify/archive/run-batch3-1215/REPORT.md
-  e18103dc035af0f7 1-55
-verify/archive/run-batch3-ui-1215/uiux-check.mjs
-  e18103dc035af0f7 1-334
-verify/archive/run-batch3-ui-1215/UIUX.md
-  e18103dc035af0f7 1-68
-verify/archive/run-wavec-1214/electron-userdata-c/Cache/No_Vary_Search/journal.baj
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/DevToolsActivePort
-  e18103dc035af0f7 1-2
-verify/archive/run-wavec-1214/electron-userdata-c/Extension State/CURRENT
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Local State
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Local Storage/leveldb/CURRENT
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Network/Network Persistent State
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Cache/No_Vary_Search/journal.baj
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Extension State/CURRENT
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Extension State/LOG
-  e18103dc035af0f7 1-2
-verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Local Storage/leveldb/CURRENT
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Network/Network Persistent State
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Preferences
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Preferences
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Session Storage/CURRENT
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata-c/Session Storage/LOG
-  e18103dc035af0f7 1-3
-verify/archive/run-wavec-1214/electron-userdata-c/Session Storage/LOG.old
-  e18103dc035af0f7 1-3
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000001
-  e18103dc035af0f7 1-1320
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000002
-  e18103dc035af0f7 1-690
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000003
-  e18103dc035af0f7 1-6
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000004
-  e18103dc035af0f7 1-15848
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000005
-  e18103dc035af0f7 1-6
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000006
-  e18103dc035af0f7 1-2398
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000007
-  e18103dc035af0f7 1-6
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000008
-  e18103dc035af0f7 1-210
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000009
-  e18103dc035af0f7 1-2315
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000a
-  e18103dc035af0f7 1-497
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000b
-  e18103dc035af0f7 1-787
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000c
-  e18103dc035af0f7 1-2127
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000d
-  e18103dc035af0f7 1-146
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000e
-  e18103dc035af0f7 1-217
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000f
-  e18103dc035af0f7 1-675
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000010
-  e18103dc035af0f7 1-3124
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000011
-  e18103dc035af0f7 1-520
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000012
-  e18103dc035af0f7 1-504
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000013
-  e18103dc035af0f7 1-195
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000014
-  e18103dc035af0f7 1-225
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000015
-  e18103dc035af0f7 1-754
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000016
-  e18103dc035af0f7 1-250
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000017
-  e18103dc035af0f7 1-374
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000018
-  e18103dc035af0f7 1-255
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000019
-  e18103dc035af0f7 1-227
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001a
-  e18103dc035af0f7 1-341
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001b
-  e18103dc035af0f7 1-192
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001c
-  e18103dc035af0f7 1-272
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001d
-  e18103dc035af0f7 1-701
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001e
-  e18103dc035af0f7 1-785
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001f
-  e18103dc035af0f7 1-500
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000020
-  e18103dc035af0f7 1-571
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000021
-  e18103dc035af0f7 1-547
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000022
-  e18103dc035af0f7 1-251
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000023
-  e18103dc035af0f7 1-1380
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000024
-  e18103dc035af0f7 1-1642
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000025
-  e18103dc035af0f7 1-216
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000026
-  e18103dc035af0f7 1-239
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000027
-  e18103dc035af0f7 1-304
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000028
-  e18103dc035af0f7 1-150
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000029
-  e18103dc035af0f7 1-1344
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002a
-  e18103dc035af0f7 1-579
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002b
-  e18103dc035af0f7 1-567
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002c
-  e18103dc035af0f7 1-175
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002d
-  e18103dc035af0f7 1-228
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002e
-  e18103dc035af0f7 1-180
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002f
-  e18103dc035af0f7 1-197
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000030
-  e18103dc035af0f7 1-315
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000031
-  e18103dc035af0f7 1-257
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000032
-  e18103dc035af0f7 1-533
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000033
-  e18103dc035af0f7 1-269
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000034
-  e18103dc035af0f7 1-215
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000035
-  e18103dc035af0f7 1-185
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000036
-  e18103dc035af0f7 1-2919
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000037
-  e18103dc035af0f7 1-151
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000038
-  e18103dc035af0f7 1-437
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000039
-  e18103dc035af0f7 1-1125
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003a
-  e18103dc035af0f7 1-535
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003b
-  e18103dc035af0f7 1-711
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003c
-  e18103dc035af0f7 1-737
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003d
-  e18103dc035af0f7 1-258
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003e
-  e18103dc035af0f7 1-1250
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003f
-  e18103dc035af0f7 1-931
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000040
-  e18103dc035af0f7 1-372
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000041
-  e18103dc035af0f7 1-184
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000042
-  e18103dc035af0f7 1-56829
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000043
-  e18103dc035af0f7 1-164
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000044
-  e18103dc035af0f7 1-145
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000045
-  e18103dc035af0f7 1-293
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000046
-  e18103dc035af0f7 1-108
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000047
-  e18103dc035af0f7 1-280
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000048
-  e18103dc035af0f7 1-139
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000049
-  e18103dc035af0f7 1-223
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004a
-  e18103dc035af0f7 1-288
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004b
-  e18103dc035af0f7 1-2039
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004c
-  e18103dc035af0f7 1-341
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004d
-  e18103dc035af0f7 1-19806
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004e
-  e18103dc035af0f7 1-18940
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004f
-  e18103dc035af0f7 1-3079
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000050
-  e18103dc035af0f7 1-2849
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000051
-  e18103dc035af0f7 1-2320
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000052
-  e18103dc035af0f7 1-535
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000053
-  e18103dc035af0f7 1-4745
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000054
-  e18103dc035af0f7 1-486
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000055
-  e18103dc035af0f7 1-2755
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000056
-  e18103dc035af0f7 1-1310
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000057
-  e18103dc035af0f7 1-533
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000059
-  e18103dc035af0f7 1-189
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005a
-  e18103dc035af0f7 1-2609
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005b
-  e18103dc035af0f7 1-288
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005c
-  e18103dc035af0f7 1-1754
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005d
-  e18103dc035af0f7 1-1098
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005e
-  e18103dc035af0f7 1-520
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005f
-  e18103dc035af0f7 1-1407
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000060
-  e18103dc035af0f7 1-6
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000061
-  e18103dc035af0f7 1-23973
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000062
-  e18103dc035af0f7 1-2835
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000063
-  e18103dc035af0f7 1-3828
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000064
-  e18103dc035af0f7 1-16721
-verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000065
-  e18103dc035af0f7 1-801
-verify/archive/run-wavec-1214/electron-userdata/Cache/No_Vary_Search/journal.baj
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/DevToolsActivePort
-  e18103dc035af0f7 1-2
-verify/archive/run-wavec-1214/electron-userdata/Extension State/CURRENT
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Extension State/LOG
-  e18103dc035af0f7 1-2
-verify/archive/run-wavec-1214/electron-userdata/Local State
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Local Storage/leveldb/CURRENT
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Local Storage/leveldb/LOG
-  e18103dc035af0f7 1-2
-verify/archive/run-wavec-1214/electron-userdata/Network/Network Persistent State
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Cache/No_Vary_Search/journal.baj
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Extension State/CURRENT
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Extension State/LOG
-  e18103dc035af0f7 1-2
-verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Local Storage/leveldb/CURRENT
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Local Storage/leveldb/LOG
-  e18103dc035af0f7 1-2
-verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Network/Network Persistent State
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Preferences
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Preferences
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Session Storage/CURRENT
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/electron-userdata/Session Storage/LOG
-  e18103dc035af0f7 1-2
-verify/archive/run-wavec-1214/home-c/ai.json
-  e18103dc035af0f7 1-14
-verify/archive/run-wavec-1214/home-c/models/bge-small-zh-v1.5-tokenizer.json
-  e18103dc035af0f7 1-21278
-verify/archive/run-wavec-1214/home-c/plugins/webdav/entry.js
-  e18103dc035af0f7 1-102
-verify/archive/run-wavec-1214/home-c/plugins/webdav/manifest.json
-  e18103dc035af0f7 1-6
-verify/archive/run-wavec-1214/home-c/plugins/webdav/style.css
-  e18103dc035af0f7 1-16
-verify/archive/run-wavec-1214/home-c/settings.json
-  e18103dc035af0f7 1-110
-verify/archive/run-wavec-1214/home-c/skills-state.json
-  e18103dc035af0f7 1-18
-verify/archive/run-wavec-1214/home-c/skills/knowledge-link/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home-c/skills/knowledge-link/prompts/main.md
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home-c/skills/knowledge-link/SKILL.md
-  e18103dc035af0f7 1-11
-verify/archive/run-wavec-1214/home-c/skills/knowledge-organize/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home-c/skills/knowledge-organize/prompts/main.md
-  e18103dc035af0f7 1-9
-verify/archive/run-wavec-1214/home-c/skills/knowledge-organize/SKILL.md
-  e18103dc035af0f7 1-12
-verify/archive/run-wavec-1214/home-c/skills/knowledge-research/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home-c/skills/knowledge-research/prompts/main.md
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/home-c/skills/knowledge-research/SKILL.md
-  e18103dc035af0f7 1-12
-verify/archive/run-wavec-1214/home-c/skills/knowledge-review/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home-c/skills/knowledge-review/prompts/main.md
-  e18103dc035af0f7 1-9
-verify/archive/run-wavec-1214/home-c/skills/knowledge-review/SKILL.md
-  e18103dc035af0f7 1-12
-verify/archive/run-wavec-1214/home-c/skills/knowledge-summary/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home-c/skills/knowledge-summary/prompts/main.md
-  e18103dc035af0f7 1-9
-verify/archive/run-wavec-1214/home-c/skills/knowledge-summary/SKILL.md
-  e18103dc035af0f7 1-12
-verify/archive/run-wavec-1214/home-c/skills/knowledge-writing/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home-c/skills/knowledge-writing/prompts/main.md
-  e18103dc035af0f7 1-9
-verify/archive/run-wavec-1214/home-c/skills/knowledge-writing/SKILL.md
-  e18103dc035af0f7 1-12
-verify/archive/run-wavec-1214/home/ai.json
-  e18103dc035af0f7 1-14
-verify/archive/run-wavec-1214/home/models/bge-small-zh-v1.5-tokenizer.json
-  e18103dc035af0f7 1-21278
-verify/archive/run-wavec-1214/home/plugins/webdav/entry.js
-  e18103dc035af0f7 1-102
-verify/archive/run-wavec-1214/home/plugins/webdav/manifest.json
-  e18103dc035af0f7 1-6
-verify/archive/run-wavec-1214/home/plugins/webdav/style.css
-  e18103dc035af0f7 1-16
-verify/archive/run-wavec-1214/home/settings.json
-  e18103dc035af0f7 1-122
-verify/archive/run-wavec-1214/home/skills-state.json
-  e18103dc035af0f7 1-20
-verify/archive/run-wavec-1214/home/skills/knowledge-link/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home/skills/knowledge-link/prompts/main.md
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home/skills/knowledge-link/SKILL.md
-  e18103dc035af0f7 1-11
-verify/archive/run-wavec-1214/home/skills/knowledge-organize/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home/skills/knowledge-organize/prompts/main.md
-  e18103dc035af0f7 1-9
-verify/archive/run-wavec-1214/home/skills/knowledge-organize/SKILL.md
-  e18103dc035af0f7 1-12
-verify/archive/run-wavec-1214/home/skills/knowledge-research/manifest.json
-  e18103dc035af0f7 1-8
 verify/archive/run-wavec-1214/home/skills/knowledge-research/prompts/main.md
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/home/skills/knowledge-research/SKILL.md
-  e18103dc035af0f7 1-12
-verify/archive/run-wavec-1214/home/skills/knowledge-review/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home/skills/knowledge-review/prompts/main.md
-  e18103dc035af0f7 1-9
-verify/archive/run-wavec-1214/home/skills/knowledge-review/SKILL.md
-  e18103dc035af0f7 1-12
-verify/archive/run-wavec-1214/home/skills/knowledge-summary/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home/skills/knowledge-summary/prompts/main.md
-  e18103dc035af0f7 1-9
-verify/archive/run-wavec-1214/home/skills/knowledge-summary/SKILL.md
-  e18103dc035af0f7 1-12
-verify/archive/run-wavec-1214/home/skills/knowledge-writing/manifest.json
-  e18103dc035af0f7 1-8
-verify/archive/run-wavec-1214/home/skills/knowledge-writing/prompts/main.md
-  e18103dc035af0f7 1-9
-verify/archive/run-wavec-1214/home/skills/knowledge-writing/SKILL.md
-  e18103dc035af0f7 1-12
-verify/archive/run-wavec-1214/home/skills/wavec-echo/manifest.json
-  e18103dc035af0f7 1-22
-verify/archive/run-wavec-1214/home/skills/wavec-echo/prompts/main.md
-  e18103dc035af0f7 1
-verify/archive/run-wavec-1214/home/skills/wavec-echo/SKILL.md
-  e18103dc035af0f7 1-6
-verify/archive/run-wavec-1214/report-phase1.json
-  e18103dc035af0f7 1-172
-verify/archive/run-wavec-1214/report-phase2.json
-  e18103dc035af0f7 1-52
-verify/archive/run-wavec-1214/uiux-feedback.mjs
-  e18103dc035af0f7 1-48
-verify/archive/run-wavec-1214/uiux.mjs
-  e18103dc035af0f7 1-226
-verify/archive/run-wavec-1214/vault-c/pages/second-file.md
-  e18103dc035af0f7 1-3
-verify/archive/t63-gen-vault.mjs
-  e18103dc035af0f7 1-39
-verify/archive/t63-perf.mjs
-  e18103dc035af0f7 1-72
-verify/archive/uiux2-1212/uiux2-review.mjs
-  e18103dc035af0f7 1-546
+  984a7080bfe4e7bf 1
+"verify/archive/run-wavec-1214/electron-userdata/Local Storage/leveldb/CURRENT"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000023
+  984a7080bfe4e7bf 1-1380
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000010
+  984a7080bfe4e7bf 1-3124
+verify/archive/run-wavec-1214/electron-userdata-c/Cache/No_Vary_Search/journal.baj
+  984a7080bfe4e7bf 1
 verify/archive/uiux2-1212/uiux2-round2.mjs
-  e18103dc035af0f7 1-291
-verify/archive/uiux2-1212/uiux2-round3.mjs
-  e18103dc035af0f7 1-208
-verify/archive/uiux2-1212/uiux2-round4.mjs
-  e18103dc035af0f7 1-204
+  984a7080bfe4e7bf 1-291
+verify/archive/uiux2-1212/uiux2-review.mjs
+  984a7080bfe4e7bf 1-546
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004c
+  984a7080bfe4e7bf 1-341
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000016
+  984a7080bfe4e7bf 1-250
+verify/archive/run-wavec-1214/electron-userdata/Cache/No_Vary_Search/journal.baj
+  984a7080bfe4e7bf 1
+TASKS.md
+  984a7080bfe4e7bf 131
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000055
+  984a7080bfe4e7bf 1-2755
+"verify/archive/run-wavec-1214/electron-userdata/Extension State/LOG"
+  984a7080bfe4e7bf 1-2
+"verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Network/Network Persistent State"
+  984a7080bfe4e7bf 1
+verify/archive/run-batch3-1215/REPORT.md
+  984a7080bfe4e7bf 1-55
+verify/archive/run-batch3-ui-1215/UIUX.md
+  984a7080bfe4e7bf 1-68
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000d
+  984a7080bfe4e7bf 1-146
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000037
+  984a7080bfe4e7bf 1-151
+verify/archive/run-wavec-1214/home-c/ai.json
+  984a7080bfe4e7bf 1-14
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000049
+  984a7080bfe4e7bf 1-223
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003c
+  984a7080bfe4e7bf 1-737
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001b
+  984a7080bfe4e7bf 1-192
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000047
+  984a7080bfe4e7bf 1-280
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000015
+  984a7080bfe4e7bf 1-754
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000024
+  984a7080bfe4e7bf 1-1642
+verify/archive/run-wavec-1214/home-c/skills/knowledge-organize/SKILL.md
+  984a7080bfe4e7bf 1-12
+verify/archive/run-wavec-1214/home-c/skills/knowledge-research/prompts/main.md
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/home/skills/knowledge-organize/prompts/main.md
+  984a7080bfe4e7bf 1-9
+verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Preferences
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000032
+  984a7080bfe4e7bf 1-533
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000025
+  984a7080bfe4e7bf 1-216
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002d
+  984a7080bfe4e7bf 1-228
+"verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Network/Network Persistent State"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000044
+  984a7080bfe4e7bf 1-145
+verify/archive/run-wavec-1214/home/skills/knowledge-writing/SKILL.md
+  984a7080bfe4e7bf 1-12
+verify/archive/run-batch3-ui-1215/uiux-check.mjs
+  984a7080bfe4e7bf 1-334
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000018
+  984a7080bfe4e7bf 1-255
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000019
+  984a7080bfe4e7bf 1-227
+verify/archive/run-wavec-1214/home/skills/wavec-echo/SKILL.md
+  984a7080bfe4e7bf 1-6
+verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Cache/No_Vary_Search/journal.baj
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/home-c/skills/knowledge-research/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000035
+  984a7080bfe4e7bf 1-185
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005c
+  984a7080bfe4e7bf 1-1754
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004b
+  984a7080bfe4e7bf 1-2039
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000064
+  984a7080bfe4e7bf 1-16721
+verify/archive/run-wavec-1214/vault-d/pages/另一库文件.md
+  984a7080bfe4e7bf 1-3
+verify/archive/run-wavec-1214/home/skills/knowledge-summary/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000054
+  984a7080bfe4e7bf 1-486
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000006
+  984a7080bfe4e7bf 1-2398
+verify/archive/run-wavec-1214/home-c/plugins/webdav/style.css
+  984a7080bfe4e7bf 1-16
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000034
+  984a7080bfe4e7bf 1-215
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000021
+  984a7080bfe4e7bf 1-547
+verify/archive/run-wavec-1214/home/skills/knowledge-organize/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/home-c/skills/knowledge-link/SKILL.md
+  984a7080bfe4e7bf 1-11
+verify/archive/run-wavec-1214/home/skills/knowledge-link/SKILL.md
+  984a7080bfe4e7bf 1-11
+verify/archive/run-wavec-1214/home/skills/wavec-echo/manifest.json
+  984a7080bfe4e7bf 1-22
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000004
+  984a7080bfe4e7bf 1-15848
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005f
+  984a7080bfe4e7bf 1-1407
+"verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Extension State/CURRENT"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000061
+  984a7080bfe4e7bf 1-23973
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004f
+  984a7080bfe4e7bf 1-3079
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000002
+  984a7080bfe4e7bf 1-690
+verify/archive/run-wavec-1214/electron-userdata/Preferences
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000022
+  984a7080bfe4e7bf 1-251
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003d
+  984a7080bfe4e7bf 1-258
+verify/archive/run-wavec-1214/home/skills/knowledge-research/SKILL.md
+  984a7080bfe4e7bf 1-12
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001e
+  984a7080bfe4e7bf 1-785
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000059
+  984a7080bfe4e7bf 1-189
+verify/archive/run-wavec-1214/home-c/models/bge-small-zh-v1.5-tokenizer.json
+  984a7080bfe4e7bf 1-21278
+verify/archive/run-wavec-1214/home/plugins/webdav/style.css
+  984a7080bfe4e7bf 1-16
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005d
+  984a7080bfe4e7bf 1-1098
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000e
+  984a7080bfe4e7bf 1-217
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000009
+  984a7080bfe4e7bf 1-2315
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000026
+  984a7080bfe4e7bf 1-239
+"verify/archive/run-wavec-1214/electron-userdata-c/Session Storage/LOG"
+  984a7080bfe4e7bf 1-3
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001d
+  984a7080bfe4e7bf 1-701
+verify/archive/run-wavec-1214/home-c/skills/knowledge-organize/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/home-c/skills/knowledge-summary/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/home/plugins/webdav/manifest.json
+  984a7080bfe4e7bf 1-6
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000057
+  984a7080bfe4e7bf 1-533
+verify/archive/run-wavec-1214/home-c/skills/knowledge-organize/prompts/main.md
+  984a7080bfe4e7bf 1-9
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000041
+  984a7080bfe4e7bf 1-184
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000050
+  984a7080bfe4e7bf 1-2849
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003e
+  984a7080bfe4e7bf 1-1250
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000033
+  984a7080bfe4e7bf 1-269
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000003
+  984a7080bfe4e7bf 1-6
+verify/archive/run-wavec-1214/electron-userdata-c/DevToolsActivePort
+  984a7080bfe4e7bf 1-2
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001a
+  984a7080bfe4e7bf 1-341
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000028
+  984a7080bfe4e7bf 1-150
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000a
+  984a7080bfe4e7bf 1-497
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000038
+  984a7080bfe4e7bf 1-437
+"verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Local Storage/leveldb/LOG"
+  984a7080bfe4e7bf 1-2
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000051
+  984a7080bfe4e7bf 1-2320
+verify/archive/run-wavec-1214/home/skills/knowledge-writing/prompts/main.md
+  984a7080bfe4e7bf 1-9
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000043
+  984a7080bfe4e7bf 1-164
+verify/archive/run-wavec-1214/home/skills/knowledge-research/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005b
+  984a7080bfe4e7bf 1-288
+verify/archive/run-wavec-1214/home/skills/knowledge-review/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000040
+  984a7080bfe4e7bf 1-372
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000062
+  984a7080bfe4e7bf 1-2835
+verify/archive/run-wavec-1214/home-c/skills/knowledge-review/manifest.json
+  984a7080bfe4e7bf 1-8
 verify/archive/uiux2-1212/uiux2-round5.mjs
-  e18103dc035af0f7 1-213
+  984a7080bfe4e7bf 1-213
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000036
+  984a7080bfe4e7bf 1-2919
+verify/archive/run-batch3-1215/b3-results.json
+  984a7080bfe4e7bf 1-241
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000046
+  984a7080bfe4e7bf 1-108
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001c
+  984a7080bfe4e7bf 1-272
+"verify/archive/run-wavec-1214/electron-userdata-c/Network/Network Persistent State"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/home/skills/knowledge-review/SKILL.md
+  984a7080bfe4e7bf 1-12
+verify/archive/run-wavec-1214/home-c/skills/knowledge-link/prompts/main.md
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000012
+  984a7080bfe4e7bf 1-504
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000005
+  984a7080bfe4e7bf 1-6
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000011
+  984a7080bfe4e7bf 1-520
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002c
+  984a7080bfe4e7bf 1-175
+"verify/archive/run-wavec-1214/electron-userdata/Local Storage/leveldb/LOG"
+  984a7080bfe4e7bf 1-2
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000039
+  984a7080bfe4e7bf 1-1125
+verify/archive/run-wavec-1214/vault-c/pages/重复目录-其二.md
+  984a7080bfe4e7bf 1-3
+verify/archive/run-wavec-1214/electron-userdata-c/Preferences
+  984a7080bfe4e7bf 1
+"verify/archive/run-wavec-1214/electron-userdata-c/Local Storage/leveldb/CURRENT"
+  984a7080bfe4e7bf 1
+"verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Local Storage/leveldb/CURRENT"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005a
+  984a7080bfe4e7bf 1-2609
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004d
+  984a7080bfe4e7bf 1-19806
+"verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Extension State/CURRENT"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/home-c/skills/knowledge-writing/prompts/main.md
+  984a7080bfe4e7bf 1-9
+verify/archive/run-wavec-1214/home/plugins/webdav/entry.js
+  984a7080bfe4e7bf 1-102
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000031
+  984a7080bfe4e7bf 1-257
+verify/archive/run-wavec-1214/home-c/settings.json
+  984a7080bfe4e7bf 1-110
+verify/archive/run-wavec-1214/home-c/skills-state.json
+  984a7080bfe4e7bf 1-18
+verify/archive/run-wavec-1214/home/settings.json
+  984a7080bfe4e7bf 1-122
+verify/archive/run-wavec-1214/home-c/skills/knowledge-writing/SKILL.md
+  984a7080bfe4e7bf 1-12
+verify/archive/run-wavec-1214/vault-c/pages/重复目录-其一.md
+  984a7080bfe4e7bf 1-3
+verify/archive/run-wavec-1214/home/skills/wavec-echo/prompts/main.md
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/vault-c/pages/指路牌-vault-c.md
+  984a7080bfe4e7bf 1-3
+"verify/archive/run-wavec-1214/electron-userdata/Local State"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/home/skills/knowledge-summary/SKILL.md
+  984a7080bfe4e7bf 1-12
+"verify/archive/run-wavec-1214/electron-userdata-c/Extension State/CURRENT"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/home-c/skills/knowledge-research/SKILL.md
+  984a7080bfe4e7bf 1-12
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002f
+  984a7080bfe4e7bf 1-197
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00005e
+  984a7080bfe4e7bf 1-520
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000052
+  984a7080bfe4e7bf 1-535
+verify/archive/run-wavec-1214/home/skills/knowledge-organize/SKILL.md
+  984a7080bfe4e7bf 1-12
+verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Cache/No_Vary_Search/journal.baj
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002e
+  984a7080bfe4e7bf 1-180
+"verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Extension State/LOG"
+  984a7080bfe4e7bf 1-2
+verify/archive/run-batch3-1215/b3.mjs
+  984a7080bfe4e7bf 1-618
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003f
+  984a7080bfe4e7bf 1-931
+verify/archive/run-wavec-1214/home/skills/knowledge-summary/prompts/main.md
+  984a7080bfe4e7bf 1-9
+verify/archive/run-wavec-1214/home/skills/knowledge-review/prompts/main.md
+  984a7080bfe4e7bf 1-9
+"verify/archive/run-wavec-1214/electron-userdata/Session Storage/LOG"
+  984a7080bfe4e7bf 1-2
+verify/archive/2026-12-15-hubshell/probe.mjs
+  984a7080bfe4e7bf 1-43
+verify/archive/run-wavec-1214/home-c/skills/knowledge-review/SKILL.md
+  984a7080bfe4e7bf 1-12
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004a
+  984a7080bfe4e7bf 1-288
+"verify/archive/run-wavec-1214/electron-userdata-c/Session Storage/CURRENT"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000013
+  984a7080bfe4e7bf 1-195
+"verify/archive/run-wavec-1214/electron-userdata/Extension State/CURRENT"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000017
+  984a7080bfe4e7bf 1-374
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000c
+  984a7080bfe4e7bf 1-2127
+"verify/archive/run-wavec-1214/electron-userdata-c/Local State"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000027
+  984a7080bfe4e7bf 1-304
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000060
+  984a7080bfe4e7bf 1-6
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000008
+  984a7080bfe4e7bf 1-210
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000020
+  984a7080bfe4e7bf 1-571
+verify/archive/run-wavec-1214/home-c/skills/knowledge-summary/SKILL.md
+  984a7080bfe4e7bf 1-12
+verify/archive/run-wavec-1214/home-c/skills/knowledge-review/prompts/main.md
+  984a7080bfe4e7bf 1-9
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000042
+  984a7080bfe4e7bf 1-56829
+verify/archive/run-wavec-1214/home-c/plugins/webdav/entry.js
+  984a7080bfe4e7bf 1-102
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000030
+  984a7080bfe4e7bf 1-315
+verify/archive/run-wavec-1214/electron-userdata/Partitions/web/Preferences
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000b
+  984a7080bfe4e7bf 1-787
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00000f
+  984a7080bfe4e7bf 1-675
+verify/archive/run-wavec-1214/home-c/skills/knowledge-writing/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/vault-c/pages/second-file.md
+  984a7080bfe4e7bf 1-3
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000045
+  984a7080bfe4e7bf 1-293
+verify/archive/run-wavec-1214/home/ai.json
+  984a7080bfe4e7bf 1-14
+"verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Local Storage/leveldb/CURRENT"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000014
+  984a7080bfe4e7bf 1-225
+verify/archive/run-wavec-1214/home-c/skills/knowledge-summary/prompts/main.md
+  984a7080bfe4e7bf 1-9
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003a
+  984a7080bfe4e7bf 1-535
+verify/archive/run-wavec-1214/home-c/plugins/webdav/manifest.json
+  984a7080bfe4e7bf 1-6
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00003b
+  984a7080bfe4e7bf 1-711
+"verify/archive/run-wavec-1214/electron-userdata-c/Partitions/web/Extension State/LOG"
+  984a7080bfe4e7bf 1-2
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00004e
+  984a7080bfe4e7bf 1-18940
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000029
+  984a7080bfe4e7bf 1-1344
+verify/archive/run-wavec-1214/electron-userdata/DevToolsActivePort
+  984a7080bfe4e7bf 1-2
+verify/archive/run-wavec-1214/home-c/skills/knowledge-link/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/home/skills/knowledge-link/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000056
+  984a7080bfe4e7bf 1-1310
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000001
+  984a7080bfe4e7bf 1-1320
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00001f
+  984a7080bfe4e7bf 1-500
+verify/archive/uiux2-1212/uiux2-round4.mjs
+  984a7080bfe4e7bf 1-204
 verify/archive/uiux2-1212/uiux2-round6.mjs
-  e18103dc035af0f7 1-127
+  984a7080bfe4e7bf 1-127
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000007
+  984a7080bfe4e7bf 1-6
+"verify/archive/run-wavec-1214/electron-userdata/Session Storage/CURRENT"
+  984a7080bfe4e7bf 1
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000053
+  984a7080bfe4e7bf 1-4745
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000065
+  984a7080bfe4e7bf 1-801
+verify/archive/run-wavec-1214/home/models/bge-small-zh-v1.5-tokenizer.json
+  984a7080bfe4e7bf 1-21278
+"verify/archive/run-wavec-1214/electron-userdata/Network/Network Persistent State"
+  984a7080bfe4e7bf 1
+"verify/archive/run-wavec-1214/electron-userdata-c/Session Storage/LOG.old"
+  984a7080bfe4e7bf 1-3
+verify/archive/run-wavec-1214/home/skills/knowledge-link/prompts/main.md
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002a
+  984a7080bfe4e7bf 1-579
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000048
+  984a7080bfe4e7bf 1-139
+verify/archive/run-wavec-1214/vault/pages/量子纠缠入门.md
+  984a7080bfe4e7bf 1-5
+verify/archive/run-wavec-1214/home/skills/knowledge-writing/manifest.json
+  984a7080bfe4e7bf 1-8
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000063
+  984a7080bfe4e7bf 1-3828
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_00002b
+  984a7080bfe4e7bf 1-567
+verify/archive/run-wavec-1214/home/skills-state.json
+  984a7080bfe4e7bf 1-20
+verify/archive/uiux2-1212/uiux2-round3.mjs
+  984a7080bfe4e7bf 1-208
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "da368034f2838405bacf56d86bdb0e00887007cd",
   "prompts": {
-    "e18103dc035af0f7": {
+    "984a7080bfe4e7bf": {
       "agent_id": {
         "tool": "pi",
         "id": "01a27201-7be7-74cf-8aff-70c84a22419d",
-        "model": "unknown"
+        "model": "model-opus"
       },
       "human_author": "luolin1024",
       "messages": [],
-      "total_additions": 277789,
-      "total_deletions": 0,
-      "accepted_lines": 277789,
+      "total_additions": 1083231,
+      "total_deletions": 1,
+      "accepted_lines": 1083231,
       "overriden_lines": 0
     }
   }
