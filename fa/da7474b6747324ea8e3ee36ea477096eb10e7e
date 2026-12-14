@@ -1,7 +1,29 @@
-desktop/src/main/index.ts
-  984a7080bfe4e7bf 36-38,42-43,220-222,224,235,242-252,308-328,364-366
+app/src-tauri/Cargo.toml
+  adbedb153613a418 74-75
+app/src-tauri/src/agent_gateway.rs
+  adbedb153613a418 249-268
+app/src/App.tsx
+  adbedb153613a418 138,1143-1146,1562-1572,1583-1584,1588
+app/src/components/Ribbon.tsx
+  adbedb153613a418 4,105-109
 app/src/components/WindowChrome.tsx
   984a7080bfe4e7bf 2-3,6,42-49,60,65-79,83,119-138
+app/src/lib/platform.ts
+  adbedb153613a418 1-5
+app/src/lib/shortcuts.ts
+  adbedb153613a418 7-8
+app/src/lib/store.ts
+  adbedb153613a418 1145-1152,1160-1166
+desktop/scripts/dev.mjs
+  adbedb153613a418 1-2,23-30,40
+desktop/src/main/index.ts
+  984a7080bfe4e7bf 36-38,42-43,220-222,224,235,242-252,308-328,364-366
+desktop/src/main/native.ts
+  adbedb153613a418 35-36,98-101
+desktop/src/main/sidecar.ts
+  adbedb153613a418 8
+TASKS.md
+  adbedb153613a418 27-28
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -20,6 +42,19 @@ app/src/components/WindowChrome.tsx
       "total_deletions": 24,
       "accepted_lines": 6621,
       "overriden_lines": 1
+    },
+    "adbedb153613a418": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27201-7be7-74cf-8aff-70c84a22419d",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 89,
+      "total_deletions": 0,
+      "accepted_lines": 89,
+      "overriden_lines": 0
     }
   }
 }
