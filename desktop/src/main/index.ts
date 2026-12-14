@@ -36,10 +36,12 @@ protocol.registerSchemesAsPrivileged([
 // 崩溃捕获全链（阶段 3 段二）：crashReporter 与 crash 日志目录在 ready 前就位（crash.ts 契约）
 initCrashReporter(novaHome)
 
-/** 随包资源根：打包 = extraResources 的 resources/（official-plugins/skills/sample-library）；
- * dev = 仓库 app/src-tauri/resources（打包链 ④ 的 extraResources 布局以它为源） */
+/** 随包资源根：打包 = Electron 的 process.resourcesPath——它本身就是 extraResources 装载位
+ * （official-plugins/skills/sample-library/nova-core.exe 都在里面，nova-ort-link 在其父级=安装根）。
+ * 1214 修复 #6：旧代码再拼一层 'resources' 得到不存在的 resources/resources，__bootstrap 收到
+ * 空串 → ort DLL/官方插件/技能装配全哑。dev = 仓库 app/src-tauri/resources（布局以它为源） */
 function resourcesRoot(): string {
-  if (app.isPackaged) return path.join(process.resourcesPath, 'resources')
+  if (app.isPackaged) return process.resourcesPath
   return path.normalize(path.join(__dirname, '../../../app/src-tauri/resources'))
 }
 

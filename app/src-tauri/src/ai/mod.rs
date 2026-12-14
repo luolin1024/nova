@@ -12,6 +12,7 @@ pub mod vector;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -1034,6 +1035,10 @@ fn search_notes(app: &App, provider: &provider::Provider, config: &Config, model
 /// 向量化失败时给界面的提示（PRD 报错文案表）：后台任务与对话里的检索失败共用
 const VECTOR_DOWN: &str = "向量服务暂不可用，对话不受影响；可在设置中检查向量模型或重新下载。";
 
+/// 索引故障事件边沿闸（1214 修复 #6）：true = 已上报未恢复。坏→坏重复失败静默（日志照记），
+/// 任一批恢复成功即复位——逐批重试不再向界面连环发同一故障
+static AI_INDEX_FAIL_EMITTED: AtomicBool = AtomicBool::new(false);
+
 /// 后台向量化：逐批取还没有向量的切片，每批发一次进度；被更新的任务取代时在批边界停下。
 /// 失败不再静默：经 `ai-index-error` 事件回界面提示，日志里保留原因
 fn spawn_index(app: &App, root: &str, embed: Embedder, model: String, generation: u64, total: usize) {
@@ -1043,7 +1048,9 @@ fn spawn_index(app: &App, root: &str, embed: Embedder, model: String, generation
         let progress = |done: usize| app.emit("ai-index-progress", &VaultEvent { root: root.clone(), done: Some(done), total: Some(total), message: None });
         let fail = |reason: String| {
             tracing::warn!("ai index: {reason}");
-            app.emit("ai-index-error", &VaultEvent { root: root.clone(), done: None, total: None, message: Some(VECTOR_DOWN.to_string()) });
+            if !AI_INDEX_FAIL_EMITTED.swap(true, Ordering::SeqCst) {
+                app.emit("ai-index-error", &VaultEvent { root: root.clone(), done: None, total: None, message: Some(VECTOR_DOWN.to_string()) });
+            }
         };
         let mut done = 0;
         while app.ai_index_gen() == generation {
@@ -1068,7 +1075,10 @@ fn spawn_index(app: &App, root: &str, embed: Embedder, model: String, generation
                     .map_err(|e| format!("{e}"))
             });
             match embedded {
-                Ok(()) => done += batch.len(),
+                Ok(()) => {
+                    done += batch.len();
+                    AI_INDEX_FAIL_EMITTED.store(false, Ordering::SeqCst);
+                }
                 Err(e) => {
                     fail(e);
                     break;

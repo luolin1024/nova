@@ -386,6 +386,19 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   // FloatCard 以 onClose 为 effect 依赖（挂载聚焦 / 外点关闭监听）：传稳定引用，避免每次渲染重跑
   const closeAnnoDraft = useCallback(() => setAnnoDraft(null), [])
   const [aiInput, setAiInput] = useState<{ x: number; y: number } | null>(null)
+  // 浮层输入框外点即收（1214 修复 #5）：AI 指令与图片路径两个胶囊浮层，点胶囊外任意空白收起，
+  // 与「有没有输入内容」解耦；Esc 各自已有。capture 与调色板外点同款，抢在其它全局处理器前
+  useEffect(() => {
+    if (!aiInput && !pathEdit) return
+    const close = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t?.closest?.('[data-nova-float-input]')) return
+      setAiInput(null)
+      setPathEdit(null)
+    }
+    document.addEventListener('mousedown', close, true)
+    return () => document.removeEventListener('mousedown', close, true)
+  }, [aiInput, pathEdit])
   const markdownRef = useRef(markdown)
   markdownRef.current = markdown
   const [sug, setSug] = useState<Sug | null>(null)
@@ -1300,6 +1313,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       )}
       {aiInput && (
         <div
+          data-nova-float-input
           className="nova-fade-in fixed z-95 w-64 overflow-hidden rounded-lg border border-line bg-panel shadow-card"
           style={{ left: aiInput.x, top: aiInput.y }}
         >
@@ -1324,6 +1338,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       )}
       {pathEdit && (
         <div
+          data-nova-float-input
           className="nova-fade-in fixed z-95 w-64 overflow-hidden rounded-lg border border-line bg-panel shadow-card"
           style={{ left: pathEdit.x, top: pathEdit.y }}
         >

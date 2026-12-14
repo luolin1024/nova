@@ -61,7 +61,7 @@
 | T-23 | 待办 | Tavily/Brave 真 Key→research 真上游冒烟 | HANDOFF 0s③/0l/0p/0q | 【负责人侧】本地假端点全链路已过；Key 经设置填入即测 |
 | T-24 | 已办 | 内置技能随包更新不覆盖已有副本（同官方插件语义，需删除重装才升级） | HANDOFF 0m | 升级体验缺口 |
 | T-25 | 已办 | S4 IPC 契约自动生成接入（ts-rs derive 渐进→tauri-specta 最后步；骨架与建议已落） | HANDOFF §12 延续项 | crates.io 403 曾阻塞，nova-mcp 批已证实可达 |
-| T-26 | 待办 | 安装包重打（品牌换标后＋UIPolish 收尾后；里程碑交付口径，electron-builder 阶段 3 切换） | HANDOFF 0ac/0ad | 【负责人侧前置：内存＋退出 dev 实例】0z <4GB rustc 必崩 |
+| T-26 | 已办 | 安装包重打（品牌换标后＋UIPolish 收尾后；里程碑交付口径，electron-builder 阶段 3 切换）；2026-12-14 负责人指令清理旧 exe 重打：旧产物清空重出 Nova_0.1.0_x64-setup.exe 137,408,751B＋latest.yml＋blockmap；物料核齐（out/main/vendor readability/turndown、resources/{nova-core 18.6MB＝QA 12-13 新 sidecar, app/dist, 插件/skills/sample-library}、exe 目录 nova-ort-link/onnxruntime.dll）；win-unpacked 冒烟窗口在 ProductVersion 0.1.0。注意：本机 Defender 实时扫描锁刚落盘 exe 致 resEdit UNKNOWN 两次，重试第 3 次过（复现时重跑 electron-builder 即可，勿改配置） | HANDOFF 0ac/0ad | 【负责人侧前置：内存＋退出 dev 实例】0z <4GB rustc 必崩；本次内存 13GB 通过 |
 | T-27 | 已办 | Information Hub 连接器（RSS/GitHub，插件化；上班族/自媒体场景 P1 模块） | HANDOFF 0u④/0v④/0w、work-os.md | 场景覆盖 ◐→✅ 的缺口 |
 | T-28 | 已办 | 定时触发第二批（Automation 触发面；定时任务模式界面已等价迁移） | HANDOFF 0v②/0w、Automation PRD Non-goals、工作模式重构 §0.8 | 界面已就位，能力第二批 |
 | T-29 | 待办 | 天擎目录排除→MSI 重打（或信任 tauri/light 进程后重跑） | HANDOFF 0k/0z/0p | 【负责人侧/IT】注意：Electron 阶段 3 打包链切 electron-builder，MSI 是否仍需要【待确认】 |
@@ -122,6 +122,12 @@
 | T-74 | 待办 | 剪藏 Chrome 扩展（延后独立立项；握手=本地 loopback http+token 备选） | REBUILD-PLAN §4/§7、FEATURES | 负责人裁定延后 |
 | T-75 | 待办 | 官网/博客站建设——2026-12-12 Round 1 裁定：server 同进程静态托管（营销单页+下载页），官网含云同步卖点，博客后置；执行拆 T-95 | 负责人指令＋Round 1 裁定 | 远期→波次化 |
 | T-97 | 待办 | 飞书 webhook 运营通知（新注册→群机器人；多维表格收集需 app_token）——Round 1 裁定原则采用、执行后置；验证投递不适用 webhook（安全边界：解绑/找回必须达注册邮箱持有者，SMTP 通道保留） | 负责人 Round 1 裁定 2026-12-12 | 【条件性】运营需要时排；不阻塞 T-95/T-96 |
+| T-103 | 已办 | 批1 bug：AI 划线胶囊 AI 对话输入框「有内容才隐藏」逻辑错→改为点击胶囊外空白即隐藏（outside-click+Esc 统一事件模型，root-cause 非补丁）。落码：MarkdownEditor.tsx aiInput/pathEdit 浮层 data-nova-float-input + capture mousedown 外点关闭 effect。门禁：tsc ✅ node 34/34 ✅；功能测试 subagent 7/7 全 PASS（真实点击链路：浮层出现/空白收起/与内容无关/Esc/Enter 空内容/图片路径浮层同语义；报告+截图+可重跑脚本 verify/archive/run-capsule-1214/）；无布局改动，规则11 UIUX 检查不适用 | 负责人六项修复指令 2026-12-14 | 需求确认单 requirement/1214-六项修复-确认单.md |
+| T-104 | 已办 | 批1 bug：向量「找不到 onnxruntime.dll」狂报→三层根因全修：①desktop resourcesRoot() 打包分支双拼 'resources'（Electron resourcesPath 本身就是 extraResources 位）→ __bootstrap 空串致 DLL/官方插件/技能装配全哑（装机日志实证）②local.rs find_runtime_dll DLL 探测自包含（exe 同目录→exe/nova-ort-link→父级 nova-ort-link），不再依赖 bootstrap 登记时序 ③ai/mod.rs 索引故障事件边沿触发（坏→坏只发一次）＋store.ts toast 同文案 30s 去重。门禁：cargo unit DLL 探测 1/1 ✅、local_inference_smoke ✅16.4s、tsc×2 ✅ node 66/66 ✅；功能测试 subagent 打包态真启动：找不到 DLL 0 次、无 ai-index WARN、插件/技能装配恢复（webdav+6 skills 实证）；重出 Nova_0.1.0_x64-setup.exe 137,409,180B + latest.yml 匹配 | 负责人六项修复指令 2026-12-14 | 附注：启动时 updater 404 属 v0.1.0 未发布的渠道问题，非本批 |
+| T-105 | 待办 | 批2：学习插件完全移除（official.learning 代码+入口+注册表）＋learning_* 表迁移删除（负责人裁定 drop_tables，用户已建学习记录随库可重建语义消失） | 负责人六项修复指令 2026-12-14 | 不留尾巴：i18n/路由/文档引用一并清 |
+| T-106 | 待办 | 批2：反馈收口单按钮（内置 Nova 官方飞书机器人+多维表格+回报用户群，用户零配置）；飞书不可达时本地排队重试+一键复制兜底；只传用户显式输入+版本号（零采集红线） | 负责人六项修复指令 2026-12-14 | 与 T-107 共用飞书集成基座（一次建成两处消费） |
+| T-107 | 待办 | 批3：信息中心重构＋消息通道插件（RSS 插件保留、GitHub 连接器保留；新增飞书/企业微信/公众号/QQ 官方 API+个人微信灰色方案对话，用户自配凭据，Nova 纯客户端无公网入口→机器人拉模式）；入站消息=不可信输入面，AI 写盘仍走 Diff 确认 | 负责人六项修复指令 2026-12-14 | 个人微信灰色方案封号/合规风险负责人已裁定接受 |
+| T-108 | 已办 | 答疑：项目插件数据存储位置——库内 .nova/index.db（SQLite 可重建索引库）表 projects/tasks/task_deps/project_docs/project_activity；学习 learning_materials/learning_mastery；链路 frontend backend.* → nova-core sidecar → db.rs | 负责人六项修复指令 #2 | 只读查证，无代码变更 |
 | T-82 | 已办 | 重启恢复路径树竞态：mount tick setKids({}) 清已载子层不补拉（FileTree.tsx:423），活动笔记祖先目录自动展开后 0 子行 >15s，手动折叠再展开恢复（BatchVerify dump 实证）| BatchVerify 上报 | 自动展开 effect 补 kids 缺层重拉或 tick 时不清已载层 |
 | T-83 | 已办 | 与 T-81 红二同根（recheckDoc 误关工具标签）——守卫修后文件级批跑 s23b 绿；机制推断+实证见归因报告 s23b 批跑恒挂 AC5、单跑恒绿、基线批跑绿——playwright 批间干扰归因（与改动面无交集）| TreeBatch CR① | 复跑批跑定夺；红不计入回归基线 |
 | T-84 | 已办 | DocBar 分享入口 UI 回归（账号功能上线时一并恢复；后端 /v1/shares 与命令保留未删） | HANDOFF 0ab④ | 入口+SharePanel 随 T-86 对接批落地（cb83aef）；端到端功能判定归 T-94 复验尾巴；原编号 T-76 与 P1 行撞号，2026-12-11 审计改号 |

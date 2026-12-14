@@ -679,3 +679,13 @@ test('lastNotePath（复修③）：navigate 进预览后从 history 回退取�
   await until(() => store.getState().tabs.length === 0)
   assert.equal(store.lastNotePath(), null, '没有任何 md 足迹 → null（禁用口径不变）')
 })
+test('toast 同文案去重（1214 修复 #6）：30s 内重复上报静默，不同文案照常展示', () => {
+  store.toast('向量服务暂不可用')
+  const first = store.getState().toast
+  assert.ok(first, '首次上报展示')
+  store.toast('向量服务暂不可用')
+  assert.equal(store.getState().toast?.id, first?.id, '同文案 30s 内重复 → 静默（不重闪）')
+  store.toast('另一个错误')
+  assert.equal(store.getState().toast?.text, '另一个错误', '不同文案不被去重')
+  store.dismissToast()
+})

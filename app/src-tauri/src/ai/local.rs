@@ -188,6 +188,22 @@ pub fn set_dll_path(path: PathBuf) {
     let _ = DLL_PATH.set(path);
 }
 
+/// 运行时 DLL 探测（纯函数，单测直测）：显式登记优先，否则沿 exe 位置候选序——
+/// dev/QA 由 build.rs 把 DLL 拷在 exe 同目录；打包布局 exe 在 resources/、DLL 在
+/// 安装根 nova-ort-link/（= exe 目录的父级）。不再依赖 `__bootstrap` 先登记：
+/// 装配时序/装配失败不再影响向量可用性（1214 修复 #6）。
+fn find_runtime_dll(registered: Option<PathBuf>, exe: Option<PathBuf>) -> Option<PathBuf> {
+    if let Some(p) = registered.filter(|p| p.is_file()) {
+        return Some(p);
+    }
+    let dir = exe?.parent()?.to_path_buf();
+    let mut candidates = vec![dir.join("onnxruntime.dll"), dir.join("nova-ort-link").join("onnxruntime.dll")];
+    if let Some(parent) = dir.parent() {
+        candidates.push(parent.join("nova-ort-link").join("onnxruntime.dll"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
 /// 进程内唯一的推理环境（ort 限制一个进程一个 Environment）。
 /// ort 以 load-dynamic 链接。必须用 `init_from` 给出完整路径：按名字 `LoadLibrary("onnxruntime.dll")`
 /// 会命中 `C:\Windows\System32` 里 Windows 自带的同名 DLL（无 C API 导出），直接把进程带崩
@@ -196,16 +212,8 @@ fn env() -> Res<&'static ort::environment::Environment> {
     if let Some(e) = ENV.get() {
         return Ok(e);
     }
-    let dll = DLL_PATH
-        .get()
-        .cloned()
-        .or_else(|| {
-            std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(|dir| dir.join("onnxruntime.dll")))
-        })
-        .filter(|p| p.is_file())
-        .ok_or("找不到 onnxruntime.dll：安装包场景应在安装目录（bundle.resources），开发场景由构建脚本拷到 target 目录")?;
+    let dll = find_runtime_dll(DLL_PATH.get().cloned(), std::env::current_exe().ok())
+        .ok_or("找不到 onnxruntime.dll：安装根 nova-ort-link/ 与 exe 同目录均未命中（请重装或补齐运行时文件）")?;
     let e = ort::environment::init_from(&dll)
         .map_err(|e| format!("加载 onnxruntime.dll 失败（{dll:?}）：{e}"))?
         .with_name("nova-embed")
@@ -349,6 +357,31 @@ mod tests {
         let data = fs::read(&src).expect("nova-ort-link/onnxruntime.dll 应随仓库存在（build.rs 会拷进 target）");
         let got = format!("{:x}", Sha256::digest(&data));
         assert_eq!(got, RUNTIME_DLL_SHA256, "onnxruntime.dll 与钉死的哈希不符：被改动或换版本未同步");
+    }
+    /// DLL 探测覆盖两套装机布局（1214 修复 #6）：打包 exe 在 resources/、DLL 在安装根
+    /// nova-ort-link/；dev/QA 由 build.rs 拷在 exe 同目录。登记路径存在时优先
+    #[test]
+    fn runtime_dll_candidates_cover_dev_and_packaged_layouts() {
+        let dir = test_dir("ai-local-dll");
+        let pkg = dir.join("install/resources");
+        let link = dir.join("install/nova-ort-link");
+        fs::create_dir_all(&pkg).unwrap();
+        fs::create_dir_all(&link).unwrap();
+        let dll = link.join("onnxruntime.dll");
+        fs::write(&dll, b"rt").unwrap();
+        // 打包布局：exe = <install>/resources/nova-core.exe → 父级 nova-ort-link 命中
+        assert_eq!(find_runtime_dll(None, Some(pkg.join("nova-core.exe"))), Some(dll.clone()));
+        // dev 布局：DLL 与 exe 同目录（build.rs 拷贝）优先命中
+        let dev = dir.join("target/debug");
+        fs::create_dir_all(&dev).unwrap();
+        let dev_dll = dev.join("onnxruntime.dll");
+        fs::write(&dev_dll, b"rt").unwrap();
+        assert_eq!(find_runtime_dll(None, Some(dev.join("nova-core.exe"))), Some(dev_dll));
+        // 登记路径优先，但登记的文件不存在时回落候选序
+        assert_eq!(find_runtime_dll(Some(dir.join("missing.dll")), Some(pkg.join("nova-core.exe"))), Some(dll));
+        // 全部落空 → None（env() 把它转成带指引的报错）
+        assert_eq!(find_runtime_dll(None, Some(dir.join("nowhere/nova-core.exe"))), None);
+        assert_eq!(find_runtime_dll(None, None), None);
     }
 
     #[test]

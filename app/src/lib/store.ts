@@ -415,9 +415,15 @@ function sameRoot(root?: string): boolean {
 // ---------- 轻提示 ----------
 
 let toastTimer = 0
+/** 同文案 30s 内去重：后台任务逐批重复上报同一故障时只提示一次，不再连环轰炸（1214 修复 #6） */
+const TOAST_DEDUPE_MS = 30_000
+let lastToast: { text: string; at: number } | null = null
 export function toast(text: string): void {
+  const now = Date.now()
+  if (lastToast && lastToast.text === text && now - lastToast.at < TOAST_DEDUPE_MS) return
+  lastToast = { text, at: now }
   window.clearTimeout(toastTimer)
-  set({ toast: { id: Date.now(), text } })
+  set({ toast: { id: now, text } })
   toastTimer = window.setTimeout(() => set({ toast: null }), 5000)
 }
 export function dismissToast(): void {
