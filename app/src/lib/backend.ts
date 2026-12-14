@@ -1,5 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { MsgCredDraft } from './msgChannels'
 import { demo } from './demo'
 import type { Entitlements } from './account'
 import { computeInfo, parseDemo } from './links'
@@ -2301,8 +2302,8 @@ export const backend = {
     if (!isTauri) return Promise.resolve({ channels: [] })
     return invoke('msg_channels')
   },
-  /** 新增/更新通道档案；credentials 在场才写钥匙串（省略 = 保留已存凭据），不完整凭据后端拒绝 */
-  msgChannelUpsert(channel: Partial<ChannelConfig> & { kind: string }, credentials?: { app_id: string; app_secret: string }): Promise<{ channels: MsgChannelView[] }> {
+  /** 新增/更新通道档案；credentials 在场才写钥匙串（省略 = 保留已存凭据），不完整凭据后端按渠道口径拒绝（A2：wecom 三件 / wxpersonal 桥地址） */
+  msgChannelUpsert(channel: Partial<ChannelConfig> & { kind: string }, credentials?: Partial<MsgCredDraft>): Promise<{ channels: MsgChannelView[] }> {
     if (!isTauri) return Promise.reject(new Error('消息通道需要桌面版'))
     return invoke('msg_channel_upsert', { channel, credentials: credentials ?? null })
   },

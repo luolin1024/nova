@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { backend, type MsgChannelView, type MsgPeerView } from '../../lib/backend'
+import { EMPTY_CRED_DRAFT, MSG_CHANNEL_SPECS, credMissing, specOf, type MsgCredDraft } from '../../lib/msgChannels'
 import { cls, openConversation, openToolTab, toast } from '../../lib/store'
 
 /**
@@ -8,20 +9,12 @@ import { cls, openConversation, openToolTab, toast } from '../../lib/store'
  * 后端语义：无凭据 = 零网络；AI 回复走现有对话环；写盘唯一通道是 Diff 门。
  */
 
-const KIND_OPTIONS: { kind: string; label: string; ready: boolean }[] = [
-  { kind: 'feishu', label: '飞书机器人', ready: true },
-  { kind: 'qq', label: 'QQ 机器人', ready: true },
-  { kind: 'wecom', label: '企业微信', ready: false },
-  { kind: 'mp', label: '公众号', ready: false },
-  { kind: 'wxpersonal', label: '个人微信', ready: false },
-]
-
-/** 状态点颜色：绿 = 已连接；黄 = 启动中/未配置；灰 = 停用/停止；红 = 连接失败 */
+/** 状态点颜色：绿 = 已连接/仅发送驻留；黄 = 启动中/未配置；灰 = 停用/停止；红 = 连接失败 */
 function statusDot(status: string, enabled: boolean, configured: boolean): string {
   if (!enabled) return 'bg-faint'
   if (!configured) return 'bg-warning'
   if (status.includes('失败') || status.includes('被拒') || status.includes('中断')) return 'bg-danger'
-  if (status.includes('已连接')) return 'bg-ok'
+  if (status.includes('已连接') || status.includes('仅发送')) return 'bg-ok'
   return 'bg-warning'
 }
 
@@ -29,18 +22,12 @@ const timeText = (secs: number | null): string => (secs && secs > 0 ? new Date(s
 
 const errText = (e: unknown): string => String(e instanceof Error ? e.message : e).replace(/^Error: /, '')
 
-interface CredDraft {
-  app_id: string
-  app_secret: string
-}
-const EMPTY_CREDS: CredDraft = { app_id: '', app_secret: '' }
-
 export function MessagingView({ root }: { root: string }) {
   const [channels, setChannels] = useState<MsgChannelView[] | null>(null)
   const [peers, setPeers] = useState<MsgPeerView[]>([])
-  /** 新建表单（kind/name/凭据）；编辑态按通道 id 展开（credForm[id]），凭据框不回显已存明文 */
-  const [newForm, setNewForm] = useState<{ kind: string; name: string } & CredDraft>({ kind: 'feishu', name: '', ...EMPTY_CREDS })
-  const [editForm, setEditForm] = useState<Record<string, CredDraft>>({})
+  /** 新建表单（kind/name/凭据）；编辑态按通道 id 展开（editForm[id]），凭据框不回显已存明文 */
+  const [newForm, setNewForm] = useState<{ kind: string; name: string } & MsgCredDraft>({ kind: 'feishu', name: '', ...EMPTY_CRED_DRAFT })
+  const [editForm, setEditForm] = useState<Record<string, MsgCredDraft>>({})
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [testingId, setTestingId] = useState<string | null>(null)
@@ -64,18 +51,25 @@ export function MessagingView({ root }: { root: string }) {
 
   const saveNew = async () => {
     const name = newForm.name.trim()
-    if (!newForm.app_id.trim() || !newForm.app_secret.trim()) {
-      toast('凭据要填完整：App ID 与 App Secret 都不能为空')
+    const miss = credMissing(newForm.kind, newForm)
+    if (miss) {
+      toast(`凭据要填完整：还缺 ${miss}`)
       return
     }
     setBusy(true)
     try {
       const r = await backend.msgChannelUpsert(
         { kind: newForm.kind, name, enabled: true },
-        { app_id: newForm.app_id.trim(), app_secret: newForm.app_secret.trim() },
+        {
+          app_id: newForm.app_id.trim(),
+          app_secret: newForm.app_secret.trim(),
+          corpid: newForm.corpid.trim(),
+          agentid: newForm.agentid.trim(),
+          bridge_url: newForm.bridge_url.trim(),
+        },
       )
       setChannels(r.channels)
-      setNewForm({ kind: newForm.kind, name: '', ...EMPTY_CREDS })
+      setNewForm({ kind: newForm.kind, name: '', ...EMPTY_CRED_DRAFT })
       toast('通道已保存，正在建立连接')
       // 保存即测：把凭据校验结果直接给用户（假服务/真服务同一路径）
       const saved = r.channels.find(c => !channelOf(c.id))
@@ -94,19 +88,23 @@ export function MessagingView({ root }: { root: string }) {
   const saveCreds = async (id: string) => {
     const draft = editForm[id]
     if (!draft) return
-    if (!draft.app_id.trim() || !draft.app_secret.trim()) {
-      toast('凭据要填完整：两项都不能为空（留空不会清除已存凭据，请填新值覆盖）')
+    const cur = channelOf(id)
+    const miss = credMissing(cur?.kind ?? 'feishu', draft)
+    if (miss) {
+      toast(`凭据要填完整：还缺 ${miss}（留空不会清除已存凭据，请填新值覆盖）`)
       return
     }
-    const cur = channelOf(id)
     setBusy(true)
     try {
       const r = await backend.msgChannelUpsert({ id, kind: cur?.kind ?? 'feishu', name: cur?.name ?? '', enabled: cur?.enabled ?? false }, {
         app_id: draft.app_id.trim(),
         app_secret: draft.app_secret.trim(),
+        corpid: draft.corpid.trim(),
+        agentid: draft.agentid.trim(),
+        bridge_url: draft.bridge_url.trim(),
       })
       setChannels(r.channels)
-      setEditForm(m => ({ ...m, [id]: EMPTY_CREDS }))
+      setEditForm(m => ({ ...m, [id]: EMPTY_CRED_DRAFT }))
       setEditingId(null)
       toast('凭据已更新，连接将自动重建')
     } catch (e) {
@@ -162,8 +160,8 @@ export function MessagingView({ root }: { root: string }) {
         {channels && <span className="text-small text-faint">{channels.length} 个通道</span>}
       </div>
       <p className="mb-4 text-caption text-faint">
-        配置你自己的机器人凭据，在飞书 / QQ 里直接和 Nova 对话。凭据只保存在本机系统钥匙串，不会上传；收到的消息只在对话里出现，AI 写盘仍需你在界面上确认。
-      </p>
+          配置你自己的机器人凭据，在聊天软件里直接和 Nova 对话。凭据只保存在本机系统钥匙串，不会上传；收到的消息只在对话里出现，AI 写盘仍需你在界面上确认。
+        </p>
 
       {/* 新建通道 */}
       <div className="mb-4 rounded-md border border-line bg-panel p-3" aria-label="添加消息通道">
@@ -172,21 +170,12 @@ export function MessagingView({ root }: { root: string }) {
           <select
             value={newForm.kind}
             aria-label="渠道类型"
-            onChange={e => {
-              const kind = e.target.value
-              const opt = KIND_OPTIONS.find(k => k.kind === kind)
-              if (opt && !opt.ready) {
-                toast(`${opt.label}渠道正在准备中，后续版本开放`)
-                return
-              }
-              setNewForm(f => ({ ...f, kind }))
-            }}
+            onChange={e => setNewForm(f => ({ ...f, kind: e.target.value }))}
             className="rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
           >
-            {KIND_OPTIONS.map(k => (
-              <option key={k.kind} value={k.kind} disabled={!k.ready}>
+            {MSG_CHANNEL_SPECS.map(k => (
+              <option key={k.kind} value={k.kind}>
                 {k.label}
-                {k.ready ? '' : '（准备中）'}
               </option>
             ))}
           </select>
@@ -197,24 +186,18 @@ export function MessagingView({ root }: { root: string }) {
             onChange={e => setNewForm(f => ({ ...f, name: e.target.value }))}
             className="w-40 rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
           />
-          <input
-            value={newForm.app_id}
-            aria-label="App ID"
-            type="text"
-            autoComplete="off"
-            placeholder="App ID"
-            onChange={e => setNewForm(f => ({ ...f, app_id: e.target.value }))}
-            className="w-52 rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
-          />
-          <input
-            value={newForm.app_secret}
-            aria-label="App Secret"
-            type="password"
-            autoComplete="new-password"
-            placeholder="App Secret"
-            onChange={e => setNewForm(f => ({ ...f, app_secret: e.target.value }))}
-            className="w-52 rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
-          />
+          {(specOf(newForm.kind)?.fields ?? []).map(f => (
+            <input
+              key={f.key}
+              value={newForm[f.key]}
+              aria-label={f.label}
+              type={f.secret ? 'password' : 'text'}
+              autoComplete={f.secret ? 'new-password' : 'off'}
+              placeholder={f.placeholder}
+              onChange={e => setNewForm(form => ({ ...form, [f.key]: e.target.value }))}
+              className="w-52 rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
+            />
+          ))}
           <button
             type="button"
             onClick={() => void saveNew()}
@@ -224,9 +207,22 @@ export function MessagingView({ root }: { root: string }) {
             保存并连接
           </button>
         </div>
-        <p className="text-caption text-faint">
-          飞书：开放平台「应用凭证」页的 App ID / App Secret，并在事件订阅里选择「使用长连接接收事件」；QQ：开放平台机器人的 AppID / AppSecret。
-        </p>
+        {/* 渠道说明卡：收发能力边界 + 从哪拿凭据（利他口径） */}
+        <div className="mt-2 rounded-sm bg-paper-deep p-2.5" aria-label={`${newForm.kind}渠道说明`}>
+          <div className="mb-1 flex items-center gap-2">
+            <span className="text-caption font-medium text-ink">{specOf(newForm.kind)?.label}</span>
+            {specOf(newForm.kind)?.sendOnly && (
+              <span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-caption text-warning" aria-label="仅发送徽标">
+                仅发送
+              </span>
+            )}
+          </div>
+          {(specOf(newForm.kind)?.guide ?? []).map((line, i) => (
+            <p key={i} className="text-caption text-faint">
+              {line}
+            </p>
+          ))}
+        </div>
       </div>
 
       {/* 通道状态卡 */}
@@ -246,6 +242,11 @@ export function MessagingView({ root }: { root: string }) {
                   <span className={cls('h-2 w-2 flex-none rounded-full', statusDot(c.status, c.enabled, c.configured))} title={c.status} />
                   <span className="text-small font-medium text-ink">{c.name}</span>
                   <span className="rounded-sm bg-paper-deep px-1.5 py-0.5 text-caption text-faint">{c.kind_label}</span>
+                  {specOf(c.kind)?.sendOnly && (
+                    <span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-caption text-warning" aria-label={`${c.name}仅发送徽标`}>
+                      仅发送
+                    </span>
+                  )}
                   <span className="text-caption text-muted">{c.status}</span>
                   {c.last_active_at ? <span className="text-caption text-faint">最近消息 {timeText(c.last_active_at)}</span> : null}
                   <span className="flex-1" />
@@ -291,24 +292,23 @@ export function MessagingView({ root }: { root: string }) {
                 </div>
                 {editing && (
                   <div className="mt-2 flex flex-wrap items-center gap-2" aria-label={`更换 ${c.name} 的凭据`}>
-                    <input
-                      value={editForm[c.id]?.app_id ?? ''}
-                      aria-label="App ID"
-                      type="text"
-                      autoComplete="off"
-                      placeholder="App ID（新值）"
-                      onChange={e => setEditForm(m => ({ ...m, [c.id]: { app_id: e.target.value, app_secret: m[c.id]?.app_secret ?? '' } }))}
-                      className="w-52 rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
-                    />
-                    <input
-                      value={editForm[c.id]?.app_secret ?? ''}
-                      aria-label="App Secret"
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="App Secret（新值）"
-                      onChange={e => setEditForm(m => ({ ...m, [c.id]: { app_id: m[c.id]?.app_id ?? '', app_secret: e.target.value } }))}
-                      className="w-52 rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
-                    />
+                    {(specOf(c.kind)?.fields ?? []).map(f => (
+                      <input
+                        key={f.key}
+                        value={editForm[c.id]?.[f.key] ?? ''}
+                        aria-label={f.label}
+                        type={f.secret ? 'password' : 'text'}
+                        autoComplete={f.secret ? 'new-password' : 'off'}
+                        placeholder={`${f.label}（新值${f.required ? '' : '，可留空'}）`}
+                        onChange={e =>
+                          setEditForm(m => ({
+                            ...m,
+                            [c.id]: { ...(m[c.id] ?? EMPTY_CRED_DRAFT), [f.key]: e.target.value },
+                          }))
+                        }
+                        className="w-52 rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
+                      />
+                    ))}
                     <button
                       type="button"
                       onClick={() => void saveCreds(c.id)}
@@ -317,9 +317,11 @@ export function MessagingView({ root }: { root: string }) {
                     >
                       保存
                     </button>
-                    <span className="text-caption text-faint">已存凭据不回显；两项都填才会覆盖。</span>
+                    <span className="text-caption text-faint">已存凭据不回显；必填项都填新值才会覆盖。</span>
                   </div>
                 )}
+                {/* 渠道说明卡（行内精简版：只保留能力边界一句） */}
+                {specOf(c.kind)?.sendOnly && <p className="mt-1.5 text-caption text-faint">{specOf(c.kind)?.guide.at(-1)}</p>}
               </div>
             )
           })}

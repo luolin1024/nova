@@ -31,13 +31,13 @@ use std::sync::LazyLock;
 
 use base64::Engine as _;
 use rusqlite::params;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use app_lib::state::App;
 use app_lib::{
-    account, agent_gateway, agent_task, ai, attachments, automation, bots, cloud_sync, feishu, graph, mcp,
-    messaging, notes, orchestrator, plugin, projects, search, settings, share, skills, telemetry, todo, vault,
-    versions, watch, webdav,
+    account, agent_gateway, agent_task, ai, attachments, automation, bots, cloud_sync, feishu,
+    graph, mcp, messaging, notes, orchestrator, plugin, projects, search, settings, share, skills,
+    telemetry, todo, vault, versions, watch, webdav,
 };
 
 // ---- 错误码（JSON-RPC 保留段 + 业务段） ----
@@ -71,13 +71,20 @@ pub struct RpcError {
     pub data: Option<Value>,
 }
 
-
 impl RpcError {
     fn business(message: impl Into<String>) -> Self {
-        Self { code: BUSINESS, message: message.into(), data: None }
+        Self {
+            code: BUSINESS,
+            message: message.into(),
+            data: None,
+        }
     }
     fn invalid(message: impl Into<String>) -> Self {
-        Self { code: INVALID_PARAMS, message: message.into(), data: None }
+        Self {
+            code: INVALID_PARAMS,
+            message: message.into(),
+            data: None,
+        }
     }
 }
 
@@ -90,7 +97,11 @@ impl From<&str> for RpcError {
 impl From<account::AccountError> for RpcError {
     fn from(e: account::AccountError) -> Self {
         let data = serde_json::to_value(&e).ok();
-        RpcError { code: BUSINESS, message: e.message.clone(), data }
+        RpcError {
+            code: BUSINESS,
+            message: e.message.clone(),
+            data,
+        }
     }
 }
 
@@ -100,7 +111,8 @@ impl From<String> for RpcError {
     }
 }
 
-static HUB: LazyLock<std::sync::Arc<app_lib::mcp::Hub>> = LazyLock::new(|| std::sync::Arc::new(app_lib::mcp::Hub::new()));
+static HUB: LazyLock<std::sync::Arc<app_lib::mcp::Hub>> =
+    LazyLock::new(|| std::sync::Arc::new(app_lib::mcp::Hub::new()));
 
 /// 分发签名：App + 配置目录 + 参数。纯函数指针，无捕获
 type Handler = fn(&App, &Path, &Value) -> Result<Value, RpcError>;
@@ -112,16 +124,39 @@ pub fn handle_line(app: &App, home: &Path, line: &str) -> Option<Value> {
     let request: Value = match serde_json::from_str(line) {
         Ok(v) => v,
         Err(e) => {
-            return Some(error_response(Value::Null, RpcError { code: PARSE_ERROR, message: format!("请求行不是合法 JSON：{e}"), data: None }));
+            return Some(error_response(
+                Value::Null,
+                RpcError {
+                    code: PARSE_ERROR,
+                    message: format!("请求行不是合法 JSON：{e}"),
+                    data: None,
+                },
+            ));
         }
     };
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let Some(method) = request.get("method").and_then(Value::as_str) else {
-        return Some(error_response(id, RpcError { code: INVALID_REQUEST, message: "请求缺少 method 字段".into(), data: None }));
+        return Some(error_response(
+            id,
+            RpcError {
+                code: INVALID_REQUEST,
+                message: "请求缺少 method 字段".into(),
+                data: None,
+            },
+        ));
     };
     let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
     let Some(&handler) = TABLE.get(method) else {
-        return Some(error_response(id, RpcError { code: METHOD_NOT_FOUND, message: format!("未纳入 nova-core 本切片命令面：{method}（缺口清单见 dispatch.rs 头注与切片报告）"), data: None }));
+        return Some(error_response(
+            id,
+            RpcError {
+                code: METHOD_NOT_FOUND,
+                message: format!(
+                    "未纳入 nova-core 本切片命令面：{method}（缺口清单见 dispatch.rs 头注与切片报告）"
+                ),
+                data: None,
+            },
+        ));
     };
     let response = match handler(app, home, &params) {
         Ok(result) => json!({ "id": id, "ok": true, "result": result }),
@@ -132,7 +167,9 @@ pub fn handle_line(app: &App, home: &Path, line: &str) -> Option<Value> {
 
 fn error_response(id: Value, e: RpcError) -> Value {
     match e.data {
-        Some(data) => json!({ "id": id, "ok": false, "err": { "code": e.code, "message": e.message, "data": data } }),
+        Some(data) => {
+            json!({ "id": id, "ok": false, "err": { "code": e.code, "message": e.message, "data": data } })
+        }
         None => json!({ "id": id, "ok": false, "err": { "code": e.code, "message": e.message } }),
     }
 }
@@ -140,7 +177,11 @@ fn error_response(id: Value, e: RpcError) -> Value {
 // ---- 参数与结果助手 ----
 
 fn to_plain<T: serde::Serialize>(v: T) -> Result<Value, RpcError> {
-    serde_json::to_value(v).map_err(|e| RpcError { code: INTERNAL_ERROR, message: format!("结果序列化失败：{e}"), data: None })
+    serde_json::to_value(v).map_err(|e| RpcError {
+        code: INTERNAL_ERROR,
+        message: format!("结果序列化失败：{e}"),
+        data: None,
+    })
 }
 
 /// Res<T>（= Result<T, String>）→ 协议结果；Err 透传为业务码（同 Tauri 命令的 Err(String)）
@@ -149,15 +190,22 @@ fn to_value<T: serde::Serialize>(r: app_lib::util::Res<T>) -> Result<Value, RpcE
 }
 
 fn param_str(p: &Value, key: &str) -> Result<String, RpcError> {
-    p.get(key).and_then(Value::as_str).map(str::to_string).ok_or_else(|| RpcError::invalid(format!("缺少参数 {key}（字符串）")))
+    p.get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| RpcError::invalid(format!("缺少参数 {key}（字符串）")))
 }
 
 fn param_i64(p: &Value, key: &str) -> Result<i64, RpcError> {
-    p.get(key).and_then(Value::as_i64).ok_or_else(|| RpcError::invalid(format!("缺少参数 {key}（整数）")))
+    p.get(key)
+        .and_then(Value::as_i64)
+        .ok_or_else(|| RpcError::invalid(format!("缺少参数 {key}（整数）")))
 }
 
 fn param_u64(p: &Value, key: &str) -> Result<u64, RpcError> {
-    p.get(key).and_then(Value::as_u64).ok_or_else(|| RpcError::invalid(format!("缺少参数 {key}（非负整数）")))
+    p.get(key)
+        .and_then(Value::as_u64)
+        .ok_or_else(|| RpcError::invalid(format!("缺少参数 {key}（非负整数）")))
 }
 
 fn param_opt_str(p: &Value, key: &str) -> Option<String> {
@@ -173,14 +221,19 @@ fn param_opt_u64(p: &Value, key: &str) -> Option<u64> {
 }
 
 fn from_param<T: serde::de::DeserializeOwned>(p: &Value, key: &str) -> Result<T, RpcError> {
-    serde_json::from_value(p.get(key).cloned().unwrap_or(Value::Null)).map_err(|e| RpcError::invalid(format!("参数 {key} 形状不对：{e}")))
+    serde_json::from_value(p.get(key).cloned().unwrap_or(Value::Null))
+        .map_err(|e| RpcError::invalid(format!("参数 {key} 形状不对：{e}")))
 }
 /// Result<T, AccountError> → 协议结果：Err 序列化进 err.data（Tauri reject 收到结构化对象，
 /// 前端按 e.code 分支），message 同步走纯文本通道（toast / 日志）
 fn to_acct<T: serde::Serialize>(r: Result<T, account::AccountError>) -> Result<Value, RpcError> {
     match r {
         Ok(v) => to_plain(v),
-        Err(e) => Err(RpcError { code: BUSINESS, message: e.message.clone(), data: to_plain(e).ok() }),
+        Err(e) => Err(RpcError {
+            code: BUSINESS,
+            message: e.message.clone(),
+            data: to_plain(e).ok(),
+        }),
     }
 }
 
@@ -198,7 +251,9 @@ fn authorize(app: &App, root: &str) -> Result<(), RpcError> {
 /// trash_list / get_tags / get_tag_notes(notes) / ai_conversations / todo_list /
 /// project_list / task_list
 fn page_of(p: &Value) -> (usize, usize) {
-    let limit = param_opt_usize(p, "limit").unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
+    let limit = param_opt_usize(p, "limit")
+        .unwrap_or(DEFAULT_PAGE)
+        .clamp(1, MAX_PAGE);
     let offset = param_opt_usize(p, "offset").unwrap_or(0);
     (limit, offset)
 }
@@ -259,7 +314,12 @@ fn list_notes(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (limit, offset) = page_of(p);
-    Ok(to_plain(notes::list_notes_page(app.db(), &root, limit as u64, offset as u64)?)?)
+    Ok(to_plain(notes::list_notes_page(
+        app.db(),
+        &root,
+        limit as u64,
+        offset as u64,
+    )?)?)
 }
 
 /// get_tree → vault::get_tree；单层目录游标 {root, dir?}（铁律：整树不再全量下发）
@@ -278,7 +338,13 @@ fn create_note(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let kind = param_str(p, "kind")?;
     let journal_date = param_opt_str(p, "journal_date");
     let config = settings::load_dir(home);
-    to_value(vault::create_with(app, &root, &kind, journal_date.as_deref(), &config))
+    to_value(vault::create_with(
+        app,
+        &root,
+        &kind,
+        journal_date.as_deref(),
+        &config,
+    ))
 }
 
 /// journal_dates → vault::journal_dates（folder 从 NOVA_HOME 设置解析，同句柄分支缺省）
@@ -383,7 +449,13 @@ fn save_note(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let path = param_str(p, "path")?;
     let content = param_str(p, "content")?;
     let expected_hash = param_str(p, "expected_hash")?;
-    to_value(notes::save_strict(app, &root, &path, &content, &expected_hash))
+    to_value(notes::save_strict(
+        app,
+        &root,
+        &path,
+        &content,
+        &expected_hash,
+    ))
 }
 
 // ---- 检索与图谱 ----
@@ -395,7 +467,10 @@ fn search(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     authorize(app, &root)?;
     let query = param_str(p, "query")?;
     let limit = param_opt_usize(p, "limit").unwrap_or(20).clamp(1, 50);
-    let excl: Vec<String> = p.get("excl").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    let excl: Vec<String> = p
+        .get("excl")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
     to_value(search::find_filtered(app, &root, &query, &excl, limit))
 }
 
@@ -423,7 +498,11 @@ fn get_tag_notes(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
     let (limit, offset) = page_of(p);
     let mut value = to_value(search::tag_notes(app, &root, &tag))?;
     if let Some(list) = value.get_mut("notes").and_then(Value::as_array_mut) {
-        *list = list[offset.min(list.len())..].iter().take(limit).cloned().collect();
+        *list = list[offset.min(list.len())..]
+            .iter()
+            .take(limit)
+            .cloned()
+            .collect();
     }
     Ok(value)
 }
@@ -433,7 +512,9 @@ fn get_tag_notes(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
 fn get_graph(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let max_nodes = param_opt_usize(p, "max_nodes").unwrap_or(DEFAULT_GRAPH_NODES).clamp(1, MAX_GRAPH_NODES);
+    let max_nodes = param_opt_usize(p, "max_nodes")
+        .unwrap_or(DEFAULT_GRAPH_NODES)
+        .clamp(1, MAX_GRAPH_NODES);
     to_value(graph::top_graph(app, &root, max_nodes))
 }
 
@@ -444,7 +525,10 @@ fn get_local_graph(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError
     let path = param_str(p, "path")?;
     let depth = param_opt_usize(p, "depth").unwrap_or(graph::DEFAULT_DEPTH);
     let max = param_opt_usize(p, "max").unwrap_or(graph::DEFAULT_MAX);
-    to_value(app.db().with_read(&root, |c| graph::local_graph(c, &path, depth, max)))
+    to_value(
+        app.db()
+            .with_read(&root, |c| graph::local_graph(c, &path, depth, max)),
+    )
 }
 
 // ---- AI（配置读写 / 写作流 / Pi 通道对话面） ----
@@ -510,7 +594,9 @@ fn ai_retrieve(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
 fn ai_conversations(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let items = app.db().with_read(&root, |c| ai::conversation_list(c, &root))?;
+    let items = app
+        .db()
+        .with_read(&root, |c| ai::conversation_list(c, &root))?;
     Ok(to_plain(trim_page(items, page_of(p)))?)
 }
 
@@ -519,7 +605,10 @@ fn ai_messages(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let conversation_id = param_i64(p, "conversation_id")?;
-    to_value(app.db().with_read(&root, |c| ai::conversation_history(c, conversation_id)))
+    to_value(
+        app.db()
+            .with_read(&root, |c| ai::conversation_history(c, conversation_id)),
+    )
 }
 
 /// ai_chat_prepare → ai_chat_prepare_authed（chat_prepare_dir：检索 + 技能模板 + 内置工具；
@@ -530,9 +619,20 @@ fn ai_chat_prepare(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError>
     let question = param_str(p, "question")?;
     let cite_context = param_opt_str(p, "cite_context");
     let skill_id = param_opt_str(p, "skill_id");
-    let skill_params: Option<std::collections::HashMap<String, String>> = param_opt(p, "skill_params").unwrap_or(None);
+    let skill_params: Option<std::collections::HashMap<String, String>> =
+        param_opt(p, "skill_params").unwrap_or(None);
     let cite_titles: Vec<String> = from_param(p, "cite_titles").unwrap_or_default();
-    to_value(ai::chat_prepare_dir(app, home, &root, &question, cite_context.as_deref(), skill_id.as_deref(), skill_params.as_ref(), &cite_titles, Some(HUB.as_ref())))
+    to_value(ai::chat_prepare_dir(
+        app,
+        home,
+        &root,
+        &question,
+        cite_context.as_deref(),
+        skill_id.as_deref(),
+        skill_params.as_ref(),
+        &cite_titles,
+        Some(HUB.as_ref()),
+    ))
 }
 
 /// ai_relay → ai_relay（relay_dir）：Pi 通道的 HTTP 中继，流事件 → stdout 通知行 `ai-relay`，
@@ -543,11 +643,18 @@ fn ai_relay(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let path = param_str(p, "path")?;
     let body = param_str(p, "body")?;
     let stream_key = param_u64(p, "stream_key")?;
-    to_value(ai::relay::relay_dir(home, &profile, &path, &body, stream_key, |event| {
-        if let Some(payload) = stream_payload(&event, stream_key) {
-            crate::notify("ai-relay", payload);
-        }
-    }))
+    to_value(ai::relay::relay_dir(
+        home,
+        &profile,
+        &path,
+        &body,
+        stream_key,
+        |event| {
+            if let Some(payload) = stream_payload(&event, stream_key) {
+                crate::notify("ai-relay", payload);
+            }
+        },
+    ))
 }
 
 /// 流事件通知的 payload：事件对象顶层并入 `stream_key`（并发流路由键，缺口①）。
@@ -579,7 +686,10 @@ fn ai_delete_conversation(app: &App, _home: &Path, p: &Value) -> Result<Value, R
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let conversation_id = param_i64(p, "conversation_id")?;
-    to_value(app.db().with(&root, |c| ai::conversation_remove(c, conversation_id)))
+    to_value(
+        app.db()
+            .with(&root, |c| ai::conversation_remove(c, conversation_id)),
+    )
 }
 
 /// ai_fork_conversation → ai_fork_conversation_authed
@@ -587,7 +697,10 @@ fn ai_fork_conversation(app: &App, _home: &Path, p: &Value) -> Result<Value, Rpc
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let conversation_id = param_i64(p, "conversation_id")?;
-    to_value(app.db().with(&root, |c| ai::conversation_fork(c, conversation_id)))
+    to_value(
+        app.db()
+            .with(&root, |c| ai::conversation_fork(c, conversation_id)),
+    )
 }
 
 /// ai_compact_conversation → ai_compact_conversation_authed
@@ -596,7 +709,9 @@ fn ai_compact_conversation(app: &App, _home: &Path, p: &Value) -> Result<Value, 
     authorize(app, &root)?;
     let conversation_id = param_i64(p, "conversation_id")?;
     let summary = param_str(p, "summary")?;
-    to_value(app.db().with(&root, |c| ai::conversation_compact_save(c, conversation_id, &summary).map(|_| ())))
+    to_value(app.db().with(&root, |c| {
+        ai::conversation_compact_save(c, conversation_id, &summary).map(|_| ())
+    }))
 }
 
 /// ai_rename_conversation → ai_rename_conversation_authed
@@ -605,7 +720,9 @@ fn ai_rename_conversation(app: &App, _home: &Path, p: &Value) -> Result<Value, R
     authorize(app, &root)?;
     let conversation_id = param_i64(p, "conversation_id")?;
     let title = param_str(p, "title")?;
-    to_value(app.db().with(&root, |c| ai::conversation_rename(c, conversation_id, &title)))
+    to_value(app.db().with(&root, |c| {
+        ai::conversation_rename(c, conversation_id, &title)
+    }))
 }
 
 /// ai_conversation_runtime → ai_conversation_runtime_authed（T-114：会话级运行时，None = 跟随默认）
@@ -614,7 +731,9 @@ fn ai_conversation_runtime(app: &App, _home: &Path, p: &Value) -> Result<Value, 
     authorize(app, &root)?;
     let conversation_id = param_i64(p, "conversation_id")?;
     let runtime = param_opt_str(p, "runtime");
-    to_value(app.db().with(&root, |c| ai::conversation_set_runtime(c, conversation_id, runtime.as_deref())))
+    to_value(app.db().with(&root, |c| {
+        ai::conversation_set_runtime(c, conversation_id, runtime.as_deref())
+    }))
 }
 
 /// ai_delete_message → ai_delete_message_authed（SQL 与原命令逐字同：id + 会话双条件防跨会话误删）
@@ -624,9 +743,12 @@ fn ai_delete_message(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErr
     let conversation_id = param_i64(p, "conversation_id")?;
     let message_id = param_i64(p, "message_id")?;
     to_value(app.db().with(&root, |c| {
-        c.execute("DELETE FROM ai_messages WHERE id = ?1 AND conversation_id = ?2", params![message_id, conversation_id])
-            .map_err(|e| e.to_string())
-            .map(|_| ())
+        c.execute(
+            "DELETE FROM ai_messages WHERE id = ?1 AND conversation_id = ?2",
+            params![message_id, conversation_id],
+        )
+        .map_err(|e| e.to_string())
+        .map(|_| ())
     }))
 }
 
@@ -655,7 +777,10 @@ fn todo_set_state(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError>
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let id = param_i64(p, "id")?;
-    let done = p.get("done").and_then(Value::as_bool).ok_or_else(|| RpcError::invalid("缺少参数 done（布尔）"))?;
+    let done = p
+        .get("done")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| RpcError::invalid("缺少参数 done（布尔）"))?;
     to_value(todo::set_state(app, &root, id, done))
 }
 
@@ -680,7 +805,11 @@ fn bots_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
 fn bot_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(bots::create(&root, &param_str(p, "name")?, &param_str(p, "persona")?))
+    to_value(bots::create(
+        &root,
+        &param_str(p, "name")?,
+        &param_str(p, "persona")?,
+    ))
 }
 
 /// bot_config → bots::set_config（激活 / 频率 / 常驻会话绑定；None = 保持原值）
@@ -702,7 +831,9 @@ fn bot_config(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
 fn project_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let items = app.db().with_read(&root, |c| projects::list_projects(c, &root))?;
+    let items = app
+        .db()
+        .with_read(&root, |c| projects::list_projects(c, &root))?;
     Ok(to_plain(trim_page(items, page_of(p)))?)
 }
 
@@ -722,7 +853,9 @@ fn task_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let status = param_opt_str(p, "status");
     let due_from = param_opt_str(p, "due_from");
     let due_to = param_opt_str(p, "due_to");
-    let items = app.db().with_read(&root, |c| projects::list_tasks(c, &root, project_id, status, due_from, due_to))?;
+    let items = app.db().with_read(&root, |c| {
+        projects::list_tasks(c, &root, project_id, status, due_from, due_to)
+    })?;
     Ok(to_plain(trim_page(items, page_of(p)))?)
 }
 
@@ -749,7 +882,10 @@ fn project_list_activity(app: &App, _home: &Path, p: &Value) -> Result<Value, Rp
     let id = param_str(p, "id")?;
     let limit = param_opt_usize(p, "limit").unwrap_or(20).max(1).min(200);
     let offset = param_opt_usize(p, "offset").unwrap_or(0);
-    to_value(app.db().with_read(&root, |c| projects::activity_page(c, &id, limit, offset)))
+    to_value(
+        app.db()
+            .with_read(&root, |c| projects::activity_page(c, &id, limit, offset)),
+    )
 }
 
 /// task_list_deps → task_list_deps
@@ -780,7 +916,15 @@ fn ai_tool_execute(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErro
 fn create_version(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(versions::create(app.db(), &root, &param_str(p, "path")?, &param_str(p, "kind")?).map(|_| ()))
+    to_value(
+        versions::create(
+            app.db(),
+            &root,
+            &param_str(p, "path")?,
+            &param_str(p, "kind")?,
+        )
+        .map(|_| ()),
+    )
 }
 
 /// list_versions → versions::list
@@ -794,7 +938,12 @@ fn list_versions(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
 fn read_version(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(versions::read(app.db(), &root, &param_str(p, "path")?, param_i64(p, "id")?))
+    to_value(versions::read(
+        app.db(),
+        &root,
+        &param_str(p, "path")?,
+        param_i64(p, "id")?,
+    ))
 }
 
 /// restore_version → versions::restore（恢复前自动快照同管线）
@@ -811,14 +960,25 @@ fn save_attachment(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError>
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let dir = settings::load_dir(home).image_dir;
-    to_value(attachments::save(app, &root, &dir, &param_str(p, "name")?, &param_str(p, "data")?))
+    to_value(attachments::save(
+        app,
+        &root,
+        &dir,
+        &param_str(p, "name")?,
+        &param_str(p, "data")?,
+    ))
 }
 
 /// attachment_ref_count → attachments::ref_count
 fn attachment_ref_count(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(attachments::ref_count(app, &root, &param_str(p, "path")?, &param_str(p, "exclude")?))
+    to_value(attachments::ref_count(
+        app,
+        &root,
+        &param_str(p, "path")?,
+        &param_str(p, "exclude")?,
+    ))
 }
 
 // ---- 遥测（18 §12：WebView 只组装事件，发送与校验在 Rust） ----
@@ -840,7 +1000,9 @@ fn telemetry_send(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError
     to_plain(())
 }
 fn param_bool(p: &Value, key: &str) -> Result<bool, RpcError> {
-    p.get(key).and_then(Value::as_bool).ok_or_else(|| RpcError::invalid(format!("缺少参数 {key}（布尔）")))
+    p.get(key)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| RpcError::invalid(format!("缺少参数 {key}（布尔）")))
 }
 // ---- AI Research（W1：任务表六态状态机 + 检索/抓取工具） ----
 
@@ -856,7 +1018,9 @@ fn research_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (question, provider) = (param_str(p, "question")?, param_str(p, "provider")?);
-    to_value(app.db().with(&root, |c| ai::research::create(c, &root, &question, &provider)))
+    to_value(app.db().with(&root, |c| {
+        ai::research::create(c, &root, &question, &provider)
+    }))
 }
 
 /// research_patch → research::patch（六态状态机流转校验同源）
@@ -864,7 +1028,10 @@ fn research_patch(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError>
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, task_patch) = (param_str(p, "id")?, from_param(p, "task_patch")?);
-    to_value(app.db().with(&root, |c| ai::research::patch(c, &id, task_patch)))
+    to_value(
+        app.db()
+            .with(&root, |c| ai::research::patch(c, &id, task_patch)),
+    )
 }
 
 /// research_cancel → research::cancel
@@ -887,7 +1054,13 @@ fn research_save_report(app: &App, home: &Path, p: &Value) -> Result<Value, RpcE
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let folder = settings::load_dir(home).pages_folder;
-    to_value(ai::research::save_report(app, &root, &param_str(p, "id")?, &folder, &param_str(p, "content")?))
+    to_value(ai::research::save_report(
+        app,
+        &root,
+        &param_str(p, "id")?,
+        &folder,
+        &param_str(p, "content")?,
+    ))
 }
 
 /// research_search → research::chain_search（Key 在 relay 的 search_target 里从钥匙串取出，
@@ -895,7 +1068,9 @@ fn research_save_report(app: &App, home: &Path, p: &Value) -> Result<Value, RpcE
 fn research_search(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let dir = home.to_path_buf();
     let research = ai::GlobalAi::load(&dir).research;
-    let max = param_opt_usize(p, "max").unwrap_or(research.max_sources).clamp(1, 20);
+    let max = param_opt_usize(p, "max")
+        .unwrap_or(research.max_sources)
+        .clamp(1, 20);
     let query = param_str(p, "query")?;
     to_plain(ai::research::chain_search(&research, |engine| {
         ai::research::engine_attempt(&dir, engine, &research, &query, max)
@@ -904,26 +1079,42 @@ fn research_search(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError
 /// research_fetch → ai::relay::fetch_public_text（SSRF 闸门在 relay；正文 ≤16KB 同口径）
 fn research_fetch(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let doc = ai::relay::fetch_public_text(&param_str(p, "url")?, &|| false)?;
-    to_plain(doc.text.chars().take(ai::research::SOURCE_BODY_LIMIT).collect::<String>())
+    to_plain(
+        doc.text
+            .chars()
+            .take(ai::research::SOURCE_BODY_LIMIT)
+            .collect::<String>(),
+    )
 }
 
 /// research_set_config → research::apply_config_dir（配置段 + 两把 Key 三态语义）
 fn research_set_config(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
-    to_value(ai::research::apply_config_dir(home, &from_param::<ai::research::ResearchConfigPatch>(p, "patch")?))
+    to_value(ai::research::apply_config_dir(
+        home,
+        &from_param::<ai::research::ResearchConfigPatch>(p, "patch")?,
+    ))
 }
 
 /// research_test_connection → research::engine_attempt（对指定引擎真发一次 1 条结果搜索）
 fn research_test_connection(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let dir = home.to_path_buf();
     let research = ai::GlobalAi::load(&dir).research;
-    let hits = ai::research::engine_attempt(&dir, &param_str(p, "engine")?, &research, "knowledge base", 1)?;
+    let hits = ai::research::engine_attempt(
+        &dir,
+        &param_str(p, "engine")?,
+        &research,
+        "knowledge base",
+        1,
+    )?;
     to_plain(hits.len())
 }
 
 fn param_opt<T: serde::de::DeserializeOwned>(p: &Value, key: &str) -> Result<Option<T>, RpcError> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => serde_json::from_value(v.clone()).map(Some).map_err(|e| RpcError::invalid(format!("参数 {key} 形状不对：{e}"))),
+        Some(v) => serde_json::from_value(v.clone())
+            .map(Some)
+            .map_err(|e| RpcError::invalid(format!("参数 {key} 形状不对：{e}"))),
     }
 }
 
@@ -933,8 +1124,14 @@ fn param_opt<T: serde::de::DeserializeOwned>(p: &Value, key: &str) -> Result<Opt
 fn project_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (name, goal, priority) = (param_str(p, "name")?, param_str(p, "goal")?, param_str(p, "priority")?);
-    to_value(app.db().with(&root, |c| projects::create_project(c, &root, &name, &goal, &priority)))
+    let (name, goal, priority) = (
+        param_str(p, "name")?,
+        param_str(p, "goal")?,
+        param_str(p, "priority")?,
+    );
+    to_value(app.db().with(&root, |c| {
+        projects::create_project(c, &root, &name, &goal, &priority)
+    }))
 }
 
 /// project_patch → projects::patch_project
@@ -942,7 +1139,10 @@ fn project_patch(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, patch) = (param_str(p, "id")?, from_param(p, "patch")?);
-    to_value(app.db().with(&root, |c| projects::patch_project(c, &root, &id, patch)))
+    to_value(
+        app.db()
+            .with(&root, |c| projects::patch_project(c, &root, &id, patch)),
+    )
 }
 
 /// project_delete → projects::delete_project
@@ -950,7 +1150,10 @@ fn project_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError>
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let id = param_str(p, "id")?;
-    to_value(app.db().with(&root, |c| projects::delete_project(c, &root, &id)))
+    to_value(
+        app.db()
+            .with(&root, |c| projects::delete_project(c, &root, &id)),
+    )
 }
 
 /// project_add_decision → projects::add_decision
@@ -958,16 +1161,36 @@ fn project_add_decision(app: &App, _home: &Path, p: &Value) -> Result<Value, Rpc
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, text) = (param_str(p, "id")?, param_str(p, "text")?);
-    to_value(app.db().with(&root, |c| projects::add_decision(c, &root, &id, &text)))
+    to_value(
+        app.db()
+            .with(&root, |c| projects::add_decision(c, &root, &id, &text)),
+    )
 }
 
 /// task_create → projects::create_task
 fn task_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (project_id, title, notes, priority, due_date, parent_id) =
-        (param_str(p, "project_id")?, param_str(p, "title")?, param_str(p, "notes")?, param_str(p, "priority")?, param_str(p, "due_date")?, param_str(p, "parent_id")?);
-    to_value(app.db().with(&root, |c| projects::create_task(c, &root, &project_id, &title, &notes, &priority, &due_date, &parent_id)))
+    let (project_id, title, notes, priority, due_date, parent_id) = (
+        param_str(p, "project_id")?,
+        param_str(p, "title")?,
+        param_str(p, "notes")?,
+        param_str(p, "priority")?,
+        param_str(p, "due_date")?,
+        param_str(p, "parent_id")?,
+    );
+    to_value(app.db().with(&root, |c| {
+        projects::create_task(
+            c,
+            &root,
+            &project_id,
+            &title,
+            &notes,
+            &priority,
+            &due_date,
+            &parent_id,
+        )
+    }))
 }
 
 /// task_patch → projects::patch_task + 发射点收尾（EVT_TASK_UPDATED 登记与推送）
@@ -975,7 +1198,9 @@ fn task_patch(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, patch) = (param_str(p, "id")?, from_param(p, "patch")?);
-    let task = app.db().with(&root, |c| projects::patch_task(c, &root, &id, patch))?;
+    let task = app
+        .db()
+        .with(&root, |c| projects::patch_task(c, &root, &id, patch))?;
     automation::dispatch_and_launch(app, &root, automation::EVT_TASK_UPDATED, &task.id);
     to_plain(task)
 }
@@ -985,7 +1210,10 @@ fn task_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let id = param_str(p, "id")?;
-    to_value(app.db().with(&root, |c| projects::delete_task(c, &root, &id)))
+    to_value(
+        app.db()
+            .with(&root, |c| projects::delete_task(c, &root, &id)),
+    )
 }
 
 /// task_move_status → projects::move_task_status
@@ -993,7 +1221,9 @@ fn task_move_status(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErro
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, to) = (param_str(p, "id")?, param_str(p, "to")?);
-    let task = app.db().with(&root, |c| projects::move_task_status(c, &root, &id, &to))?;
+    let task = app
+        .db()
+        .with(&root, |c| projects::move_task_status(c, &root, &id, &to))?;
     // 发射点收尾（T-57 工作流联动）：状态变更事件登记工作流 + 实时推送（与 task_patch 同型）
     automation::dispatch_and_launch(app, &root, automation::EVT_TASK_UPDATED, &task.id);
     to_plain(task)
@@ -1004,7 +1234,10 @@ fn task_reorder(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, before_id) = (param_str(p, "id")?, param_str(p, "before_id")?);
-    to_value(app.db().with(&root, |c| projects::reorder_task(c, &root, &id, &before_id)))
+    to_value(
+        app.db()
+            .with(&root, |c| projects::reorder_task(c, &root, &id, &before_id)),
+    )
 }
 
 /// task_add_dep → projects::add_dep
@@ -1012,7 +1245,10 @@ fn task_add_dep(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, depends_on) = (param_str(p, "id")?, param_str(p, "depends_on")?);
-    to_value(app.db().with(&root, |c| projects::add_dep(c, &root, &id, &depends_on)))
+    to_value(
+        app.db()
+            .with(&root, |c| projects::add_dep(c, &root, &id, &depends_on)),
+    )
 }
 
 /// task_remove_dep → projects::remove_dep
@@ -1020,7 +1256,10 @@ fn task_remove_dep(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, depends_on) = (param_str(p, "id")?, param_str(p, "depends_on")?);
-    to_value(app.db().with(&root, |c| projects::remove_dep(c, &id, &depends_on)))
+    to_value(
+        app.db()
+            .with(&root, |c| projects::remove_dep(c, &id, &depends_on)),
+    )
 }
 
 /// project_link_doc → projects::link_doc（事件语义同原命令：research → research_completed）
@@ -1028,8 +1267,14 @@ fn project_link_doc(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErro
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, doc_path) = (param_str(p, "id")?, param_str(p, "doc_path")?);
-    let (research, _) = app.db().with(&root, |c| projects::link_doc(c, Path::new(&root), &root, &id, &doc_path))?;
-    to_plain(if research { "research_completed".to_string() } else { "doc_changed".to_string() })
+    let (research, _) = app.db().with(&root, |c| {
+        projects::link_doc(c, Path::new(&root), &root, &id, &doc_path)
+    })?;
+    to_plain(if research {
+        "research_completed".to_string()
+    } else {
+        "doc_changed".to_string()
+    })
 }
 
 /// project_unlink_doc → projects::unlink_doc
@@ -1037,7 +1282,9 @@ fn project_unlink_doc(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcEr
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, doc_path) = (param_str(p, "id")?, param_str(p, "doc_path")?);
-    to_value(app.db().with(&root, |c| projects::unlink_doc(c, &root, &id, &doc_path).map(|_| ())))
+    to_value(app.db().with(&root, |c| {
+        projects::unlink_doc(c, &root, &id, &doc_path).map(|_| ())
+    }))
 }
 
 /// project_save_summary → projects::save_summary（summary 落盘；folder 从 NOVA_HOME 设置解析）
@@ -1045,7 +1292,13 @@ fn project_save_summary(app: &App, home: &Path, p: &Value) -> Result<Value, RpcE
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let folder = settings::load_dir(home).pages_folder;
-    to_value(projects::save_summary(app, &root, &param_str(p, "id")?, &folder, &param_str(p, "content")?))
+    to_value(projects::save_summary(
+        app,
+        &root,
+        &param_str(p, "id")?,
+        &folder,
+        &param_str(p, "content")?,
+    ))
 }
 
 // ---- Work OS Orchestrator（V14 三表 + 七段状态机） ----
@@ -1056,25 +1309,27 @@ fn run_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     authorize(app, &root)?;
     let goal = param_str(p, "goal")?;
     let refs: Vec<orchestrator::ContextRef> = param_opt(p, "context_refs")?.unwrap_or_default();
-    let view = app.db().with(&root, |c| -> app_lib::util::Res<orchestrator::RunView> {
-        let view = orchestrator::create_run(
-            c,
-            &root,
-            &param_opt_str(p, "project_id").unwrap_or_default(),
-            &param_opt_str(p, "task_id").unwrap_or_default(),
-            &goal,
-            &param_opt_str(p, "runtime").unwrap_or_else(|| "pi".into()),
-        )?;
-        if !refs.is_empty() {
-            let refs = serde_json::to_string(&refs).map_err(|e| e.to_string())?;
-            c.execute(
-                "UPDATE agent_runs SET context_refs_json = ?2, updated_at = ?3 WHERE id = ?1",
-                params![view.id, refs, app_lib::util::now_secs()],
-            )
-            .map_err(str_err)?;
-        }
-        Ok(view)
-    })?;
+    let view = app
+        .db()
+        .with(&root, |c| -> app_lib::util::Res<orchestrator::RunView> {
+            let view = orchestrator::create_run(
+                c,
+                &root,
+                &param_opt_str(p, "project_id").unwrap_or_default(),
+                &param_opt_str(p, "task_id").unwrap_or_default(),
+                &goal,
+                &param_opt_str(p, "runtime").unwrap_or_else(|| "pi".into()),
+            )?;
+            if !refs.is_empty() {
+                let refs = serde_json::to_string(&refs).map_err(|e| e.to_string())?;
+                c.execute(
+                    "UPDATE agent_runs SET context_refs_json = ?2, updated_at = ?3 WHERE id = ?1",
+                    params![view.id, refs, app_lib::util::now_secs()],
+                )
+                .map_err(str_err)?;
+            }
+            Ok(view)
+        })?;
     to_plain(view)
 }
 
@@ -1095,7 +1350,9 @@ fn run_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (project_id, task_id) = (param_opt(p, "project_id")?, param_opt(p, "task_id")?);
-    to_value(app.db().with_read(&root, |c| orchestrator::list_runs(c, &root, project_id, task_id)))
+    to_value(app.db().with_read(&root, |c| {
+        orchestrator::list_runs(c, &root, project_id, task_id)
+    }))
 }
 
 /// run_plan → orchestrator::plan_run（AiRt 双形态 Plan 生成）
@@ -1110,7 +1367,9 @@ fn run_approve_plan(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErro
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, edited_plan) = (param_str(p, "id")?, param_opt_str(p, "edited_plan"));
-    to_value(app.db().with(&root, |c| orchestrator::approve_plan(c, &root, &id, edited_plan.as_deref())))
+    to_value(app.db().with(&root, |c| {
+        orchestrator::approve_plan(c, &root, &id, edited_plan.as_deref())
+    }))
 }
 
 /// run_cancel → orchestrator::cancel_run
@@ -1118,7 +1377,10 @@ fn run_cancel(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let id = param_str(p, "id")?;
-    to_value(app.db().with(&root, |c| orchestrator::cancel_run(c, &root, &id)))
+    to_value(
+        app.db()
+            .with(&root, |c| orchestrator::cancel_run(c, &root, &id)),
+    )
 }
 
 /// run_patch_steps → orchestrator::patch_run + 发射点收尾（run.state_changed）
@@ -1127,7 +1389,9 @@ fn run_patch_steps(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError
     authorize(app, &root)?;
     let id = param_str(p, "id")?;
     let patch = from_param(p, "patch")?;
-    let view = app.db().with(&root, |c| orchestrator::patch_run(c, &root, &id, patch))?;
+    let view = app
+        .db()
+        .with(&root, |c| orchestrator::patch_run(c, &root, &id, patch))?;
     automation::dispatch_and_launch(app, &root, automation::EVT_RUN_STATE_CHANGED, &id);
     to_plain(view)
 }
@@ -1144,15 +1408,27 @@ fn run_deliver(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let folder = settings::load_dir(home).pages_folder;
-    to_value(orchestrator::deliver_dir(app, &root, &param_str(p, "id")?, &folder, &param_str(p, "title")?, &param_str(p, "content")?))
+    to_value(orchestrator::deliver_dir(
+        app,
+        &root,
+        &param_str(p, "id")?,
+        &folder,
+        &param_str(p, "title")?,
+        &param_str(p, "content")?,
+    ))
 }
 
 /// run_submit_review → orchestrator::submit_review
 fn run_submit_review(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (id, review) = (param_str(p, "id")?, p.get("review").cloned().unwrap_or(Value::Null));
-    to_value(app.db().with(&root, |c| orchestrator::submit_review(c, &root, &id, review)))
+    let (id, review) = (
+        param_str(p, "id")?,
+        p.get("review").cloned().unwrap_or(Value::Null),
+    );
+    to_value(app.db().with(&root, |c| {
+        orchestrator::submit_review(c, &root, &id, review)
+    }))
 }
 
 /// run_confirm_memory → orchestrator::confirm_memory（经验提炼落盘）
@@ -1160,7 +1436,13 @@ fn run_confirm_memory(app: &App, home: &Path, p: &Value) -> Result<Value, RpcErr
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let folder = settings::load_dir(home).pages_folder;
-    to_value(orchestrator::confirm_memory(app, &root, &param_str(p, "id")?, &folder, from_param(p, "memories")?))
+    to_value(orchestrator::confirm_memory(
+        app,
+        &root,
+        &param_str(p, "id")?,
+        &folder,
+        from_param(p, "memories")?,
+    ))
 }
 
 /// run_sweep → orchestrator::sweep_runs（启动清扫同管线）
@@ -1175,7 +1457,9 @@ fn artifact_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (run_id, task_id) = (param_opt(p, "run_id")?, param_opt(p, "task_id")?);
-    to_value(app.db().with_read(&root, |c| orchestrator::list_artifacts(c, &root, run_id, task_id)))
+    to_value(app.db().with_read(&root, |c| {
+        orchestrator::list_artifacts(c, &root, run_id, task_id)
+    }))
 }
 
 /// memory_list → orchestrator::list_memories
@@ -1183,14 +1467,20 @@ fn memory_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let run_id = param_opt(p, "run_id")?;
-    to_value(app.db().with_read(&root, |c| orchestrator::list_memories(c, &root, run_id)))
+    to_value(
+        app.db()
+            .with_read(&root, |c| orchestrator::list_memories(c, &root, run_id)),
+    )
 }
 
 /// home_overview → orchestrator::home_snapshot
 fn home_overview(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(app.db().with_read(&root, |c| orchestrator::home_snapshot(c, &root)))
+    to_value(
+        app.db()
+            .with_read(&root, |c| orchestrator::home_snapshot(c, &root)),
+    )
 }
 
 // ---- Agent 任务（T-76：内存登记 + claude/codex CLI 无状态会话，事件走通知行；T-54 坞消费 spawn 事件） ----
@@ -1205,7 +1495,9 @@ fn agent_spawn(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let runtime = param_opt_str(p, "runtime").unwrap_or_else(|| "claude".into());
     let timeout = param_opt_u64(p, "timeout_secs").unwrap_or(agent_task::RUN_TIMEOUT_SECS);
     let origin = param_opt_str(p, "origin").unwrap_or_else(|| "task".into());
-    to_value(agent_task::spawn(app, &root, &task, &runtime, timeout, &origin))
+    to_value(agent_task::spawn(
+        app, &root, &task, &runtime, timeout, &origin,
+    ))
 }
 
 /// agent_scan（T-114）：并发探测本机 agent CLI（`--version`，1.5s 超时），结果落 settings。
@@ -1224,7 +1516,9 @@ fn agent_scan(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
     }
     let s = s.sanitize();
     settings::set_dir(home, s.clone()).map_err(RpcError::invalid)?;
-    Ok(json!({ "found": s.agents_found, "enabled": s.agents_enabled, "default": s.agent_default_runtime }))
+    Ok(
+        json!({ "found": s.agents_found, "enabled": s.agents_enabled, "default": s.agent_default_runtime }),
+    )
 }
 
 /// agent_status → agent_task::status（未知 id 回 null，前端按缺省态渲染）
@@ -1246,7 +1540,13 @@ fn agent_save_result(app: &App, home: &Path, p: &Value) -> Result<Value, RpcErro
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let folder = settings::load_dir(home).pages_folder;
-    to_value(agent_task::save_result(app, &root, &folder, &param_str(p, "title")?, &param_str(p, "content")?))
+    to_value(agent_task::save_result(
+        app,
+        &root,
+        &folder,
+        &param_str(p, "title")?,
+        &param_str(p, "content")?,
+    ))
 }
 
 /// agent_detect → 网关 CLI 可用性探测（T-56：派活卡据此把未安装的适配器置灰并提示；
@@ -1255,11 +1555,14 @@ fn agent_detect(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
     let runtime = param_opt_str(p, "runtime").unwrap_or_else(|| "claude".into());
     let (ok, message) = match agent_gateway::gateway_of(&runtime) {
         Err(e) => (false, e),
-        Ok(g) => g.detect().map_or_else(|e| (false, e), |()| (true, String::new())),
+        Ok(g) => g
+            .detect()
+            .map_or_else(|e| (false, e), |()| (true, String::new())),
     };
-    to_value(Ok(json!({ "runtime": runtime, "ok": ok, "message": message })))
+    to_value(Ok(
+        json!({ "runtime": runtime, "ok": ok, "message": message }),
+    ))
 }
-
 
 // ---- Automation（V16 四表 + 四发射点 + 工作流运行时） ----
 
@@ -1267,8 +1570,13 @@ fn agent_detect(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
 fn workflow_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (name, definition) = (param_str(p, "name")?, p.get("definition").cloned().unwrap_or(Value::Null));
-    to_value(app.db().with(&root, |c| automation::create_workflow(c, &root, &name, definition)))
+    let (name, definition) = (
+        param_str(p, "name")?,
+        p.get("definition").cloned().unwrap_or(Value::Null),
+    );
+    to_value(app.db().with(&root, |c| {
+        automation::create_workflow(c, &root, &name, definition)
+    }))
 }
 
 /// workflow_get → automation::get_workflow
@@ -1276,7 +1584,10 @@ fn workflow_get(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let id = param_str(p, "id")?;
-    to_value(app.db().with_read(&root, |c| automation::get_workflow(c, &id)))
+    to_value(
+        app.db()
+            .with_read(&root, |c| automation::get_workflow(c, &id)),
+    )
 }
 
 /// workflow_list → automation::list_workflows（先顺手迁掉 T-61 旧技能编排定义；失败只记日志重试）
@@ -1284,7 +1595,10 @@ fn workflow_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let _ = automation::migrate_legacy_workflows(app, &root);
-    to_value(app.db().with_read(&root, |c| automation::list_workflows(c, &root)))
+    to_value(
+        app.db()
+            .with_read(&root, |c| automation::list_workflows(c, &root)),
+    )
 }
 
 /// workflow_delete → automation::delete_workflow（定义 + 全部运行与节点日志同删）
@@ -1292,7 +1606,11 @@ fn workflow_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError
     let root = param_str(p, "root")?;
     let id = param_str(p, "id")?;
     authorize(app, &root)?;
-    to_value(app.db().with(&root, |c| automation::delete_workflow(c, &root, &id)).map(|_| true))
+    to_value(
+        app.db()
+            .with(&root, |c| automation::delete_workflow(c, &root, &id))
+            .map(|_| true),
+    )
 }
 
 /// workflow_patch → automation::patch_workflow
@@ -1300,7 +1618,10 @@ fn workflow_patch(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError>
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (id, patch) = (param_str(p, "id")?, from_param(p, "patch")?);
-    to_value(app.db().with(&root, |c| automation::patch_workflow(c, &id, patch)))
+    to_value(
+        app.db()
+            .with(&root, |c| automation::patch_workflow(c, &id, patch)),
+    )
 }
 
 /// workflow_run → automation::start_manual_run + set_run_state + execute_run
@@ -1310,8 +1631,12 @@ fn workflow_run(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     authorize(app, &root)?;
     let rt = ai::AiRt::Dir(home.to_path_buf());
     let id = param_str(p, "id")?;
-    let run = app.db().with(&root, |c| automation::start_manual_run(c, &root, &id))?;
-    app.db().with(&root, |c| automation::set_run_state(c, &root, &run.id, "running"))?;
+    let run = app
+        .db()
+        .with(&root, |c| automation::start_manual_run(c, &root, &id))?;
+    app.db().with(&root, |c| {
+        automation::set_run_state(c, &root, &run.id, "running")
+    })?;
     to_value(automation::execute_run(app, Some(&rt), &root, &run.id))
 }
 
@@ -1320,7 +1645,12 @@ fn workflow_run_resume(app: &App, home: &Path, p: &Value) -> Result<Value, RpcEr
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let rt = ai::AiRt::Dir(home.to_path_buf());
-    to_value(automation::resume_run(app, Some(&rt), &root, &param_str(p, "run_id")?))
+    to_value(automation::resume_run(
+        app,
+        Some(&rt),
+        &root,
+        &param_str(p, "run_id")?,
+    ))
 }
 
 /// workflow_run_cancel → automation::cancel_run
@@ -1328,7 +1658,10 @@ fn workflow_run_cancel(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcE
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let run_id = param_str(p, "run_id")?;
-    to_value(app.db().with(&root, |c| automation::cancel_run(c, &root, &run_id)))
+    to_value(
+        app.db()
+            .with(&root, |c| automation::cancel_run(c, &root, &run_id)),
+    )
 }
 
 /// workflow_run_approve → automation::approve_run（审批后收尾或重跑）
@@ -1336,14 +1669,23 @@ fn workflow_run_approve(app: &App, home: &Path, p: &Value) -> Result<Value, RpcE
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let rt = ai::AiRt::Dir(home.to_path_buf());
-    to_value(automation::approve_run(app, Some(&rt), &root, &param_str(p, "run_id")?, param_bool(p, "approved")?))
+    to_value(automation::approve_run(
+        app,
+        Some(&rt),
+        &root,
+        &param_str(p, "run_id")?,
+        param_bool(p, "approved")?,
+    ))
 }
 
 /// workflow_runs → automation::list_runs
 fn workflow_runs(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(app.db().with_read(&root, |c| automation::list_runs(c, &root)))
+    to_value(
+        app.db()
+            .with_read(&root, |c| automation::list_runs(c, &root)),
+    )
 }
 
 /// workflow_node_logs → automation::list_node_logs
@@ -1351,7 +1693,10 @@ fn workflow_node_logs(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcEr
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let run_id = param_str(p, "run_id")?;
-    to_value(app.db().with_read(&root, |c| automation::list_node_logs(c, &run_id)))
+    to_value(
+        app.db()
+            .with_read(&root, |c| automation::list_node_logs(c, &run_id)),
+    )
 }
 
 /// __workflow_script_complete → automation::complete_script（桌面壳脚本沙箱回传：utilityProcess
@@ -1360,7 +1705,11 @@ fn workflow_script_complete(_app: &App, _home: &Path, p: &Value) -> Result<Value
     let id = param_str(p, "id")?;
     let ok = param_bool(p, "ok")?;
     let output = p.get("output").cloned().unwrap_or(Value::Null);
-    let error = p.get("error").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let error = p
+        .get("error")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
     Ok(json!({ "resolved": automation::complete_script(&id, ok, output, &error) }))
 }
 
@@ -1375,7 +1724,10 @@ fn workflow_sweep(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError>
 fn automation_events(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(app.db().with_read(&root, |c| automation::list_events(c, &root, 100)))
+    to_value(
+        app.db()
+            .with_read(&root, |c| automation::list_events(c, &root, 100)),
+    )
 }
 
 /// automation_webhook → automation::webhook_trigger（T-58 Webhook 外部事件源；桌面壳 loopback
@@ -1386,7 +1738,9 @@ fn automation_webhook(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcEr
     let token = param_str(p, "token")?;
     let body = p.get("body").cloned().unwrap_or(Value::Null);
     if body.to_string().len() > WEBHOOK_BODY_MAX {
-        return Err(RpcError::business(format!("请求体超过上限（{WEBHOOK_BODY_MAX} 字节）")));
+        return Err(RpcError::business(format!(
+            "请求体超过上限（{WEBHOOK_BODY_MAX} 字节）"
+        )));
     }
     // 壳契约（automationWebhook.ts）= {started:[run_id...]} 对象 → 202；null = token 不命中 → 401。
     // T-98②：lib 返回裸 Vec<String>，曾直接序列化成数组导致壳判形失败回 503——这里统一包一层
@@ -1400,7 +1754,11 @@ fn automation_webhook(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcEr
 fn automation_event_replay(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(automation::replay_event(app, &root, &param_str(p, "event_id")?))
+    to_value(automation::replay_event(
+        app,
+        &root,
+        &param_str(p, "event_id")?,
+    ))
 }
 
 // ---- Skills 本地技能（N3b：文件夹导入、启停、删除；清单变化经 skills-changed 通知行） ----
@@ -1410,7 +1768,12 @@ fn automation_event_replay(app: &App, _home: &Path, p: &Value) -> Result<Value, 
 fn skills_list(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let skills = skills::skills_dir_at(home)?;
     let state = skills::load_state_dir(home);
-    to_plain(skills::load_all_sources(&skills, param_opt_str(p, "root").as_deref(), home, &state.enabled))
+    to_plain(skills::load_all_sources(
+        &skills,
+        param_opt_str(p, "root").as_deref(),
+        home,
+        &state.enabled,
+    ))
 }
 
 /// skills_install → skills::install_dir（装上即可选；成功广播 skills-changed）
@@ -1468,7 +1831,11 @@ fn skills_files(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
 fn skills_read_file(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(skills::read_file_dir(&root, &param_str(p, "id")?, &param_str(p, "rel")?))
+    to_value(skills::read_file_dir(
+        &root,
+        &param_str(p, "id")?,
+        &param_str(p, "rel")?,
+    ))
 }
 
 /// skills_write_file → skills::write_file_dir（SKILL.md 校验失败整笔不落盘；首次写前快照在 Rust）。
@@ -1488,7 +1855,11 @@ fn skills_write_file(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErr
 fn skills_new(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let id = skills::new_dir(&root, &param_str(p, "name")?, &param_opt_str(p, "description").unwrap_or_default())?;
+    let id = skills::new_dir(
+        &root,
+        &param_str(p, "name")?,
+        &param_opt_str(p, "description").unwrap_or_default(),
+    )?;
     crate::notify("skills-changed", json!({}));
     to_plain(id)
 }
@@ -1506,7 +1877,11 @@ fn skills_discard_copy(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcE
 fn skills_newer_version(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(skills::newer_version_dir(skills::pkg_src(), &root, &param_str(p, "id")?))
+    to_value(skills::newer_version_dir(
+        skills::pkg_src(),
+        &root,
+        &param_str(p, "id")?,
+    ))
 }
 
 // ---- 插件系统 v0（ADR-052：清单校验/安装卸载 + 按插件 id 隔离的设置存储） ----
@@ -1522,7 +1897,12 @@ fn plugin_install(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError>
     let src = PathBuf::from(param_str(p, "path")?);
     let (id, m) = if src.is_dir() {
         plugin::install_from_dir(&src, &plugins)?
-    } else if src.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("zip")).unwrap_or(false) {
+    } else if src
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("zip"))
+        .unwrap_or(false)
+    {
         plugin::install_from_zip(&src, &plugins)?
     } else {
         return Err("请选择插件目录或 .zip 文件".into());
@@ -1541,16 +1921,29 @@ fn plugin_uninstall(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcErro
 
 /// plugin_set_enabled → plugin::set_enabled
 fn plugin_set_enabled(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
-    to_value(plugin::set_enabled(home, &param_str(p, "id")?, param_bool(p, "enabled")?))
+    to_value(plugin::set_enabled(
+        home,
+        &param_str(p, "id")?,
+        param_bool(p, "enabled")?,
+    ))
 }
 
 /// plugin_storage_get/set → plugin::storage_get / storage_set（settings.storage 权限域）
 fn plugin_storage_get(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
-    to_value(plugin::storage_get(home, &param_str(p, "id")?, &param_str(p, "key")?))
+    to_value(plugin::storage_get(
+        home,
+        &param_str(p, "id")?,
+        &param_str(p, "key")?,
+    ))
 }
 
 fn plugin_storage_set(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
-    to_value(plugin::storage_set(home, &param_str(p, "id")?, &param_str(p, "key")?, p.get("value").cloned().unwrap_or(Value::Null)))
+    to_value(plugin::storage_set(
+        home,
+        &param_str(p, "id")?,
+        &param_str(p, "key")?,
+        p.get("value").cloned().unwrap_or(Value::Null),
+    ))
 }
 
 /// plugin_data_get/set → plugin::extra_get / extra_set（插件透传数据）
@@ -1559,7 +1952,11 @@ fn plugin_data_get(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError
 }
 
 fn plugin_data_set(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
-    to_value(plugin::extra_set(home, &param_str(p, "id")?, p.get("extra").cloned().unwrap_or(Value::Null)))
+    to_value(plugin::extra_set(
+        home,
+        &param_str(p, "id")?,
+        p.get("extra").cloned().unwrap_or(Value::Null),
+    ))
 }
 
 /// plugin_market_list → plugin::market_list（GitHub 索引仅展示 + 跳转，本期不做在线装）
@@ -1575,8 +1972,12 @@ fn plugin_open_repo(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErr
 /// __plugin_serve → plugin::respond（壳 loopback 回源；status/content_type/csp/body_b64）
 fn plugin_serve(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let plugins = home.join("plugins");
-    let resp = plugin::respond(&plugins, &param_str(p, "path")?, |id| plugin::manifest_of(&plugins, id));
-    Ok(json!({ "status": resp.status, "content_type": resp.content_type, "csp": resp.csp, "body": b64_of(&resp.body) }))
+    let resp = plugin::respond(&plugins, &param_str(p, "path")?, |id| {
+        plugin::manifest_of(&plugins, id)
+    });
+    Ok(
+        json!({ "status": resp.status, "content_type": resp.content_type, "csp": resp.csp, "body": b64_of(&resp.body) }),
+    )
 }
 
 // ---- WebDAV 受控网络桥 ----
@@ -1591,46 +1992,76 @@ fn webdav_exec(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
 /// account_register → account::do_register
 fn account_register(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let base = account::api_base_dir(home)?;
-    to_acct(account::do_register(&account::transport(), &base, &param_str(p, "email")?, &param_str(p, "password")?))
+    to_acct(account::do_register(
+        &account::transport(),
+        &base,
+        &param_str(p, "email")?,
+        &param_str(p, "password")?,
+    ))
 }
 
 /// account_login → account::do_login（device_id 首次生成后持久化到配置目录 account.json）
 fn account_login(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let base = account::api_base_dir(home)?;
     let device = account::device_id(home).map_err(|e| account::AccountError::new("KEYRING", e))?;
-    to_acct(account::do_login(&account::transport(), &base, &param_str(p, "email")?, &param_str(p, "password")?, &device))
+    to_acct(account::do_login(
+        &account::transport(),
+        &base,
+        &param_str(p, "email")?,
+        &param_str(p, "password")?,
+        &device,
+    ))
 }
 
 /// account_logout → account::do_logout（尽力通知服务器吊销，失败不阻塞本地登出）
 fn account_logout(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
-    to_acct(Ok(account::do_logout(&account::transport(), &account::api_base_dir(home)?)))
+    to_acct(Ok(account::do_logout(
+        &account::transport(),
+        &account::api_base_dir(home)?,
+    )))
 }
 
 /// account_refresh → account::refresh_and_persist（无令牌或失效 → NEED_RELOGIN）
 fn account_refresh(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
     let base = account::api_base_dir(home)?;
-    to_acct(account::refresh_and_persist(&account::transport(), &base).map(|_| account::logged_in_state()))
+    to_acct(
+        account::refresh_and_persist(&account::transport(), &base)
+            .map(|_| account::logged_in_state()),
+    )
 }
 
 /// account_devices → account::do_devices
 fn account_devices(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
-    to_acct(account::do_devices(&account::transport(), &account::api_base_dir(home)?))
+    to_acct(account::do_devices(
+        &account::transport(),
+        &account::api_base_dir(home)?,
+    ))
 }
 
 /// account_unbind → account::do_unbind（返回解绑后的设备列表，省一次往返）
 fn account_unbind(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let base = account::api_base_dir(home)?;
-    to_acct(account::do_unbind(&account::transport(), &base, param_str(p, "device_id")?.trim()))
+    to_acct(account::do_unbind(
+        &account::transport(),
+        &base,
+        param_str(p, "device_id")?.trim(),
+    ))
 }
 
 /// account_delete_account → account::do_delete_account（7 天冷静期）
 fn account_delete_account(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
-    to_acct(account::do_delete_account(&account::transport(), &account::api_base_dir(home)?))
+    to_acct(account::do_delete_account(
+        &account::transport(),
+        &account::api_base_dir(home)?,
+    ))
 }
 
 /// account_cancel_delete → account::do_cancel_delete
 fn account_cancel_delete(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
-    to_acct(account::do_cancel_delete(&account::transport(), &account::api_base_dir(home)?))
+    to_acct(account::do_cancel_delete(
+        &account::transport(),
+        &account::api_base_dir(home)?,
+    ))
 }
 
 /// account_get_state → account::get_state（内存会话投影，无网络）
@@ -1640,37 +2071,64 @@ fn account_get_state(_app: &App, _home: &Path, _p: &Value) -> Result<Value, RpcE
 
 /// account_entitlements → account::do_entitlements（未登录短路 NEED_RELOGIN 不发请求）
 fn account_entitlements(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
-    to_acct(account::do_entitlements(&account::transport(), &account::api_base_dir(home)?))
+    to_acct(account::do_entitlements(
+        &account::transport(),
+        &account::api_base_dir(home)?,
+    ))
 }
 
 /// account_unbind_request → account::do_unbind_request（免登录解绑验证码请求，409 死锁出口）
 fn account_unbind_request(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let base = account::api_base_dir(home)?;
-    to_acct(account::do_unbind_request(&account::transport(), &base, &param_str(p, "email")?, &param_str(p, "device_id")?))
+    to_acct(account::do_unbind_request(
+        &account::transport(),
+        &base,
+        &param_str(p, "email")?,
+        &param_str(p, "device_id")?,
+    ))
 }
 
 /// account_unbind_confirm → account::do_unbind_confirm
 fn account_unbind_confirm(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let base = account::api_base_dir(home)?;
-    to_acct(account::do_unbind_confirm(&account::transport(), &base, &param_str(p, "email")?, &param_str(p, "device_id")?, &param_str(p, "code")?))
+    to_acct(account::do_unbind_confirm(
+        &account::transport(),
+        &base,
+        &param_str(p, "email")?,
+        &param_str(p, "device_id")?,
+        &param_str(p, "code")?,
+    ))
 }
 
 /// account_recover_request → account::do_recover_request（找回令牌邮件）
 fn account_recover_request(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let base = account::api_base_dir(home)?;
-    to_acct(account::do_recover_request(&account::transport(), &base, &param_str(p, "email")?))
+    to_acct(account::do_recover_request(
+        &account::transport(),
+        &base,
+        &param_str(p, "email")?,
+    ))
 }
 
 /// account_recover_confirm → account::do_recover_confirm（令牌 + 新密码；服务端吊销全部 refresh）
 fn account_recover_confirm(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let base = account::api_base_dir(home)?;
-    to_acct(account::do_recover_confirm(&account::transport(), &base, &param_str(p, "token")?, &param_str(p, "new_password")?))
+    to_acct(account::do_recover_confirm(
+        &account::transport(),
+        &base,
+        &param_str(p, "token")?,
+        &param_str(p, "new_password")?,
+    ))
 }
 
 /// account_verify_email → account::do_verify_email（生产态注册验证路径）
 fn account_verify_email(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let base = account::api_base_dir(home)?;
-    to_acct(account::do_verify_email(&account::transport(), &base, &param_str(p, "token")?))
+    to_acct(account::do_verify_email(
+        &account::transport(),
+        &base,
+        &param_str(p, "token")?,
+    ))
 }
 
 // ---- 官方云同步（W3c / ADR-050）：HTTP 全在 Rust 侧；命令过 B4 授权 + 登录门 ----
@@ -1696,7 +2154,11 @@ fn cloud_sync_pull(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError>
     authorize(app, &root)?;
     cloud_sync::require_login()?;
     let base = account::api_base_dir(home)?;
-    to_acct(cloud_sync::do_pull(&account::transport(), &base, param_opt_str(p, "cursor").as_deref()))
+    to_acct(cloud_sync::do_pull(
+        &account::transport(),
+        &base,
+        param_opt_str(p, "cursor").as_deref(),
+    ))
 }
 
 /// cloud_sync_state → cloud_sync::do_state
@@ -1704,7 +2166,10 @@ fn cloud_sync_state(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     cloud_sync::require_login()?;
-    to_acct(cloud_sync::do_state(&account::transport(), &account::api_base_dir(home)?))
+    to_acct(cloud_sync::do_state(
+        &account::transport(),
+        &account::api_base_dir(home)?,
+    ))
 }
 
 /// cloud_blob_put → cloud_sync::do_blob_put
@@ -1713,7 +2178,12 @@ fn cloud_blob_put(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> 
     authorize(app, &root)?;
     cloud_sync::require_login()?;
     let base = account::api_base_dir(home)?;
-    to_acct(cloud_sync::do_blob_put(&account::transport(), &base, &param_str(p, "blob_id")?, &param_str(p, "content")?))
+    to_acct(cloud_sync::do_blob_put(
+        &account::transport(),
+        &base,
+        &param_str(p, "blob_id")?,
+        &param_str(p, "content")?,
+    ))
 }
 
 /// cloud_blob_get → cloud_sync::do_blob_get（正文直接回）
@@ -1721,7 +2191,11 @@ fn cloud_blob_get(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> 
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     cloud_sync::require_login()?;
-    to_acct(cloud_sync::do_blob_get(&account::transport(), &account::api_base_dir(home)?, &param_str(p, "blob_id")?))
+    to_acct(cloud_sync::do_blob_get(
+        &account::transport(),
+        &account::api_base_dir(home)?,
+        &param_str(p, "blob_id")?,
+    ))
 }
 
 /// cloud_ledger_get → cloud_sync::read_ledger（账本缺失 None；损坏留档 .bak 后按缺失重建）
@@ -1735,7 +2209,10 @@ fn cloud_ledger_get(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErro
 fn cloud_ledger_set(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    to_value(cloud_sync::write_ledger(&root, &p.get("value").cloned().unwrap_or(Value::Null)))
+    to_value(cloud_sync::write_ledger(
+        &root,
+        &p.get("value").cloned().unwrap_or(Value::Null),
+    ))
 }
 
 // ---- 分享链接（W4 / ADR-051）----
@@ -1746,7 +2223,11 @@ fn share_create(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     authorize(app, &root)?;
     cloud_sync::require_login()?;
     let base = account::api_base_dir(home)?;
-    to_acct(share::do_create(&account::transport(), &base, &param_str(p, "path")?))
+    to_acct(share::do_create(
+        &account::transport(),
+        &base,
+        &param_str(p, "path")?,
+    ))
 }
 
 /// share_status → share::do_status
@@ -1755,7 +2236,11 @@ fn share_status(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     authorize(app, &root)?;
     cloud_sync::require_login()?;
     let base = account::api_base_dir(home)?;
-    to_acct(share::do_status(&account::transport(), &base, &param_str(p, "path")?))
+    to_acct(share::do_status(
+        &account::transport(),
+        &base,
+        &param_str(p, "path")?,
+    ))
 }
 
 /// share_revoke → share::do_revoke
@@ -1764,7 +2249,11 @@ fn share_revoke(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     authorize(app, &root)?;
     cloud_sync::require_login()?;
     let base = account::api_base_dir(home)?;
-    to_acct(share::do_revoke(&account::transport(), &base, &param_str(p, "share_id")?))
+    to_acct(share::do_revoke(
+        &account::transport(),
+        &base,
+        &param_str(p, "share_id")?,
+    ))
 }
 
 // ---- MCP 客户端核心（N3a：Server 管理、权限与写确认；Hub = sidecar 进程全局单例） ----
@@ -1809,7 +2298,11 @@ fn mcp_remove_server(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcErr
 fn mcp_set_enabled(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let name = param_str(p, "name")?;
     let mut settings = mcp::load_settings_dir(home)?;
-    let cfg = settings.servers.iter_mut().find(|s| s.name == name).ok_or_else(|| RpcError::business(format!("Server「{name}」不存在")))?;
+    let cfg = settings
+        .servers
+        .iter_mut()
+        .find(|s| s.name == name)
+        .ok_or_else(|| RpcError::business(format!("Server「{name}」不存在")))?;
     cfg.enabled = param_bool(p, "enabled")?;
     let cfg = cfg.clone();
     mcp::save_settings_dir(home, &settings)?;
@@ -1821,9 +2314,15 @@ fn mcp_set_enabled(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError
 fn mcp_connect(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let name = param_str(p, "name")?;
     let settings = mcp::load_settings_dir(home)?;
-    let cfg = settings.servers.iter().find(|s| s.name == name).ok_or_else(|| RpcError::business(format!("Server「{name}」不存在")))?;
+    let cfg = settings
+        .servers
+        .iter()
+        .find(|s| s.name == name)
+        .ok_or_else(|| RpcError::business(format!("Server「{name}」不存在")))?;
     if !cfg.enabled {
-        return Err(RpcError::business(format!("Server「{name}」已停用：先启用再连接")));
+        return Err(RpcError::business(format!(
+            "Server「{name}」已停用：先启用再连接"
+        )));
     }
     let cfg = cfg.clone();
     reconcile(home, &cfg);
@@ -1832,12 +2331,20 @@ fn mcp_connect(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
 
 /// mcp_set_tool_grant → 授权表落盘 + 运行连接即时生效
 fn mcp_set_tool_grant(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let (server, tool, grant) = (param_str(p, "server")?, param_str(p, "tool")?, param_str(p, "grant")?);
+    let (server, tool, grant) = (
+        param_str(p, "server")?,
+        param_str(p, "tool")?,
+        param_str(p, "grant")?,
+    );
     if !matches!(grant.as_str(), "read" | "write" | "deny") {
         return Err(RpcError::business("授权只能是 read / write / deny"));
     }
     let mut settings = mcp::load_settings_dir(home)?;
-    let cfg = settings.servers.iter_mut().find(|s| s.name == server).ok_or_else(|| RpcError::business(format!("Server「{server}」不存在")))?;
+    let cfg = settings
+        .servers
+        .iter_mut()
+        .find(|s| s.name == server)
+        .ok_or_else(|| RpcError::business(format!("Server「{server}」不存在")))?;
     cfg.allowed_tools.insert(tool.clone(), grant.clone());
     let allowed = cfg.allowed_tools.clone();
     mcp::save_settings_dir(home, &settings)?;
@@ -1847,7 +2354,12 @@ fn mcp_set_tool_grant(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcEr
 
 /// mcp_confirm → Hub::resolve_confirm（写确认弹窗应答；deny_forever 授权 deny 并落盘）
 fn mcp_confirm(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let approved = HUB.resolve_confirm(Some(home), param_i64(p, "request_id")?, param_bool(p, "approved")?, param_bool(p, "deny_forever")?);
+    let approved = HUB.resolve_confirm(
+        Some(home),
+        param_i64(p, "request_id")?,
+        param_bool(p, "approved")?,
+        param_bool(p, "deny_forever")?,
+    );
     to_plain(approved)
 }
 
@@ -1861,19 +2373,35 @@ fn mcp_status(_app: &App, _home: &Path, _p: &Value) -> Result<Value, RpcError> {
 /// ai_local_model_status → 模型与分词器就位判定 + 总体量
 fn ai_local_model_status(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
     let models = home.join("models");
-    to_plain(ai::LocalModelStatus { downloaded: ai::local::downloaded(&models), total_bytes: ai::local::total_bytes() })
+    to_plain(ai::LocalModelStatus {
+        downloaded: ai::local::downloaded(&models),
+        total_bytes: ai::local::total_bytes(),
+    })
 }
 
 /// ai_local_model_download → local::download（落盘前逐块校验 SHA256；进度通知行同事件名）
 fn ai_local_model_download(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
     let models = home.join("models");
     let emit = |state: &str, received: u64, total: u64, message: Option<String>| {
-        crate::notify("ai-model-download", json!({ "state": state, "received": received, "total": total, "message": message }));
+        crate::notify(
+            "ai-model-download",
+            json!({ "state": state, "received": received, "total": total, "message": message }),
+        );
     };
-    match ai::local::download(&models, &|received, total| emit("downloading", received, total, None)) {
+    match ai::local::download(&models, &|received, total| {
+        emit("downloading", received, total, None)
+    }) {
         Ok(()) => {
-            emit("done", ai::local::total_bytes(), ai::local::total_bytes(), None);
-            to_plain(ai::LocalModelStatus { downloaded: true, total_bytes: ai::local::total_bytes() })
+            emit(
+                "done",
+                ai::local::total_bytes(),
+                ai::local::total_bytes(),
+                None,
+            );
+            to_plain(ai::LocalModelStatus {
+                downloaded: true,
+                total_bytes: ai::local::total_bytes(),
+            })
         }
         Err(message) => {
             emit("error", 0, ai::local::total_bytes(), Some(message.clone()));
@@ -1898,7 +2426,8 @@ fn asset_serve(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     authorize(app, &root)?;
     let (file, mime) = attachments::asset_path(&root, &param_str(p, "path")?)
         .ok_or_else(|| RpcError::business("资源不存在或不在白名单内"))?;
-    let bytes = std::fs::read(&file).map_err(|e| RpcError::business(format!("无法读取资源：{e}")))?;
+    let bytes =
+        std::fs::read(&file).map_err(|e| RpcError::business(format!("无法读取资源：{e}")))?;
     Ok(json!({ "mime": mime, "content": b64_of(&bytes) }))
 }
 
@@ -1910,7 +2439,9 @@ fn bootstrap(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
         plugin::ensure_official_dir(&resources.join("official-plugins"), home);
         skills::autostart_dir(Some(&resources.join("skills")), home);
         skills::set_pkg_src(resources.join("skills"));
-        let dll = resources.parent().map(|r| r.join("nova-ort-link").join("onnxruntime.dll"));
+        let dll = resources
+            .parent()
+            .map(|r| r.join("nova-ort-link").join("onnxruntime.dll"));
         if let Some(dll) = dll.filter(|d| d.is_file()) {
             ai::local::set_dll_path(dll);
         }
@@ -1933,7 +2464,7 @@ fn channel_views(home: &Path) -> Vec<Value> {
         .channels
         .iter()
         .map(|c| {
-            let configured = messaging::creds_get(&c.id).is_some_and(|cr| cr.complete());
+            let configured = messaging::creds_get(&c.id).is_some_and(|cr| cr.complete_for(&c.kind));
             json!({
                 "id": c.id,
                 "kind": c.kind,
@@ -1958,16 +2489,24 @@ fn msg_channels(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> 
 fn msg_channel_upsert(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let mut channel: settings::ChannelConfig = from_param(p, "channel")?;
     let creds: Option<messaging::Creds> = match p.get("credentials") {
-        Some(v) if !v.is_null() => Some(serde_json::from_value(v.clone()).map_err(|e| RpcError::invalid(format!("参数 credentials 形状不对：{e}")))?),
+        Some(v) if !v.is_null() => Some(
+            serde_json::from_value(v.clone())
+                .map_err(|e| RpcError::invalid(format!("参数 credentials 形状不对：{e}")))?,
+        ),
         _ => None,
     };
-    if let Some(c) = &creds {
-        if !c.complete() {
-            return Err(RpcError::invalid("凭据要填完整：App ID 与 App Secret 都不能为空"));
-        }
-    }
     if !messaging::CHANNEL_KINDS.contains(&channel.kind.as_str()) {
-        return Err(RpcError::invalid(format!("未支持的消息渠道：{}（当前支持飞书与 QQ 机器人）", channel.kind)));
+        return Err(RpcError::invalid(format!(
+            "未支持的消息渠道：{0}（支持：飞书 / QQ / 企业微信 / 公众号 / 个人微信）",
+            channel.kind
+        )));
+    }
+    if let Some(c) = &creds {
+        // 按渠道口径校验（wecom 三件 / wxpersonal 桥地址 / 其余两件），缺什么说什么
+        let miss = c.missing_for(&channel.kind);
+        if !miss.is_empty() {
+            return Err(RpcError::invalid(format!("凭据要填完整：缺{miss}")));
+        }
     }
     let mut list = settings::load_dir(home).channels;
     if let Some(existing) = list.iter_mut().find(|c| c.id == channel.id) {
@@ -1988,7 +2527,9 @@ fn msg_channel_upsert(app: &App, home: &Path, p: &Value) -> Result<Value, RpcErr
     }
     let saved = settings::save_channels_dir(home, list)?;
     let Some(entry) = saved.iter().find(|c| c.id == channel.id) else {
-        return Err(RpcError::business("通道保存后校验未通过（渠道类型或 id 不合法）"));
+        return Err(RpcError::business(
+            "通道保存后校验未通过（渠道类型或 id 不合法）",
+        ));
     };
     let id = entry.id.clone();
     if let Some(c) = creds {
@@ -2023,7 +2564,8 @@ fn msg_channel_test(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcErro
         .find(|c| c.id == id)
         .map(|c| c.kind.clone())
         .ok_or_else(|| RpcError::business("该消息通道不存在"))?;
-    let creds = messaging::creds_get(&id).ok_or_else(|| RpcError::business("该通道还没有配置凭据，先保存凭据再测试"))?;
+    let creds = messaging::creds_get(&id)
+        .ok_or_else(|| RpcError::business("该通道还没有配置凭据，先保存凭据再测试"))?;
     let (ok, message) = match messaging::transport_of(&kind).and_then(|t| t.detect(&creds)) {
         Ok(()) => (true, "连接成功".to_string()),
         Err(e) => (false, e),
@@ -2034,7 +2576,10 @@ fn msg_channel_test(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcErro
 /// 启停通道：立即对账连接线程（停用 = 线程退出；启用 = 起新线程，无凭据则零网络等待）
 fn msg_channel_toggle(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let id = param_str(p, "id")?;
-    let enabled = p.get("enabled").and_then(Value::as_bool).ok_or_else(|| RpcError::invalid("缺少参数 enabled（布尔）"))?;
+    let enabled = p
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| RpcError::invalid("缺少参数 enabled（布尔）"))?;
     let mut list = settings::load_dir(home).channels;
     let Some(entry) = list.iter_mut().find(|c| c.id == id) else {
         return Err(RpcError::business("该消息通道不存在"));
@@ -2053,7 +2598,9 @@ fn msg_inbound_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErro
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (limit, offset) = page_of(p);
-    let items = app.db().with(&root, |conn| messaging::inbound_list(conn, limit, offset))?;
+    let items = app
+        .db()
+        .with(&root, |conn| messaging::inbound_list(conn, limit, offset))?;
     to_plain(trim_page(items, (limit, offset)))
 }
 
@@ -2083,15 +2630,24 @@ fn feedback_submit(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError
     let content = param_str(p, "content")?;
     let name = param_opt_str(p, "contact_name");
     let email = param_opt_str(p, "contact_email");
-    to_value(feishu::submit(home, &content, name.as_deref(), email.as_deref()))
+    to_value(feishu::submit(
+        home,
+        &content,
+        name.as_deref(),
+        email.as_deref(),
+    ))
 }
-
 
 /// pick_folder / check_update / log_crash / load_sample_library / skills_pick_folder /
 /// plugin_pick_folder / plugin_pick_zip：原生对话框 / 更新器 / 示例库资源 / crash 落盘
 /// 都长在 Electron 壳上（native.ts 原生命令表拦截，不经 sidecar）——sidecar 收到即明确报错
 fn shell_bound(_app: &App, _home: &Path, _p: &Value) -> Result<Value, RpcError> {
-    Err(RpcError { code: SHELL_BOUND, message: "此命令依赖 Tauri 壳（原生对话框 / 窗口 / 资源目录），nova-core sidecar 不支持".into(), data: None })
+    Err(RpcError {
+        code: SHELL_BOUND,
+        message: "此命令依赖 Tauri 壳（原生对话框 / 窗口 / 资源目录），nova-core sidecar 不支持"
+            .into(),
+        data: None,
+    })
 }
 
 /// 方法表：键 = Tauri 命令名（invoke(cmd,args) → {"method":cmd,"params":args}）
@@ -2365,9 +2921,15 @@ mod tests {
     /// 已索引小库：三篇笔记（双链 / 标签 / frontmatter）+ 一个子目录一篇笔记（树游标用）
     fn build_vault(dir: &Path) -> App {
         for (rel, body) in [
-            ("a.md", "# 甲\n\n增量索引应当在文件变化后只更新变化的文件。 [[乙]] #x/y\n"),
+            (
+                "a.md",
+                "# 甲\n\n增量索引应当在文件变化后只更新变化的文件。 [[乙]] #x/y\n",
+            ),
             ("b.md", "# 乙\n\n乙的正文，讲语义检索与混合排序。 #x/y\n"),
-            ("c.md", "---\ntags: [甲组]\nstatus: draft\n---\n\nfrontmatter 属性可检索\n"),
+            (
+                "c.md",
+                "---\ntags: [甲组]\nstatus: draft\n---\n\nfrontmatter 属性可检索\n",
+            ),
             ("sub/n.md", "# 深层\n\n子目录里的笔记\n"),
         ] {
             if let Some(parent) = dir.join(rel).parent() {
@@ -2387,7 +2949,13 @@ mod tests {
     }
 
     fn call(app: &App, home: &Path, method: &str, params: Value) -> Value {
-        handle_line(app, home, &serde_json::to_string(&json!({ "id": 7, "method": method, "params": params })).unwrap()).unwrap()
+        handle_line(
+            app,
+            home,
+            &serde_json::to_string(&json!({ "id": 7, "method": method, "params": params }))
+                .unwrap(),
+        )
+        .unwrap()
     }
 
     fn err_code(response: &Value) -> i32 {
@@ -2434,10 +3002,15 @@ mod tests {
     }
 
     fn seed_channel(home: &Path, id: &str, kind: &str, enabled: bool) {
-        let response = call(&App::new(), home, "msg_channel_upsert", json!({
-            "channel": { "id": id, "kind": kind, "name": "测试通道", "enabled": enabled },
-            "credentials": { "app_id": "cli_x", "app_secret": "sec" },
-        }));
+        let response = call(
+            &App::new(),
+            home,
+            "msg_channel_upsert",
+            json!({
+                "channel": { "id": id, "kind": kind, "name": "测试通道", "enabled": enabled },
+                "credentials": { "app_id": "cli_x", "app_secret": "sec" },
+            }),
+        );
         assert!(response["ok"].as_bool().unwrap(), "upsert 失败：{response}");
     }
 
@@ -2465,7 +3038,10 @@ mod tests {
         assert_eq!(channel["kind_label"], "飞书机器人");
         assert_eq!(channel["configured"], true);
         let raw = serde_json::to_string(&response).unwrap();
-        assert!(!raw.contains("cli_x") && !raw.contains("sec"), "凭据明文不得出现在任何回包里");
+        assert!(
+            !raw.contains("cli_x") && !raw.contains("sec"),
+            "凭据明文不得出现在任何回包里"
+        );
     }
 
     #[test]
@@ -2476,22 +3052,40 @@ mod tests {
         seed_channel(&home, &chf, "feishu", true);
         let app = App::new();
         // 不完整凭据 = 拒绝（保留旧凭据语义不受影响）
-        let response = call(&app, &home, "msg_channel_upsert", json!({
-            "channel": { "id": "ch2", "kind": "qq", "name": "x", "enabled": false },
-            "credentials": { "app_id": "a", "app_secret": "" },
-        }));
+        let response = call(
+            &app,
+            &home,
+            "msg_channel_upsert",
+            json!({
+                "channel": { "id": "ch2", "kind": "qq", "name": "x", "enabled": false },
+                "credentials": { "app_id": "a", "app_secret": "" },
+            }),
+        );
         assert_eq!(err_code(&response), INVALID_PARAMS);
         // 未知渠道 = 拒绝
-        let response = call(&app, &home, "msg_channel_upsert", json!({
-            "channel": { "id": "ch3", "kind": "hack", "name": "x", "enabled": false },
-        }));
+        let response = call(
+            &app,
+            &home,
+            "msg_channel_upsert",
+            json!({
+                "channel": { "id": "ch3", "kind": "hack", "name": "x", "enabled": false },
+            }),
+        );
         assert_eq!(err_code(&response), INVALID_PARAMS);
         // 更新（无 credentials 参数）= 保留已存凭据
-        let response = call(&app, &home, "msg_channel_upsert", json!({
-            "channel": { "id": chf, "kind": "feishu", "name": "改名", "enabled": false },
-        }));
+        let response = call(
+            &app,
+            &home,
+            "msg_channel_upsert",
+            json!({
+                "channel": { "id": chf, "kind": "feishu", "name": "改名", "enabled": false },
+            }),
+        );
         assert_eq!(response["result"]["channels"][0]["name"], "改名");
-        assert_eq!(response["result"]["channels"][0]["configured"], true, "凭据保留");
+        assert_eq!(
+            response["result"]["channels"][0]["configured"], true,
+            "凭据保留"
+        );
         assert_eq!(response["result"]["channels"][0]["status"], "已停用");
     }
 
@@ -2502,8 +3096,17 @@ mod tests {
         let chf = uniq("chf");
         seed_channel(&home, &chf, "feishu", false);
         let app = App::new();
-        assert!(call(&app, &home, "msg_channel_delete", json!({ "id": chf }))["ok"].as_bool().unwrap());
-        assert!(call(&app, &home, "msg_channels", json!({}))["result"]["channels"].as_array().unwrap().is_empty());
+        assert!(
+            call(&app, &home, "msg_channel_delete", json!({ "id": chf }))["ok"]
+                .as_bool()
+                .unwrap()
+        );
+        assert!(
+            call(&app, &home, "msg_channels", json!({}))["result"]["channels"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
         let response = call(&app, &home, "msg_channel_delete", json!({ "id": "ghost" }));
         assert_eq!(err_code(&response), BUSINESS);
     }
@@ -2518,7 +3121,10 @@ mod tests {
         // 无本地假端点：凭据校验必然失败，但命令面返回结构化 {ok,message}（不炸、不挂）
         let response = call(&app, &home, "msg_channel_test", json!({ "id": chf }));
         let ok = response["result"]["ok"].as_bool();
-        let message = response["result"]["message"].as_str().unwrap_or("").to_string();
+        let message = response["result"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         assert!(ok.is_some(), "test 永远返回 ok/message 形状：{response}");
         assert!(!message.is_empty());
         let response = call(&app, &home, "msg_channel_test", json!({ "id": "ghost" }));
@@ -2532,19 +3138,49 @@ mod tests {
         let home = temp_dir("msg-cmd-inbound-home");
         let root = root_of(&dir);
         // 未授权 root 拒绝（B4）
-        let response = call(&app, &home, "msg_inbound_list", json!({ "root": "D:/elsewhere" }));
+        let response = call(
+            &app,
+            &home,
+            "msg_inbound_list",
+            json!({ "root": "D:/elsewhere" }),
+        );
         assert_eq!(err_code(&response), BUSINESS);
-        let response = call(&app, &home, "msg_reply", json!({ "root": "D:/elsewhere", "channel_id": "x", "conversation_id": 1, "text": "hi" }));
+        let response = call(
+            &app,
+            &home,
+            "msg_reply",
+            json!({ "root": "D:/elsewhere", "channel_id": "x", "conversation_id": 1, "text": "hi" }),
+        );
         assert_eq!(err_code(&response), BUSINESS);
         // 已授权但无数据 = 空清单
-        let response = call(&app, &home, "msg_inbound_list", json!({ "root": root, "limit": 10, "offset": 0 }));
+        let response = call(
+            &app,
+            &home,
+            "msg_inbound_list",
+            json!({ "root": root, "limit": 10, "offset": 0 }),
+        );
         assert!(response["result"].as_array().unwrap().is_empty());
         // 认领：首次 true、重复 false；未授权 root 拒绝
-        let response = call(&app, &home, "msg_inbound_claim", json!({ "root": root, "conversation_id": 42 }));
+        let response = call(
+            &app,
+            &home,
+            "msg_inbound_claim",
+            json!({ "root": root, "conversation_id": 42 }),
+        );
         assert_eq!(response["result"]["claimed"], true);
-        let response = call(&app, &home, "msg_inbound_claim", json!({ "root": root, "conversation_id": 42 }));
+        let response = call(
+            &app,
+            &home,
+            "msg_inbound_claim",
+            json!({ "root": root, "conversation_id": 42 }),
+        );
         assert_eq!(response["result"]["claimed"], false);
-        let response = call(&app, &home, "msg_inbound_claim", json!({ "root": "D:/elsewhere", "conversation_id": 1 }));
+        let response = call(
+            &app,
+            &home,
+            "msg_inbound_claim",
+            json!({ "root": "D:/elsewhere", "conversation_id": 1 }),
+        );
         assert_eq!(err_code(&response), BUSINESS);
     }
 
@@ -2553,8 +3189,17 @@ mod tests {
         let dir = temp_dir("msg-cmd-reply");
         let app = build_vault(&dir);
         let home = temp_dir("msg-cmd-reply-home");
-        let response = call(&app, &home, "msg_reply", json!({ "root": root_of(&dir), "channel_id": "no-such", "conversation_id": 999, "text": "hi" }));
-        assert_eq!(err_code(&response), BUSINESS, "未入库的会话回复明确报错：{response}");
+        let response = call(
+            &app,
+            &home,
+            "msg_reply",
+            json!({ "root": root_of(&dir), "channel_id": "no-such", "conversation_id": 999, "text": "hi" }),
+        );
+        assert_eq!(
+            err_code(&response),
+            BUSINESS,
+            "未入库的会话回复明确报错：{response}"
+        );
     }
 
     #[test]
@@ -2562,9 +3207,19 @@ mod tests {
         let dir = temp_dir("proto-auth");
         let app = build_vault(&dir);
         let home = temp_dir("proto-auth-home");
-        let response = call(&app, &home, "search", json!({ "root": "D:/not-granted", "query": "x" }));
+        let response = call(
+            &app,
+            &home,
+            "search",
+            json!({ "root": "D:/not-granted", "query": "x" }),
+        );
         assert_eq!(err_code(&response), BUSINESS);
-        assert!(response["err"]["message"].as_str().unwrap().contains("未授权"));
+        assert!(
+            response["err"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("未授权")
+        );
     }
 
     #[test]
@@ -2585,11 +3240,26 @@ mod tests {
         let app = build_vault(&dir);
         let home = temp_dir("page-notes-home");
         let root = root_of(&dir);
-        let response = call(&app, &home, "list_notes", json!({ "root": root, "limit": 2 }));
+        let response = call(
+            &app,
+            &home,
+            "list_notes",
+            json!({ "root": root, "limit": 2 }),
+        );
         assert_eq!(response["result"].as_array().unwrap().len(), 2);
-        let response = call(&app, &home, "list_notes", json!({ "root": root, "limit": 2, "offset": 2 }));
+        let response = call(
+            &app,
+            &home,
+            "list_notes",
+            json!({ "root": root, "limit": 2, "offset": 2 }),
+        );
         assert_eq!(response["result"].as_array().unwrap().len(), 2);
-        let response = call(&app, &home, "list_notes", json!({ "root": root, "limit": 2, "offset": 99 }));
+        let response = call(
+            &app,
+            &home,
+            "list_notes",
+            json!({ "root": root, "limit": 2, "offset": 99 }),
+        );
         assert_eq!(response["result"].as_array().unwrap().len(), 0);
         let response = call(&app, &home, "get_tags", json!({ "root": root, "limit": 1 }));
         assert_eq!(response["result"].as_array().unwrap().len(), 1);
@@ -2601,10 +3271,20 @@ mod tests {
         let app = build_vault(&dir);
         let home = temp_dir("search-hits-home");
         let root = root_of(&dir);
-        let response = call(&app, &home, "search", json!({ "root": root, "query": "语义检索" }));
+        let response = call(
+            &app,
+            &home,
+            "search",
+            json!({ "root": root, "query": "语义检索" }),
+        );
         let hits = response["result"].as_array().unwrap();
         assert!(!hits.is_empty(), "应命中 b.md（语义检索）");
-        let response = call(&app, &home, "get_local_graph", json!({ "root": root, "path": "a.md" }));
+        let response = call(
+            &app,
+            &home,
+            "get_local_graph",
+            json!({ "root": root, "path": "a.md" }),
+        );
         let sub = response["result"].as_object().unwrap();
         assert!(sub.get("nodes").is_some(), "已索引的笔记返回子图");
     }
@@ -2636,52 +3316,185 @@ mod tests {
         skills::set_pkg_src(pkg);
 
         // 未授权 root 拒绝
-        let denied = call(&app, &home, "skills_edit_copy", json!({ "root": "D:/not-granted", "id": "demo" }));
+        let denied = call(
+            &app,
+            &home,
+            "skills_edit_copy",
+            json!({ "root": "D:/not-granted", "id": "demo" }),
+        );
         assert_eq!(err_code(&denied), BUSINESS);
-        assert!(denied["err"]["message"].as_str().unwrap().contains("未授权"));
+        assert!(
+            denied["err"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("未授权")
+        );
 
         // copy → 幂等：改副本再 copy 不覆盖；清单三文件
-        let first = call(&app, &home, "skills_edit_copy", json!({ "root": root, "id": "demo" }));
-        assert!(first["result"].as_str().unwrap().contains(".nova"), "返回副本目录路径：{}", first["result"]);
+        let first = call(
+            &app,
+            &home,
+            "skills_edit_copy",
+            json!({ "root": root, "id": "demo" }),
+        );
+        assert!(
+            first["result"].as_str().unwrap().contains(".nova"),
+            "返回副本目录路径：{}",
+            first["result"]
+        );
         let copy = dir.join(".nova").join("skills").join("demo");
         std::fs::write(copy.join("SKILL.md"), "---\nname: 用户改版\n---\n").unwrap();
-        let again = call(&app, &home, "skills_edit_copy", json!({ "root": root, "id": "demo" }));
+        let again = call(
+            &app,
+            &home,
+            "skills_edit_copy",
+            json!({ "root": root, "id": "demo" }),
+        );
         assert_eq!(again["result"], first["result"], "已有副本直接返回同一路径");
-        let re_read = call(&app, &home, "skills_read_file", json!({ "root": root, "id": "demo", "rel": "SKILL.md" }));
-        assert!(re_read["result"].as_str().unwrap().contains("用户改版"), "副本改动未被覆盖");
-        let files = call(&app, &home, "skills_files", json!({ "root": root, "id": "demo" }))["result"]
-            .as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let re_read = call(
+            &app,
+            &home,
+            "skills_read_file",
+            json!({ "root": root, "id": "demo", "rel": "SKILL.md" }),
+        );
+        assert!(
+            re_read["result"].as_str().unwrap().contains("用户改版"),
+            "副本改动未被覆盖"
+        );
+        let files = call(
+            &app,
+            &home,
+            "skills_files",
+            json!({ "root": root, "id": "demo" }),
+        )["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect::<Vec<_>>();
         assert_eq!(files, ["SKILL.md", "manifest.json", "prompts/main.md"]);
 
         // 路径穿越拒绝（业务错误）；SKILL.md 缺 name 校验失败不落盘
-        let escape = call(&app, &home, "skills_write_file", json!({ "root": root, "id": "demo", "rel": "../evil.md", "content": "x" }));
+        let escape = call(
+            &app,
+            &home,
+            "skills_write_file",
+            json!({ "root": root, "id": "demo", "rel": "../evil.md", "content": "x" }),
+        );
         assert_eq!(err_code(&escape), BUSINESS);
-        let bad = call(&app, &home, "skills_write_file", json!({ "root": root, "id": "demo", "rel": "SKILL.md", "content": "没有 frontmatter" }));
+        let bad = call(
+            &app,
+            &home,
+            "skills_write_file",
+            json!({ "root": root, "id": "demo", "rel": "SKILL.md", "content": "没有 frontmatter" }),
+        );
         assert!(bad["err"]["message"].as_str().unwrap().contains("校验失败"));
-        let re_read = call(&app, &home, "skills_read_file", json!({ "root": root, "id": "demo", "rel": "SKILL.md" }));
-        assert!(re_read["result"].as_str().unwrap().contains("用户改版"), "副本改动未被覆盖");
+        let re_read = call(
+            &app,
+            &home,
+            "skills_read_file",
+            json!({ "root": root, "id": "demo", "rel": "SKILL.md" }),
+        );
+        assert!(
+            re_read["result"].as_str().unwrap().contains("用户改版"),
+            "副本改动未被覆盖"
+        );
 
         // 弃用副本：回落 skills/ 已装（生效者不再来自 vault_nova）；重删幂等成功
-        assert_eq!(call(&app, &home, "skills_discard_copy", json!({ "root": root, "id": "demo" }))["result"], Value::Null);
-        assert_eq!(call(&app, &home, "skills_discard_copy", json!({ "root": root, "id": "demo" }))["result"], Value::Null);
-        let list = call(&app, &home, "skills_list", json!({ "root": root }))["result"].as_object().unwrap().clone();
-        let rows = list["skills"].as_array().unwrap().iter().filter(|s| s["id"] == "demo").collect::<Vec<_>>();
+        assert_eq!(
+            call(
+                &app,
+                &home,
+                "skills_discard_copy",
+                json!({ "root": root, "id": "demo" })
+            )["result"],
+            Value::Null
+        );
+        assert_eq!(
+            call(
+                &app,
+                &home,
+                "skills_discard_copy",
+                json!({ "root": root, "id": "demo" })
+            )["result"],
+            Value::Null
+        );
+        let list = call(&app, &home, "skills_list", json!({ "root": root }))["result"]
+            .as_object()
+            .unwrap()
+            .clone();
+        let rows = list["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["id"] == "demo")
+            .collect::<Vec<_>>();
         assert_eq!(rows.len(), 1, "副本删干净，只剩已装：{:?}", rows);
         assert_eq!(rows[0]["origin"], "installed");
 
         // 有新版：包 2.0.0 > 已装 1.0.0，但无副本 = false；copy 后 = true
-        assert_eq!(call(&app, &home, "skills_newer_version", json!({ "root": root, "id": "demo" }))["result"], false);
-        call(&app, &home, "skills_edit_copy", json!({ "root": root, "id": "demo" }));
-        assert_eq!(call(&app, &home, "skills_newer_version", json!({ "root": root, "id": "demo" }))["result"], true);
-        call(&app, &home, "skills_discard_copy", json!({ "root": root, "id": "demo" }));
+        assert_eq!(
+            call(
+                &app,
+                &home,
+                "skills_newer_version",
+                json!({ "root": root, "id": "demo" })
+            )["result"],
+            false
+        );
+        call(
+            &app,
+            &home,
+            "skills_edit_copy",
+            json!({ "root": root, "id": "demo" }),
+        );
+        assert_eq!(
+            call(
+                &app,
+                &home,
+                "skills_newer_version",
+                json!({ "root": root, "id": "demo" })
+            )["result"],
+            true
+        );
+        call(
+            &app,
+            &home,
+            "skills_discard_copy",
+            json!({ "root": root, "id": "demo" }),
+        );
 
         // 新建技能：骨架即装载（vault_nova 源、enabled），重名自动后缀
-        let made = call(&app, &home, "skills_new", json!({ "root": root, "name": "周报助手", "description": "每周汇总" }));
+        let made = call(
+            &app,
+            &home,
+            "skills_new",
+            json!({ "root": root, "name": "周报助手", "description": "每周汇总" }),
+        );
         let new_id = made["result"].as_str().unwrap().to_string();
-        let list = call(&app, &home, "skills_list", json!({ "root": root }))["result"].as_object().unwrap().clone();
-        let row = list["skills"].as_array().unwrap().iter().find(|s| s["id"] == new_id.as_str()).unwrap();
-        assert_eq!((row["origin"].as_str().unwrap(), row["enabled"].as_bool().unwrap()), ("vault_nova", true));
-        let re_create = call(&app, &home, "skills_new", json!({ "root": root, "name": "周报助手", "description": "" }));
+        let list = call(&app, &home, "skills_list", json!({ "root": root }))["result"]
+            .as_object()
+            .unwrap()
+            .clone();
+        let row = list["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == new_id.as_str())
+            .unwrap();
+        assert_eq!(
+            (
+                row["origin"].as_str().unwrap(),
+                row["enabled"].as_bool().unwrap()
+            ),
+            ("vault_nova", true)
+        );
+        let re_create = call(
+            &app,
+            &home,
+            "skills_new",
+            json!({ "root": root, "name": "周报助手", "description": "" }),
+        );
         let second = re_create["result"].as_str().unwrap();
         assert_ne!(second, new_id, "撞名后缀化不报错");
     }
@@ -2697,21 +3510,49 @@ mod tests {
             "trigger": { "type": "webhook" },
             "nodes": [ { "id": "n1", "type": "webhook_trigger" } ]
         });
-        let wf = app.db().with(&root, |c| automation::create_workflow(c, &root, "契约工作流", def)).unwrap();
-        let raw: String = app.db().with_read(&root, |c| {
-            c.query_row("SELECT definition_json FROM workflows WHERE id = ?1", [&wf.id], |r| r.get(0)).map_err(|e| e.to_string())
-        }).unwrap();
-        let token = serde_json::from_str::<automation::WorkflowDef>(&raw).unwrap().trigger.token;
+        let wf = app
+            .db()
+            .with(&root, |c| {
+                automation::create_workflow(c, &root, "契约工作流", def)
+            })
+            .unwrap();
+        let raw: String = app
+            .db()
+            .with_read(&root, |c| {
+                c.query_row(
+                    "SELECT definition_json FROM workflows WHERE id = ?1",
+                    [&wf.id],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        let token = serde_json::from_str::<automation::WorkflowDef>(&raw)
+            .unwrap()
+            .trigger
+            .token;
         assert!(!token.is_empty(), "保存时自动生成 token");
 
-        let miss = call(&app, &home, "automation_webhook", json!({ "root": root, "token": "wrong", "body": {} }));
+        let miss = call(
+            &app,
+            &home,
+            "automation_webhook",
+            json!({ "root": root, "token": "wrong", "body": {} }),
+        );
         assert_eq!(miss["result"], Value::Null, "token 不命中 = null（壳 401）");
-        let hit = call(&app, &home, "automation_webhook", json!({ "root": root, "token": token, "body": { "a": 1 } }));
+        let hit = call(
+            &app,
+            &home,
+            "automation_webhook",
+            json!({ "root": root, "token": token, "body": { "a": 1 } }),
+        );
         let r = &hit["result"];
-        assert!(r.is_object(), "命中必须是 {{started:[...]}} 对象，不能是裸数组（T-98②）");
+        assert!(
+            r.is_object(),
+            "命中必须是 {{started:[...]}} 对象，不能是裸数组（T-98②）"
+        );
         assert_eq!(r["started"].as_array().map(Vec::len), Some(1));
     }
-
 
     #[test]
     fn get_tree_lists_one_level_at_a_time() {
@@ -2721,10 +3562,18 @@ mod tests {
         let root = root_of(&dir);
         let response = call(&app, &home, "get_tree", json!({ "root": root }));
         let nodes = response["result"].as_array().unwrap();
-        let sub = nodes.iter().find(|n| n["name"] == "sub").expect("根层应含 sub 目录");
+        let sub = nodes
+            .iter()
+            .find(|n| n["name"] == "sub")
+            .expect("根层应含 sub 目录");
         assert_eq!(sub["kind"], "dir");
         assert!(sub["children"].is_null(), "单层语义：目录不再递归展开");
-        let response = call(&app, &home, "get_tree", json!({ "root": root, "dir": "sub" }));
+        let response = call(
+            &app,
+            &home,
+            "get_tree",
+            json!({ "root": root, "dir": "sub" }),
+        );
         let nodes = response["result"].as_array().unwrap();
         assert_eq!(nodes.len(), 1);
         assert_eq!(nodes[0]["path"], "sub/n.md");
@@ -2738,16 +3587,40 @@ mod tests {
         let home = temp_dir("note-roundtrip-home");
         let root = root_of(&dir);
         // 空哈希 = 新建语义
-        let response = call(&app, &home, "save_note", json!({ "root": root, "path": "d.md", "content": "# 丁\n", "expected_hash": "" }));
-        assert!(response["ok"].as_bool().unwrap(), "新建应成功：{:?}", response["err"]);
-        let response = call(&app, &home, "read_note", json!({ "root": root, "path": "d.md" }));
+        let response = call(
+            &app,
+            &home,
+            "save_note",
+            json!({ "root": root, "path": "d.md", "content": "# 丁\n", "expected_hash": "" }),
+        );
+        assert!(
+            response["ok"].as_bool().unwrap(),
+            "新建应成功：{:?}",
+            response["err"]
+        );
+        let response = call(
+            &app,
+            &home,
+            "read_note",
+            json!({ "root": root, "path": "d.md" }),
+        );
         assert_eq!(response["result"]["content"], "# 丁\n");
         let hash = response["result"]["hash"].as_str().unwrap().to_string();
         // 正确哈希覆盖
-        let response = call(&app, &home, "save_note", json!({ "root": root, "path": "d.md", "content": "# 丁二\n", "expected_hash": hash }));
+        let response = call(
+            &app,
+            &home,
+            "save_note",
+            json!({ "root": root, "path": "d.md", "content": "# 丁二\n", "expected_hash": hash }),
+        );
         assert_eq!(response["result"]["conflict"], false);
         // 错误哈希 = 冲突
-        let response = call(&app, &home, "save_note", json!({ "root": root, "path": "d.md", "content": "# 丁三\n", "expected_hash": "stale" }));
+        let response = call(
+            &app,
+            &home,
+            "save_note",
+            json!({ "root": root, "path": "d.md", "content": "# 丁三\n", "expected_hash": "stale" }),
+        );
         assert_eq!(response["result"]["conflict"], true);
     }
 
@@ -2757,10 +3630,20 @@ mod tests {
         let app = build_vault(&dir);
         let home = temp_dir("create-note-home");
         let root = root_of(&dir);
-        let response = call(&app, &home, "create_note", json!({ "root": root, "kind": "page" }));
+        let response = call(
+            &app,
+            &home,
+            "create_note",
+            json!({ "root": root, "kind": "page" }),
+        );
         let path = response["result"]["path"].as_str().unwrap();
         assert!(path.starts_with("pages/"), "缺省 pages 文件夹：{path}");
-        let response = call(&app, &home, "journal_dates", json!({ "root": root, "year": 2026, "month": 12 }));
+        let response = call(
+            &app,
+            &home,
+            "journal_dates",
+            json!({ "root": root, "year": 2026, "month": 12 }),
+        );
         assert!(response["ok"].as_bool().unwrap());
     }
 
@@ -2770,16 +3653,52 @@ mod tests {
         let app = build_vault(&dir);
         let home = temp_dir("todo-rig-home");
         let root = root_of(&dir);
-        let response = call(&app, &home, "todo_create", json!({ "root": root, "text": "写冒烟", "due": "", "source": "manual" }));
+        let response = call(
+            &app,
+            &home,
+            "todo_create",
+            json!({ "root": root, "text": "写冒烟", "due": "", "source": "manual" }),
+        );
         let id = response["result"]["id"].as_i64().unwrap();
-        let response = call(&app, &home, "todo_set_state", json!({ "root": root, "id": id, "done": true }));
+        let response = call(
+            &app,
+            &home,
+            "todo_set_state",
+            json!({ "root": root, "id": id, "done": true }),
+        );
         assert!(response["ok"].as_bool().unwrap());
-        let response = call(&app, &home, "todo_list", json!({ "root": root, "limit": 50 }));
-        let done = response["result"].as_array().unwrap().iter().find(|t| t["id"].as_i64() == Some(id)).unwrap();
+        let response = call(
+            &app,
+            &home,
+            "todo_list",
+            json!({ "root": root, "limit": 50 }),
+        );
+        let done = response["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"].as_i64() == Some(id))
+            .unwrap();
         assert_eq!(done["done"], true);
-        call(&app, &home, "todo_delete", json!({ "root": root, "id": id }));
-        let response = call(&app, &home, "todo_list", json!({ "root": root, "limit": 50 }));
-        assert!(response["result"].as_array().unwrap().iter().all(|t| t["id"].as_i64() != Some(id)));
+        call(
+            &app,
+            &home,
+            "todo_delete",
+            json!({ "root": root, "id": id }),
+        );
+        let response = call(
+            &app,
+            &home,
+            "todo_list",
+            json!({ "root": root, "limit": 50 }),
+        );
+        assert!(
+            response["result"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|t| t["id"].as_i64() != Some(id))
+        );
     }
 
     #[test]
@@ -2787,8 +3706,17 @@ mod tests {
         let dir = temp_dir("settings-rig");
         let app = build_vault(&dir);
         let home = temp_dir("settings-rig-home");
-        let response = call(&app, &home, "set_settings", json!({ "settings": { "theme": "dark" } }));
-        assert!(response["ok"].as_bool().unwrap(), "保存应成功：{:?}", response["err"]);
+        let response = call(
+            &app,
+            &home,
+            "set_settings",
+            json!({ "settings": { "theme": "dark" } }),
+        );
+        assert!(
+            response["ok"].as_bool().unwrap(),
+            "保存应成功：{:?}",
+            response["err"]
+        );
         assert_eq!(response["result"]["theme"], "dark");
         let response = call(&app, &home, "get_settings", json!({}));
         assert_eq!(response["result"]["theme"], "dark");
@@ -2801,15 +3729,34 @@ mod tests {
         let app = build_vault(&dir);
         let home = temp_dir("lists-rig-home");
         let root = root_of(&dir);
-        for method in ["project_list", "task_list", "ai_conversations", "trash_list"] {
+        for method in [
+            "project_list",
+            "task_list",
+            "ai_conversations",
+            "trash_list",
+        ] {
             let response = call(&app, &home, method, json!({ "root": root, "limit": 10 }));
-            assert!(response["ok"].as_bool().unwrap(), "{method} 应成功：{:?}", response["err"]);
-            assert!(response["result"].as_array().is_some(), "{method} 返回数组形状");
+            assert!(
+                response["ok"].as_bool().unwrap(),
+                "{method} 应成功：{:?}",
+                response["err"]
+            );
+            assert!(
+                response["result"].as_array().is_some(),
+                "{method} 返回数组形状"
+            );
         }
         // open_vault：历史名单授权 → 打开成功（indexing 后台任务在测试进程内跑完无妨）
         let response = call(&app, &home, "open_vault", json!({ "root": root }));
-        assert!(response["ok"].as_bool().unwrap(), "open_vault 应成功：{:?}", response["err"]);
-        assert!(response["result"]["notes"].as_u64().unwrap() >= 3, "open 回传摘要带清单计数");
+        assert!(
+            response["ok"].as_bool().unwrap(),
+            "open_vault 应成功：{:?}",
+            response["err"]
+        );
+        assert!(
+            response["result"]["notes"].as_u64().unwrap() >= 3,
+            "open 回传摘要带清单计数"
+        );
     }
 
     #[test]
@@ -2829,35 +3776,107 @@ mod tests {
         // 证明别名路由进同一 handler；写类方法两次调用落库 id 不同，不比全量响应
         let shape = |r: &Value| json!({ "ok": r["ok"], "code": r["err"]["code"] });
         let cases: &[(&str, &str, Value)] = &[
-            ("ai_stream", "ai_stream_authed", json!({ "root": root, "kind": "write", "messages": [{ "role": "user", "content": "x" }], "stream_key": 7 })),
-            ("search", "ai_search_notes_authed", json!({ "root": root, "query": "语义检索" })),
-            ("ai_retrieve", "ai_retrieve_authed", json!({ "root": root, "query": "语义检索" })),
-            ("ai_conversations", "ai_conversations_authed", json!({ "root": root })),
-            ("ai_messages", "ai_messages_authed", json!({ "root": root, "conversation_id": -1 })),
-            ("ai_chat_prepare", "ai_chat_prepare_authed", json!({ "root": root, "question": "问" })),
-            ("ai_chat_save", "ai_chat_save_authed", json!({ "root": root, "question": "问", "answer": "答", "hits": [] })),
-            ("ai_delete_conversation", "ai_delete_conversation_authed", json!({ "root": root, "conversation_id": -1 })),
-            ("ai_fork_conversation", "ai_fork_conversation_authed", json!({ "root": root, "conversation_id": -1 })),
-            ("ai_compact_conversation", "ai_compact_conversation_authed", json!({ "root": root, "conversation_id": -1 })),
-            ("ai_rename_conversation", "ai_rename_conversation_authed", json!({ "root": root, "conversation_id": -1, "title": "改名" })),
-            ("ai_delete_message", "ai_delete_message_authed", json!({ "root": root, "conversation_id": -1, "message_id": -1 })),
-            ("todo_create", "ai_create_todo_authed", json!({ "root": root, "text": "别名建待办", "due": "", "source": "ai" })),
+            (
+                "ai_stream",
+                "ai_stream_authed",
+                json!({ "root": root, "kind": "write", "messages": [{ "role": "user", "content": "x" }], "stream_key": 7 }),
+            ),
+            (
+                "search",
+                "ai_search_notes_authed",
+                json!({ "root": root, "query": "语义检索" }),
+            ),
+            (
+                "ai_retrieve",
+                "ai_retrieve_authed",
+                json!({ "root": root, "query": "语义检索" }),
+            ),
+            (
+                "ai_conversations",
+                "ai_conversations_authed",
+                json!({ "root": root }),
+            ),
+            (
+                "ai_messages",
+                "ai_messages_authed",
+                json!({ "root": root, "conversation_id": -1 }),
+            ),
+            (
+                "ai_chat_prepare",
+                "ai_chat_prepare_authed",
+                json!({ "root": root, "question": "问" }),
+            ),
+            (
+                "ai_chat_save",
+                "ai_chat_save_authed",
+                json!({ "root": root, "question": "问", "answer": "答", "hits": [] }),
+            ),
+            (
+                "ai_delete_conversation",
+                "ai_delete_conversation_authed",
+                json!({ "root": root, "conversation_id": -1 }),
+            ),
+            (
+                "ai_fork_conversation",
+                "ai_fork_conversation_authed",
+                json!({ "root": root, "conversation_id": -1 }),
+            ),
+            (
+                "ai_compact_conversation",
+                "ai_compact_conversation_authed",
+                json!({ "root": root, "conversation_id": -1 }),
+            ),
+            (
+                "ai_rename_conversation",
+                "ai_rename_conversation_authed",
+                json!({ "root": root, "conversation_id": -1, "title": "改名" }),
+            ),
+            (
+                "ai_delete_message",
+                "ai_delete_message_authed",
+                json!({ "root": root, "conversation_id": -1, "message_id": -1 }),
+            ),
+            (
+                "todo_create",
+                "ai_create_todo_authed",
+                json!({ "root": root, "text": "别名建待办", "due": "", "source": "ai" }),
+            ),
         ];
         for (base, alias, params) in cases {
             let via_base = call(&app, &home, base, params.clone());
             let via_alias = call(&app, &home, alias, params.clone());
-            assert_eq!(shape(&via_base), shape(&via_alias), "{alias} 与 {base} 分类不一致：{:?} vs {:?}", via_base["err"], via_alias["err"]);
+            assert_eq!(
+                shape(&via_base),
+                shape(&via_alias),
+                "{alias} 与 {base} 分类不一致：{:?} vs {:?}",
+                via_base["err"],
+                via_alias["err"]
+            );
             // 纯读面再比全量响应（同参同果）
-            if matches!(*base, "search" | "ai_conversations" | "ai_messages" | "ai_retrieve") {
+            if matches!(
+                *base,
+                "search" | "ai_conversations" | "ai_messages" | "ai_retrieve"
+            ) {
                 assert_eq!(via_base, via_alias, "{alias} 读面应与 {base} 同果");
             }
         }
         // 待办别名真建一条（写面功能探针）
-        let response = call(&app, &home, "ai_create_todo_authed", json!({ "root": root, "text": "别名建待办", "due": "", "source": "ai" }));
+        let response = call(
+            &app,
+            &home,
+            "ai_create_todo_authed",
+            json!({ "root": root, "text": "别名建待办", "due": "", "source": "ai" }),
+        );
         assert!(response["ok"].as_bool().unwrap(), "{:?}", response["err"]);
         let id = response["result"]["id"].as_i64().unwrap();
         let response = call(&app, &home, "todo_list", json!({ "root": root }));
-        assert!(response["result"].as_array().unwrap().iter().any(|t| t["id"].as_i64() == Some(id)));
+        assert!(
+            response["result"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["id"].as_i64() == Some(id))
+        );
     }
 
     #[test]
@@ -2865,7 +3884,12 @@ mod tests {
         let dir = temp_dir("relay-rig");
         let app = build_vault(&dir);
         let home = temp_dir("relay-rig-home");
-        let response = call(&app, &home, "ai_relay", json!({ "profile": "default", "path": "file:///C:/windows", "body": "{}", "stream_key": 1 }));
+        let response = call(
+            &app,
+            &home,
+            "ai_relay",
+            json!({ "profile": "default", "path": "file:///C:/windows", "body": "{}", "stream_key": 1 }),
+        );
         assert_eq!(err_code(&response), BUSINESS, "中继路径闸门拒绝，不触网");
     }
 
@@ -2875,13 +3899,31 @@ mod tests {
         let app = build_vault(&dir);
         let home = temp_dir("ai-chat-rig-home");
         let root = root_of(&dir);
-        let conversation_id = app.db().with(&root, |c| ai::conversation_new(c, &root, "冒烟会话", None)).unwrap();
-        let response = call(&app, &home, "ai_messages", json!({ "root": root, "conversation_id": conversation_id }));
+        let conversation_id = app
+            .db()
+            .with(&root, |c| ai::conversation_new(c, &root, "冒烟会话", None))
+            .unwrap();
+        let response = call(
+            &app,
+            &home,
+            "ai_messages",
+            json!({ "root": root, "conversation_id": conversation_id }),
+        );
         assert!(response["ok"].as_bool().unwrap());
         assert_eq!(response["result"].as_array().unwrap().len(), 0);
-        let response = call(&app, &home, "ai_rename_conversation", json!({ "root": root, "conversation_id": conversation_id, "title": "改名" }));
+        let response = call(
+            &app,
+            &home,
+            "ai_rename_conversation",
+            json!({ "root": root, "conversation_id": conversation_id, "title": "改名" }),
+        );
         assert!(response["ok"].as_bool().unwrap());
-        let response = call(&app, &home, "ai_delete_conversation", json!({ "root": root, "conversation_id": conversation_id }));
+        let response = call(
+            &app,
+            &home,
+            "ai_delete_conversation",
+            json!({ "root": root, "conversation_id": conversation_id }),
+        );
         assert!(response["ok"].as_bool().unwrap());
     }
     /// B4 回归锁（sidecar 面，state.rs 同名锁的注册表半边）：凡解析 root 参数的 handler
@@ -2889,14 +3931,19 @@ mod tests {
     /// 仅壳可调，桌面壳在 ipcMain 拦截 renderer 直调）。
     #[test]
     fn every_root_param_handler_authorizes() {
-        let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/nova-core/dispatch.rs")).unwrap();
+        let src = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/nova-core/dispatch.rs"),
+        )
+        .unwrap();
         for seg in src.split("\nfn ") {
             let name = seg.lines().next().unwrap_or("");
             if !seg.contains("param_str(p, \"root\")") && !seg.contains("&save.root") {
                 continue;
             }
             assert!(
-                seg.contains("authorize(app") || seg.contains("authorize_open(&root)") || seg.contains("set_picked"),
+                seg.contains("authorize(app")
+                    || seg.contains("authorize_open(&root)")
+                    || seg.contains("set_picked"),
                 "handler 解析了 root 但未校验授权：{name}"
             );
         }
@@ -2906,13 +3953,27 @@ mod tests {
     fn ai_authed_aliases_are_registered() {
         // ai/mod.rs 的 13 个带 root 命令全部经本表 `_authed` 原名直达（壳零翻译合同）
         for cmd in [
-            "ai_index_authed", "ai_retrieve_authed", "ai_stream_authed",
-            "ai_conversations_authed", "ai_messages_authed", "ai_delete_conversation_authed",
-            "ai_fork_conversation_authed", "ai_compact_conversation_authed", "ai_rename_conversation_authed",
-            "ai_delete_message_authed", "ai_chat_prepare_authed", "ai_chat_save_authed",
-            "ai_search_notes_authed", "ai_create_todo_authed",
+            "ai_index_authed",
+            "ai_retrieve_authed",
+            "ai_stream_authed",
+            "ai_conversations_authed",
+            "ai_messages_authed",
+            "ai_delete_conversation_authed",
+            "ai_fork_conversation_authed",
+            "ai_compact_conversation_authed",
+            "ai_rename_conversation_authed",
+            "ai_delete_message_authed",
+            "ai_chat_prepare_authed",
+            "ai_chat_save_authed",
+            "ai_search_notes_authed",
+            "ai_create_todo_authed",
         ] {
-            assert!(src_of_table().iter().any(|l| l.contains(&format!("put(\"{cmd}\""))), "缺注册：{cmd}");
+            assert!(
+                src_of_table()
+                    .iter()
+                    .any(|l| l.contains(&format!("put(\"{cmd}\""))),
+                "缺注册：{cmd}"
+            );
         }
     }
 
@@ -2920,10 +3981,19 @@ mod tests {
     fn account_recovery_commands_are_registered() {
         // T-86 免登录解绑/找回/邮箱验证五个免登录命令全部入表（壳零翻译合同）
         for (cmd, params) in [
-            ("account_unbind_request", json!({ "email": "a@b.c", "device_id": "d" })),
-            ("account_unbind_confirm", json!({ "email": "a@b.c", "device_id": "d", "code": "654321" })),
+            (
+                "account_unbind_request",
+                json!({ "email": "a@b.c", "device_id": "d" }),
+            ),
+            (
+                "account_unbind_confirm",
+                json!({ "email": "a@b.c", "device_id": "d", "code": "654321" }),
+            ),
             ("account_recover_request", json!({ "email": "a@b.c" })),
-            ("account_recover_confirm", json!({ "token": "t", "new_password": "pw123456" })),
+            (
+                "account_recover_confirm",
+                json!({ "token": "t", "new_password": "pw123456" }),
+            ),
             ("account_verify_email", json!({ "token": "t" })),
         ] {
             let app = App::new();
@@ -2934,8 +4004,14 @@ mod tests {
     }
 
     fn src_of_table() -> Vec<String> {
-        let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/nova-core/dispatch.rs")).unwrap();
-        src.lines().skip_while(|l| !l.contains("fn build_table")).take_while(|l| l.trim() != "t").map(str::to_string).collect()
+        let src = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/nova-core/dispatch.rs"),
+        )
+        .unwrap();
+        src.lines()
+            .skip_while(|l| !l.contains("fn build_table"))
+            .take_while(|l| l.trim() != "t")
+            .map(str::to_string)
+            .collect()
     }
-
 }
