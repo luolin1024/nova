@@ -1,0 +1,91 @@
+"b/docs/review/2026-12-14-T114-/347/273/210/351/252/214.md"
+  b1b25a60e2d6ab0f 1-19
+app/src-tauri/src/agent_gateway.rs
+  b1b25a60e2d6ab0f 1-4,13,38-56,138-147,150,152-153,163-167,181-190,234-248,261,280-299,306-342,569-577,587,706-710,712-716,743-746,769-848,862-864,869-916,969-974,1129,1141,1188,1206
+app/src-tauri/src/agent_task.rs
+  b1b25a60e2d6ab0f 88-90,98-100,111,115,133-134,144,147,173-174,178,291,320,339,359,376,390-391,393,401-402
+app/src-tauri/src/ai/mod.rs
+  b1b25a60e2d6ab0f 253,258,307-308,322-331,336-337,359-362,365,394-403,408,413-416,678-680,1549,1576-1581,1944,1956,1962,1993-1995,2022,2049,2066,2081,2093,2095,2098-2114
+app/src-tauri/src/db.rs
+  b1b25a60e2d6ab0f 500-502,529,531
+app/src-tauri/src/nova-core/dispatch.rs
+  b1b25a60e2d6ab0f 608-616,1196-1197,1204-1224,1958,2064,2582
+app/src-tauri/src/orchestrator.rs
+  b1b25a60e2d6ab0f 1433-1434
+app/src-tauri/src/settings.rs
+  b1b25a60e2d6ab0f 116-121,289-291,339-358,772-798
+app/src/App.tsx
+  b1b25a60e2d6ab0f 959
+app/src/components/AIPanel.tsx
+  b1b25a60e2d6ab0f 6,8,155-158,214,370,686-687,826-892,898-903,981-983,1215-1218,1530-1563,1572,1987,2000,2008,2042,2177-2185
+app/src/components/ResearchCard.tsx
+  b1b25a60e2d6ab0f 102
+app/src/components/settings/AgentsSection.tsx
+  b1b25a60e2d6ab0f 1-112
+app/src/components/SettingsDialog.tsx
+  b1b25a60e2d6ab0f 11,51,457,493-495
+app/src/lib/agentTasks.test.ts
+  b1b25a60e2d6ab0f 4-32,34-36,122-152
+app/src/lib/agentTasks.ts
+  b1b25a60e2d6ab0f 3,10-38,45,95-120
+app/src/lib/aiPanel.ts
+  b1b25a60e2d6ab0f 61-62
+app/src/lib/backend.ts
+  b1b25a60e2d6ab0f 216-233,320,446-447,1040-1041,1518-1520,1560-1561,1654,1893-1895,1900,2237-2239,2241,2248-2258
+app/src/lib/generated/AgentFound.ts
+  b1b25a60e2d6ab0f 1-22
+app/src/lib/generated/AiConnection.ts
+  b1b25a60e2d6ab0f 1-13
+app/src/lib/generated/AiModelEntry.ts
+  b1b25a60e2d6ab0f 1-23
+app/src/lib/generated/AiProfile.ts
+  b1b25a60e2d6ab0f 4-7
+app/src/lib/generated/AppSettings.ts
+  b1b25a60e2d6ab0f 3-5,108-109
+app/src/lib/piRuntime.ts
+  b1b25a60e2d6ab0f 57-58,118-122,324-325,429
+app/src/lib/settingsGroups.test.ts
+  b1b25a60e2d6ab0f 5
+app/src/lib/settingsGroups.ts
+  b1b25a60e2d6ab0f 12-13
+app/src/lib/store.ts
+  b1b25a60e2d6ab0f 91-93,102-103,106,1128-1134,1747,1877-1887
+app/src/plugins/official.projects/ProjectsView.tsx
+  b1b25a60e2d6ab0f 1523
+TASKS.md
+  b1b25a60e2d6ab0f 135-136
+verify/archive/run-c2-ui-1214/a4-retest.mjs
+  b1b25a60e2d6ab0f 1-126
+verify/archive/run-c2-ui-1214/c2ui.mjs
+  b1b25a60e2d6ab0f 1-336
+verify/archive/run-c2-ui-1214/report-a4.json
+  b1b25a60e2d6ab0f 1-22
+verify/archive/run-c2-ui-1214/report.json
+  b1b25a60e2d6ab0f 1-147
+verify/archive/run-c2-ui-1214/REPORT.md
+  b1b25a60e2d6ab0f 1-108
+verify/archive/run-c2-ui-1214/uiux-c2.mjs
+  b1b25a60e2d6ab0f 1-180
+verify/archive/run-c2-ui-1214/UIUX.md
+  b1b25a60e2d6ab0f 1-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "4e3dfd0f3652d700d4dd67d4045068a880760ed2",
+  "prompts": {
+    "b1b25a60e2d6ab0f": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27201-7be7-74cf-8aff-70c84a22419d",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2011,
+      "total_deletions": 0,
+      "accepted_lines": 2011,
+      "overriden_lines": 0
+    }
+  }
+}
