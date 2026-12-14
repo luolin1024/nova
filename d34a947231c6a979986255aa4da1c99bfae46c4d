@@ -1,0 +1,41 @@
+app/src-tauri/src/agent_gateway.rs
+  a39821b2995d4dce 2,35-36,118-120,123,125,161-176,186,189-199,221-239,370-462,580,609,616,656,661-662,673-696,784-851
+app/src-tauri/src/agent_task.rs
+  a39821b2995d4dce 3-4,7,77,79,85,88-95,103-104,113-115,137-144,244,391-392,394,398-405
+app/src-tauri/src/automation.rs
+  a39821b2995d4dce 77-83,85
+app/src-tauri/src/db.rs
+  a39821b2995d4dce 412-415,483-495,519-520,522,1295-1296,1304,1307-1313,1315,1320,1323-1324,1326,1329,1483,1486
+app/src-tauri/src/graph.rs
+  a39821b2995d4dce 22-25,40-51,54-58,61,63-71,95,321,324-329,331,334-338,353,541-567
+app/src-tauri/src/nova-core/dispatch.rs
+  a39821b2995d4dce 38-39,199,2351,2356
+app/src-tauri/src/search.rs
+  a39821b2995d4dce 24-27,66-69,71-72,74-80,84-87,112-119,124,130-133,137-145,154,231-240,495,497-498,574-605
+app/src/lib/backend.ts
+  a39821b2995d4dce 1451,1453
+app/src/lib/store.ts
+  a39821b2995d4dce 1255,1756,1762
+app/src/lib/tabLayout.ts
+  a39821b2995d4dce 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "d34a947231c6a979986255aa4da1c99bfae46c4d",
+  "prompts": {
+    "a39821b2995d4dce": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27201-7be7-74cf-8aff-70c84a22419d",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 504,
+      "total_deletions": 0,
+      "accepted_lines": 504,
+      "overriden_lines": 0
+    }
+  }
+}
