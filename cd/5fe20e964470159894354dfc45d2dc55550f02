@@ -1,0 +1,179 @@
+app/src-tauri/src/ai/local.rs
+  7bc234cdb1fe1cec 60-72,412-423
+app/src-tauri/src/ai/provider.rs
+  7bc234cdb1fe1cec 3,254-260,349,615-616,776-777
+app/src-tauri/src/ai/relay.rs
+  7bc234cdb1fe1cec 94-98,122-127,220,223-231,233-236,290,778-780,815-843,1034
+app/src-tauri/src/ai/research.rs
+  7bc234cdb1fe1cec 595,603,610,615
+app/src-tauri/src/automation.rs
+  7bc234cdb1fe1cec 3165-3222
+app/src-tauri/src/db.rs
+  7bc234cdb1fe1cec 519-531,562-563,565
+app/src-tauri/src/index.rs
+  7bc234cdb1fe1cec 821-823,869,1198-1224
+app/src-tauri/src/notes.rs
+  7bc234cdb1fe1cec 226-235,359-370
+app/src-tauri/src/nova-core/dispatch.rs
+  7bc234cdb1fe1cec 446-452,808-810,821-834,2538-2547,2844,2875,3043,3872-3946,4260-4307
+app/src-tauri/src/todo.rs
+  7bc234cdb1fe1cec 4-5,26,165-166,178-180,209,233,237-245,247-258,265-288,312,314,323-337,363-557
+app/src-tauri/src/vault.rs
+  7bc234cdb1fe1cec 1304-1305,1328-1329
+app/src/App.tsx
+  7bc234cdb1fe1cec 78,160,544,712-713,715,717,724,1306,1648,1812,1876
+app/src/components/AIPanel.tsx
+  7bc234cdb1fe1cec 9,14,47-49,233-247,306-316,400,1254-1262,1539,1681,1686,1689,2049
+app/src/components/FileTree.tsx
+  7bc234cdb1fe1cec 673,677,679,877
+app/src/components/GraphView.tsx
+  7bc234cdb1fe1cec 533-535
+app/src/components/MarkdownEditor.tsx
+  7bc234cdb1fe1cec 1013-1054,1179-1183,1203-1204
+app/src/components/Ribbon.tsx
+  7bc234cdb1fe1cec 100-102,134-147,185-186
+app/src/components/settings/AgentsSection.tsx
+  7bc234cdb1fe1cec 15
+app/src/components/settings/AiSection.tsx
+  7bc234cdb1fe1cec 3,19-20,85-88,91-93,99-105,123,126-137,336-340,343-344,346,358-402
+app/src/components/SettingsDialog.tsx
+  7bc234cdb1fe1cec 28-30,66,113,184-195,365
+app/src/components/TodosView.tsx
+  7bc234cdb1fe1cec 1,3-5,20-38,43-235,237,254-258,270-277,280,282-283,285,292-293,315-326,343-455,457-460,467-474,476,518-586,589-593,595,598-617
+app/src/lib/aiPanel.test.ts
+  7bc234cdb1fe1cec 4-14
+app/src/lib/aiPanel.ts
+  7bc234cdb1fe1cec 106-119
+app/src/lib/backend.ts
+  7bc234cdb1fe1cec 896-903,1370-1374,1394-1399,1443,1449-1458,1462,1468-1469,1476,2007-2012
+app/src/lib/orchestrator.test.ts
+  7bc234cdb1fe1cec 109,139,157,176
+app/src/lib/orchestrator.ts
+  7bc234cdb1fe1cec 60-61,111
+app/src/lib/piRuntime.test.ts
+  7bc234cdb1fe1cec 125,208-228,259
+app/src/lib/piRuntime.ts
+  7bc234cdb1fe1cec 300-302,416-418,484,523
+app/src/lib/research.test.ts
+  7bc234cdb1fe1cec 18,21-30
+app/src/lib/research.ts
+  7bc234cdb1fe1cec 170-172,207,214,289
+app/src/lib/settingsGroups.test.ts
+  7bc234cdb1fe1cec 6,36-49
+app/src/lib/settingsGroups.ts
+  7bc234cdb1fe1cec 11,13,15-18,26-27
+app/src/lib/store.test.ts
+  7bc234cdb1fe1cec 701-736
+app/src/lib/store.ts
+  7bc234cdb1fe1cec 5,10,44,78-85,88-89,162-163,213-214,241-243,307,329,480-483,848,1024-1031,1506-1538,1564-1577,1611-1615,1644-1645,1648-1654,1819-1821,1826-1827
+app/src/lib/tabUi.test.ts
+  7bc234cdb1fe1cec 1-96
+app/src/lib/todos.test.ts
+  7bc234cdb1fe1cec 4-19,28-35,43-59
+app/src/lib/todos.ts
+  7bc234cdb1fe1cec 7-32,43-84
+app/src/lib/webStore.test.ts
+  7bc234cdb1fe1cec 70-81
+app/src/plugins/official.projects/RunPanel.tsx
+  7bc234cdb1fe1cec 107-108,115
+app/src/styles/editor.css
+  7bc234cdb1fe1cec 768-780
+CONTEXT.md
+  7bc234cdb1fe1cec 53
+desktop/build/installer.nsh
+  7bc234cdb1fe1cec 2-3,14,16-18
+desktop/electron-builder.yml
+  7bc234cdb1fe1cec 45-47,69-70
+desktop/package.json
+  7bc234cdb1fe1cec 12,25
+desktop/pnpm-lock.yaml
+  7bc234cdb1fe1cec 33-35,1360-1363,3093-3094
+desktop/README.md
+  7bc234cdb1fe1cec 32-33
+desktop/scripts/generate-icons.mjs
+  7bc234cdb1fe1cec 1-275
+desktop/src/main/automationWebhook.test.ts
+  7bc234cdb1fe1cec 9,104-117
+desktop/src/main/automationWebhook.ts
+  7bc234cdb1fe1cec 15-21
+desktop/src/main/browser.ts
+  7bc234cdb1fe1cec 175
+desktop/src/main/loopback.ts
+  7bc234cdb1fe1cec 1-2,14-18,48-67,77,79-85,87-97,100,117-120,122-123
+desktop/src/main/sidecar.test.ts
+  7bc234cdb1fe1cec 2-4,39-112
+desktop/src/main/sidecar.ts
+  7bc234cdb1fe1cec 19,30-31,66,95,148-152,183,186-189,196-202,214,248-249
+TASKS.md
+  7bc234cdb1fe1cec 40-53
+verify/archive/2026-12-16-w1fix3-orphan-probe/probe-out.json
+  7bc234cdb1fe1cec 1-293
+verify/archive/2026-12-16-w1fix3-orphan-probe/probe.cjs
+  7bc234cdb1fe1cec 1-114
+verify/e2e/functest-w123.spec.ts
+  7bc234cdb1fe1cec 1-1185
+verify/e2e/functest-w5.spec.ts
+  7bc234cdb1fe1cec 1-375
+verify/e2e/helpers.ts
+  7bc234cdb1fe1cec 54-68
+verify/e2e/probe-s11-close.spec.ts
+  7bc234cdb1fe1cec 6,17
+verify/e2e/probe-s11-two.spec.ts
+  7bc234cdb1fe1cec 6,17
+verify/e2e/probe-s13-viewswitch.spec.ts
+  7bc234cdb1fe1cec 7,25
+verify/e2e/s10-orchestrator.spec.ts
+  7bc234cdb1fe1cec 6,34
+verify/e2e/s11-agent-gateway.spec.ts
+  7bc234cdb1fe1cec 8,210,267
+verify/e2e/s12-automation.spec.ts
+  7bc234cdb1fe1cec 8,50
+verify/e2e/s13-learning.spec.ts
+  7bc234cdb1fe1cec 6,74
+verify/e2e/s15-chat-review.spec.ts
+  7bc234cdb1fe1cec 7,31,122,254
+verify/e2e/s16-review-notes.spec.ts
+  7bc234cdb1fe1cec 6,36
+verify/e2e/s20-chat-destination.spec.ts
+  7bc234cdb1fe1cec 9,28,106
+verify/e2e/s21-link-landing.spec.ts
+  7bc234cdb1fe1cec 8,33
+verify/e2e/s23-work-modes.spec.ts
+  7bc234cdb1fe1cec 11,38,53,58,78-79,92-93,183,293,309,312
+verify/e2e/s24-link-routing.spec.ts
+  7bc234cdb1fe1cec 8,37
+verify/e2e/s30-image-menu.spec.ts
+  7bc234cdb1fe1cec 8,28
+verify/e2e/s31-update.spec.ts
+  7bc234cdb1fe1cec 8,34
+verify/e2e/s4-ai-gateway.spec.ts
+  7bc234cdb1fe1cec 7,40
+verify/e2e/s5-research.spec.ts
+  7bc234cdb1fe1cec 5,19
+verify/e2e/s6-skills-slash.spec.ts
+  7bc234cdb1fe1cec 5,23
+verify/e2e/s8-restart-recovery.spec.ts
+  7bc234cdb1fe1cec 5,23
+verify/e2e/s9-projects.spec.ts
+  7bc234cdb1fe1cec 6,67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "cd5fe20e964470159894354dfc45d2dc55550f02",
+  "prompts": {
+    "7bc234cdb1fe1cec": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2797f-67d9-7264-9bf8-2b41143bdbcc",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 4404,
+      "total_deletions": 0,
+      "accepted_lines": 4404,
+      "overriden_lines": 0
+    }
+  }
+}
