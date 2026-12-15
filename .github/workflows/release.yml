@@ -155,18 +155,8 @@ jobs:
       # （build.9/10 半截、build.19 僵死、v0.1.0 空壳），发布改由下一步 gh CLI 显式承载
       # （可重试、可校验、产物三件套原子性由 ensure-assets 兜底）。
       # T-127：mac 无 Apple 证书 → 显式关证书自动发现走 unsigned（用户首开右键放行）
-      # run100 实证 linux Package 静默 exit 1 无法匿名读日志 → 失败时把真实报错尾注为
-      # ::error:: 注释（run 页匿名可读），两轮内定位真凶后可撤
       - name: Package (no publish)
-        run: |
-          set +e
-          DEBUG=electron-builder pnpm --dir desktop exec electron-builder --${{ matrix.pkg }} --publish never 2>&1 | tee pkg-tail.log
-          CODE=${PIPESTATUS[0]}
-          if [ "$CODE" -ne 0 ]; then
-            echo "exit=$CODE — 尾部报错注入注释:"
-            tail -c 60000 pkg-tail.log | grep -aE '⨯|failedTask|Error:|error' | tail -30 | while IFS= read -r l; do echo "::error::${l:0:180}"; done
-            exit "$CODE"
-          fi
+        run: pnpm --dir desktop exec electron-builder --${{ matrix.pkg }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
