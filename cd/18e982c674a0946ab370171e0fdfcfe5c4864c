@@ -1,3 +1,7 @@
+.github/workflows/release.yml
+  9bf33755b6b0a179 59-60,163-164,240-241,250-270
+desktop/electron-builder.yml
+  9bf33755b6b0a179 66-69
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -15,6 +19,19 @@
       "total_additions": 0,
       "total_deletions": 298,
       "accepted_lines": 796,
+      "overriden_lines": 0
+    },
+    "9bf33755b6b0a179": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2775b-c048-77fa-b345-8478b6a63cba",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 31,
+      "total_deletions": 0,
+      "accepted_lines": 31,
       "overriden_lines": 0
     }
   }
