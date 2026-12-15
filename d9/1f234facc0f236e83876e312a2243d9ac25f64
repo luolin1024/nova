@@ -1,0 +1,171 @@
+"b/docs/adr/ADR-062-/346/262/231/347/256/261/346/217/222/344/273/266/345/256/277/344/270/273/344/273/243/346/211/247/350/241/214/347/275/221/347/273/234/346/241/245.md"
+  820e48e7e9610fa1 1-45
+app/src-tauri/resources/official-plugins/webdav/entry.js
+  820e48e7e9610fa1 24,43-51
+app/src-tauri/resources/official-plugins/webdav/manifest.json
+  820e48e7e9610fa1 3-4
+app/src-tauri/resources/official-plugins/webdav/style.css
+  820e48e7e9610fa1 17-19
+app/src-tauri/resources/plugins-available/hub/entry.js
+  820e48e7e9610fa1 1-191
+app/src-tauri/resources/plugins-available/hub/manifest.json
+  820e48e7e9610fa1 1-7
+app/src-tauri/resources/plugins-available/hub/style.css
+  820e48e7e9610fa1 1-26
+app/src-tauri/resources/plugins-available/picgo/entry.js
+  820e48e7e9610fa1 1-64
+app/src-tauri/resources/plugins-available/picgo/manifest.json
+  820e48e7e9610fa1 1-7
+app/src-tauri/resources/plugins-available/picgo/style.css
+  820e48e7e9610fa1 1-13
+app/src-tauri/src/account.rs
+  820e48e7e9610fa1 44-61,65-68,96-115,123-132,201-213,494-522
+app/src-tauri/src/agent_gateway.rs
+  820e48e7e9610fa1 83-85,95-96,186-196,277-278,426-427,434-440,773,902,920-932,995,1030-1036
+app/src-tauri/src/agent_task.rs
+  820e48e7e9610fa1 51-53,102-105,116-124,129-144,160,177,203-217,231-239,259,271,443-444,446,454,458-501
+app/src-tauri/src/ai/mod.rs
+  820e48e7e9610fa1 33-34,50,54-56,65,85,94,101,804-806,840-842,911-913,930-975,1020,1438,1738,1744-1745,1756,1761,1764,1780,1816,1830,1842-1843,1845,2189-2190
+app/src-tauri/src/ai/provider.rs
+  820e48e7e9610fa1 234,239,246,579,742,783,785-788,795,829,832
+app/src-tauri/src/ai/relay.rs
+  820e48e7e9610fa1 7,128,737
+app/src-tauri/src/cloud_sync.rs
+  820e48e7e9610fa1 94-110,115,120-194,387-425
+app/src-tauri/src/db.rs
+  820e48e7e9610fa1 9,516-518,547-548,550,720-737,818-855
+app/src-tauri/src/hub.rs
+  820e48e7e9610fa1 1-125
+app/src-tauri/src/lib.rs
+  820e48e7e9610fa1 24,31
+app/src-tauri/src/nova-core/dispatch.rs
+  820e48e7e9610fa1 38-40,740-755,1515-1516,1518,1986-1996,2020-2034,2246-2287,2527,2770,2950-2951,3005-3010
+app/src-tauri/src/orchestrator.rs
+  820e48e7e9610fa1 804,1197
+app/src-tauri/src/picgo.rs
+  820e48e7e9610fa1 1-100
+app/src-tauri/src/plugin.rs
+  820e48e7e9610fa1 10,22-33,148-207,743-779
+app/src-tauri/src/settings.rs
+  820e48e7e9610fa1 20,39-44,292-293,401-404,589-602,652,1121-1138
+app/src-tauri/src/vault.rs
+  820e48e7e9610fa1 2952
+app/src/App.tsx
+  820e48e7e9610fa1 42,55,58,118,151,153,315-369,893-894,930,932-933,1028,1177-1178,1292,1316-1325,1364,1634,1798,1875-1876
+app/src/components/AIPanel.tsx
+  820e48e7e9610fa1 15,46-47,87,215,219-220,237,372,444-448,451,858,891-892,1162-1164,1218-1219,1466-1467,1489-1525,1563,1644-1654,1989,2002,2010,2044,2193-2194
+app/src/components/FileTree.tsx
+  820e48e7e9610fa1 9,13-16,54-56,79-80,85,91-96,107-109,111-117,136-145,147,149-153,156,158,161,169-170,375-376,638-660,801-811,825,833-838,870
+app/src/components/FloatCard.tsx
+  820e48e7e9610fa1 23-24
+app/src/components/MarkdownEditor.tsx
+  820e48e7e9610fa1 31,68-70,862-889
+app/src/components/PluginPanel.tsx
+  820e48e7e9610fa1 7-8,137-159
+app/src/components/PluginSettings.tsx
+  820e48e7e9610fa1 1-2,76-103,153-157,164,202-233,288
+app/src/components/ResearchCard.tsx
+  820e48e7e9610fa1 102
+app/src/components/settings/AgentsSection.tsx
+  820e48e7e9610fa1 15,32,39,48,74-77,96,110
+app/src/components/settings/AiSection.tsx
+  820e48e7e9610fa1 1,17-25,72-75,85,87,95-109
+app/src/components/settings/CloudSyncSection.tsx
+  820e48e7e9610fa1 5,35-36,43,85,153-172,178-179,232,234,238-240,244-272,281-293
+app/src/components/SettingsDialog.tsx
+  820e48e7e9610fa1 2,10,32,43-44,49-58,313-324,331-332,342,347,378-379,465,510-511,519,598-632,855
+app/src/lib/agentTasks.ts
+  820e48e7e9610fa1 63
+app/src/lib/backend.ts
+  820e48e7e9610fa1 158-161,321-328,352-353,370,453,1082-1083,1102-1103,1522,1707,2025-2034,2117-2129,2162-2183,2336-2338,2340,2358-2363,2679-2685
+app/src/lib/chatCommands.test.ts
+  820e48e7e9610fa1 27-34,36,84-92
+app/src/lib/chatCommands.ts
+  820e48e7e9610fa1 5,25-30,120,122,126
+app/src/lib/generated/AppSettings.ts
+  820e48e7e9610fa1 7,27-36,179-183
+app/src/lib/generated/ChannelConfig.ts
+  820e48e7e9610fa1 1-15
+app/src/lib/hub.test.ts
+  820e48e7e9610fa1 15,184-230
+app/src/lib/hub.ts
+  820e48e7e9610fa1 3-4,193-238
+app/src/lib/messaging.ts
+  820e48e7e9610fa1 77-78
+app/src/lib/noteMatch.test.ts
+  820e48e7e9610fa1 5,38-53
+app/src/lib/noteMatch.ts
+  820e48e7e9610fa1 45-73
+app/src/lib/picgo.test.ts
+  820e48e7e9610fa1 27,29
+app/src/lib/picgo.ts
+  820e48e7e9610fa1 2,104-108,110,112,120
+app/src/lib/pluginRegistry.test.ts
+  820e48e7e9610fa1 70-72,75-77,105,107-108,163-169
+app/src/lib/pluginRegistry.ts
+  820e48e7e9610fa1 8-9,12
+app/src/lib/plugins/bridge.test.ts
+  820e48e7e9610fa1 40-41
+app/src/lib/plugins/bridge.ts
+  820e48e7e9610fa1 20-21,67-70,143-151
+app/src/lib/plugins/manifest.ts
+  820e48e7e9610fa1 6-7,35-36
+app/src/lib/settingsGroups.test.ts
+  820e48e7e9610fa1 5
+app/src/lib/settingsGroups.ts
+  820e48e7e9610fa1 12-13
+app/src/lib/store.ts
+  820e48e7e9610fa1 67-75,148-151,288-289,1207-1210,1315,1378-1472,1480-1482,1487-1488,1493-1504,1512-1513,1518,1530-1541,1835-1836,1838-1842,1845-1847,1850-1856,1858-1859,1861-1881,1885-1907,2293-2327,2330-2331,2338-2340,2351-2362
+app/src/lib/sync/cloud.test.ts
+  820e48e7e9610fa1 3,66,69-70,73-78,206-209,221-224,226,239-241,305-322,696-786
+app/src/lib/sync/cloud.ts
+  820e48e7e9610fa1 80,83-84,180-191,194,197-201,248-249,255,288-289,293,323,326,339,341,353,355,388-395,406-407,437-438,445,457-468,480-483,496,513,516,525,528,541,556-567,569,572-598,612,619-622,665,695-754
+app/src/lib/sync/cloudIo.ts
+  820e48e7e9610fa1 10,28-31,39-40,43
+app/src/lib/sync/webdavIo.ts
+  820e48e7e9610fa1 1-47
+app/src/plugins/index.tsx
+  820e48e7e9610fa1 5,65-98
+app/src/plugins/official.projects/ProjectsView.tsx
+  820e48e7e9610fa1 1523
+app/src/styles/editor.css
+  820e48e7e9610fa1 760-767
+CONTEXT.md
+  820e48e7e9610fa1 23
+desktop/electron-builder.yml
+  820e48e7e9610fa1 83-84
+desktop/resources/official-plugins/webdav/entry.js
+  820e48e7e9610fa1 24,43-51
+desktop/resources/official-plugins/webdav/manifest.json
+  820e48e7e9610fa1 3-4
+desktop/resources/official-plugins/webdav/style.css
+  820e48e7e9610fa1 17-19
+desktop/src/main/native.ts
+  820e48e7e9610fa1 1,19
+desktop/src/main/openPaths.test.ts
+  820e48e7e9610fa1 6,30-31
+TASKS.md
+  820e48e7e9610fa1 164-168
+verify/archive/probe-t120-wikilink.mjs
+  820e48e7e9610fa1 1-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "d91f234facc0f236e83876e312a2243d9ac25f64",
+  "prompts": {
+    "820e48e7e9610fa1": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2775b-c048-77fa-b345-8478b6a63cba",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 3096,
+      "total_deletions": 0,
+      "accepted_lines": 3096,
+      "overriden_lines": 0
+    }
+  }
+}
