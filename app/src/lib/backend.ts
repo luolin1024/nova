@@ -213,7 +213,6 @@ export interface AppSettings {
   editor_font_family: string
   /** 对话框内实时预览（T-42）：插入链接/图片对话框输入地址时下方实时渲染。默认关 */
   editor_dialog_preview: boolean
-  crash_report?: boolean
   /** 自动更新（条 18）：默认开；检查失败（404/网络）按「已是最新」静默 */
   auto_update: boolean
   /** 更新源（2026-12-11）：github（默认）/ gitee 国内镜像；Electron 壳按它动态切更新 feed，缺省 = 旧设置文件（回 github） */
@@ -960,8 +959,6 @@ const DEFAULT_SETTINGS: AppSettings = {
   editor_line_height: 1.85,
   editor_font_family: '',
   editor_dialog_preview: false,
-  // 崩溃报告默认开（T-116，2026-12-14 修订硬规则 9④）；与 Rust settings.rs Default 同口径
-  crash_report: true,
   auto_update: true,
 }
 
@@ -1137,6 +1134,16 @@ export const backend = {
   getSettings(): Promise<AppSettings> {
     if (!isTauri) return Promise.resolve({ ...demoState.settings, last_doc: { ...demoState.settings.last_doc } })
     return invoke<AppSettings>('get_settings')
+  },
+  /** 待确认崩溃队列（国内口径 T-124）：[{kind,code}]；Tauri 壳未注册该命令 → 拒绝回落空（无捕获源） */
+  telemetryCrashPending(): Promise<{ kind: string; code: string }[]> {
+    if (!isTauri) return Promise.resolve([])
+    return invoke<{ kind: string; code: string }[]>('telemetry_crash_pending').catch(() => [])
+  },
+  /** 确认结果落盘：send=true 逐条上报（门禁照旧）后清空，false 只清空 */
+  telemetryCrashResolve(send: boolean): Promise<{ sent: number }> {
+    if (!isTauri) return Promise.resolve({ sent: 0 })
+    return invoke<{ sent: number }>('telemetry_crash_resolve', { send }).catch(() => ({ sent: 0 }))
   },
   setSettings(settings: AppSettings): Promise<AppSettings> {
     if (!isTauri) {

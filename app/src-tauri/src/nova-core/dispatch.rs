@@ -1006,6 +1006,21 @@ fn telemetry_set_enabled(_app: &App, _home: &Path, p: &Value) -> Result<Value, R
     to_plain(())
 }
 
+/// telemetry_crash_pending → 待确认崩溃队列（国内口径 T-124）：[{ts,kind,code}]，无则空数组
+fn telemetry_crash_pending(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
+    let items: Vec<serde_json::Value> = telemetry::crash_pending_read(home)
+        .into_iter()
+        .map(|(kind, code)| serde_json::json!({ "kind": kind, "code": code }))
+        .collect();
+    to_value(Ok(items))
+}
+
+/// telemetry_crash_resolve → 确认结果落盘：send=true 逐条上报（门禁照旧）后清空，false 只清空
+fn telemetry_crash_resolve(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let sent = telemetry::crash_pending_resolve(home, param_bool(p, "send")?);
+    to_value(Ok(serde_json::json!({ "sent": sent })))
+}
+
 /// telemetry_send → telemetry_send（全程丢弃式失败：表外事件/字段/端点不发，同 Tauri）
 fn telemetry_send(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     telemetry::telemetry_send(
@@ -2911,6 +2926,8 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("recreate_note", recreate_note);
     // 遥测（发送与校验在 Rust）
     put("telemetry_set_enabled", telemetry_set_enabled);
+    put("telemetry_crash_pending", telemetry_crash_pending);
+    put("telemetry_crash_resolve", telemetry_crash_resolve);
     put("telemetry_send", telemetry_send);
     // AI Research
     put("research_list", research_list);

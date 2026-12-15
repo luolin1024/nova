@@ -37,7 +37,8 @@ import { parseDemo } from './links.ts'
  * Rust 按事件表校验事件名与字段（表外直接丢）、独立检查同意状态、端点编译期写死为空即整体 no-op；
  * IPC 不经 CSP，不为此放开 connect-src（B4 底线）。失败丢弃、不重试、无本地队列。
  *
- * 红线自查：默认开、可关（负责人 2026-12-14 修订硬规则 9④；显式拒绝过的用户保持关闭）；
+ * 红线自查：静默默认开、无开关（负责人 2026-12-15 国内口径修订 9④：不弹隐私提示、设置无
+ * 遥测开关，开机一律 granted 含存量 denied 翻回开；崩溃上报改为下次启动弹窗确认后发送）；
  * 数值只出分桶/0–7 小整数；查询词、文件名、正文、路径零采集
  * （本地状态里路径与链接目标只存 fnv 摘要，用于「新增链接」判定，永不离开设备）。
  */
@@ -288,8 +289,6 @@ export interface Telemetry {
   /** 应用一次选择（App 启动点对未决者调 decide(true) = 默认开）；granted 时补发积压的 app_started（保持 consent_outcome → app_started 顺序，02 §F1） */
   decide(granted: boolean): void
   enabled(): boolean
-  /** 设置里的开关：关闭立即生效并清掉本地计数（保留 consent 记录与 install_id） */
-  setEnabled(on: boolean): void
   /** boot 完成时调用；consent 未决时先积压（耗时在调用时刻取样，同意后补发用取样值），granted 后即发 */
   appStarted(librarySize: number): void
   /** 库装载完成时调用；每安装只发一次 first_library_setup。origin 由调用方显式给定（新建库=created_new，示例库=sample_library） */
@@ -499,18 +498,6 @@ export function createTelemetry(io: TelemetryIO): Telemetry {
 
     enabled() {
       return granted()
-    },
-
-    setEnabled(on) {
-      state.consent = on ? 'granted' : 'denied'
-      io.announce?.(on, state.install_id)
-      if (!on) {
-        // 关闭即停发并清理本地计数（03 §1）；consent 记录与 install_id 保留
-        state.days = {}
-        state.sent_weeks = []
-        state.prev_links = {}
-      }
-      flush()
     },
 
     appStarted(size) {

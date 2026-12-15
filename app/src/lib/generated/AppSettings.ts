@@ -116,12 +116,6 @@ left_pane: string,
  */
 open_links_in: string, 
 /**
- * 崩溃报告上传（MemCrashDiag 上报缺口）：默认开（T-116，负责人 2026-12-14 修订硬规则 9④）；
- * 已存用户的显式关闭随设置文件保留，不会被翻回开；实际出网还需遥测同意门放行
- * （crash.rs 双门 fail-closed）。本地 crash 日志不受此开关影响（本地优先，明细只落本地）。
- */
-crash_report: boolean, 
-/**
  * AI 连接（凭据/模型分离 T-109）：端点凭据层（base_url + 协议），一条连接挂 N 条模型条目；
  * Key 按连接 id 分存系统钥匙串（`ai/mod.rs`），不进配置文件
  */

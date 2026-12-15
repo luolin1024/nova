@@ -94,7 +94,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
   /** AI 组顶栏页签（六项打磨）：不持久化，每次打开默认第一签 */
   const [aiTab, setAiTab] = useState<AiTabKey>('models')
   const [saving, setSaving] = useState(false)
-  const [telemetryOn, setTelemetryOn] = useState(() => telemetry.enabled())
   /** 自动更新（条 18）：手动检查的状态机。检查失败（无发布产物 404 / 网络不通）按「已是最新」静默容错 */
   const [update, setUpdate] = useState<{ phase: 'idle' | 'checking' | 'installing'; found: { rid: number; version: string } | null; note: string | null }>({
     phase: 'idle',
@@ -109,7 +108,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
     setDraft(pick(settings))
     setGroup(initialGroup ?? 'appearance')
     setAiTab('models')
-    setTelemetryOn(telemetry.enabled())
     setAiMsg(null)
     setModelDl({ phase: 'idle', received: 0, total: 0, message: null })
     // AI 草稿取当前设置（连接/条目/活跃条目）；默认展开活跃对话条目所在的连接
@@ -796,47 +794,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                 </div>
               )}
               {update.note && <div className="py-1 text-small text-muted">{update.note}</div>}
-              {/* T-116（2026-12-14）：隐私并入关于——遥测两开关随关于页；文案按利他口径（说清采集如何帮到用户与社区） */}
-              <div className="mt-2 border-t border-line-soft pt-2">
-                <GroupTitle>数据与隐私</GroupTitle>
-                <Row
-                  label="匿名使用统计"
-                  labelledBy={`${base}-telemetry`}
-                  hint="告诉我们大家最常卡在哪里，我们会优先修复最多人遇到的问题。只上报功能计数与数值区间，发送失败直接丢弃。永不上传：笔记内容、文件名、搜索词"
-                >
-                  <Segmented
-                    labelledBy={`${base}-telemetry`}
-                    options={[
-                      { key: 'off', text: '关闭' },
-                      { key: 'on', text: '开启' },
-                    ]}
-                    value={telemetryOn ? 'on' : 'off'}
-                    onChange={key => {
-                      setTelemetryOn(key === 'on')
-                      telemetry.setEnabled(key === 'on')
-                    }}
-                  />
-                </Row>
-                <Row
-                  label="崩溃报告"
-                  labelledBy={`${base}-crash`}
-                  hint="帮我们把下一次崩溃修在发生之前：只上传错误类别、版本与计数，不含堆栈、路径、文件名；明细始终只落本地日志。需先开启匿名使用统计"
-                >
-                  <Segmented
-                    labelledBy={`${base}-crash`}
-                    options={[
-                      { key: 'off', text: '关闭' },
-                      { key: 'on', text: '开启', disabled: !telemetryOn, title: telemetryOn ? undefined : '需先开启匿名使用统计' },
-                    ]}
-                    value={(settings.crash_report ?? true) ? 'on' : 'off'}
-                    onChange={key => void onSave({ crash_report: key === 'on' })}
-                  />
-                </Row>
-                <div className="py-3 text-small leading-relaxed text-muted">
-                  两项默认开启：数据只用于改进 Nova，数值按区间上报、不识别个人。关闭立即生效并清除本地计数，不影响任何功能。
-                  永不上传：笔记内容、文件名、搜索词。
-                </div>
-              </div>
             </>
           )}
         </div>

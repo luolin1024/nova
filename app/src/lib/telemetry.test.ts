@@ -139,17 +139,20 @@ test('T-116 默认开：首启未做选择时，App 启动点应用默认开—�
   assert.deepEqual(announced, [true], 'Rust 同意门同步为开')
 })
 
-test('T-116 用户显式关闭持久：重启不翻回默认开（denied 优先于默认），Rust 门同步为关', () => {
+test('国内口径（负责人 2026-12-15 修订 9④）：存量 denied 开机 decide(true) 翻回开；consent_outcome 不重发', () => {
   const { io, sent, announced } = fakeIO()
   const t1 = createTelemetry(io)
-  t1.setEnabled(false) // 设置 → 关于 里显式关闭
-  assert.equal(sent.length, 0)
+  if (t1.needsConsent()) t1.decide(false) // 老版本显式拒绝者
+  const deniedSent = sent.filter(e => e.event === 'consent_outcome')
+  assert.equal(deniedSent[0]?.outcome, 'denied')
   const t2 = createTelemetry(io) // 重启（同一份本地状态）
-  assert.equal(t2.needsConsent(), false, '已显式选择：不再触发默认开')
-  assert.equal(t2.enabled(), false, '显式关闭不被默认开翻回')
-  assert.equal(announced.at(-1), false, '重启启动即把关同步给 Rust（fail-closed 门保持关）')
+  t2.decide(true) // App 启动点无条件默认开（设置里已无开关）
+  assert.equal(t2.enabled(), true, 'denied 翻回开（无开关可再关）')
+  const outcomes = sent.filter(e => e.event === 'consent_outcome')
+  assert.equal(outcomes.length, 1, 'consent_outcome 仍每安装恰一条（翻开不重发）')
+  assert.equal(announced.at(-1), true, 'Rust 门同步为开')
   t2.appStarted(50)
-  assert.equal(sent.length, 0, '关闭态下不发任何事件')
+  assert.ok(sent.some(e => e.event === 'app_started'), '翻开后事件照发')
 })
 
 test('grant: consent_outcome then buffered app_started, in that order', () => {
@@ -419,21 +422,8 @@ test('blank weeks still roll up as zeros (retention denominators)', () => {
   assert.equal(sent.find(e => e.week_iso === '2026-W43')?.wako, 0)
 })
 
-test('settings off wipes local counters; re-enable never re-sends consent_outcome', () => {
-  const { io, sent, read } = fakeIO()
-  const t = createTelemetry(io)
-  t.decide(true)
-  t.trackSave('a.md', '[[x]]')
-  t.setEnabled(false)
-  assert.equal(t.enabled(), false)
-  assert.deepEqual(read().days, {})
-  assert.deepEqual(read().prev_links, {})
-  t.setEnabled(true)
-  t.trackSave('b.md', '[[y]]')
-  assert.equal(t.enabled(), true)
-  assert.equal(sent.filter(e => e.event === 'consent_outcome').length, 1) // 一次性
-  assert.equal(read().days?.['2026-11-25']?.e, 1) // 关闭前的计数已清掉，只剩开启后的
-})
+// 「settings off wipes…」用例随 2026-12-15 国内口径移除：setEnabled 已删，关路径不复存在
+//（denied 翻回开语义见上方「国内口径」用例；计数清理路径随 setEnabled 一并删除）
 
 // ---------- first_index（03 §4 冻结的独立事件） ----------
 

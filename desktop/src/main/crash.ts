@@ -47,6 +47,22 @@ function record(kind: string, code: string, detail: string): void {
   // crash 明细（本地完整明细）+ 业务日志 ERROR 痕（tracing 通道同口径，s26 双断言）
   append(crashFile('nova-crash'), line)
   append(crashFile('nova'), `${nowUtc()} ERROR crash: crash: ${oneLine(detail)} kind="${kind}" code="${code}"`)
+  // 待确认队列（国内口径 T-124）：下次启动弹窗确认后才上报；exit 行不入队（正常关闭不算崩溃）
+  if (kind !== 'exit') appendPending(kind, code)
+}
+
+/** 待确认崩溃队列：logs/crash-pending.jsonl，每行 {ts,kind,code}；>200 行截断保尾部（防无限增长） */
+export function appendPending(kind: string, code: string): void {
+  const file = path.join(logsDir, 'crash-pending.jsonl')
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    let lines = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : []
+    lines.push(JSON.stringify({ ts: nowUtc(), kind, code }))
+    if (lines.length > 200) lines = lines.slice(-200)
+    fs.writeFileSync(file, lines.join('\n') + '\n')
+  } catch {
+    // 队列失败不影响业务与本地明细
+  }
 }
 
 function crashFile(prefix: string): string {

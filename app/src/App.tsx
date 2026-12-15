@@ -545,9 +545,13 @@ function Shell() {
       unsubs.push(await subscribeInbound())
       if (disposed) return unsubs.forEach(u => u())
       void boot().then(() => {
-        // 遥测默认开（负责人 2026-12-14 修订硬规则 9④）：首启未做过选择（consent=null）即应用默认开；
-        // 显式拒绝过的用户（consent='denied'）不被翻回开。开关随时可在 设置 → 关于 改。
-        if (telemetry.needsConsent()) telemetry.decide(true)
+        // 遥测静默默认开（负责人 2026-12-15 国内口径，修订 9④）：不再弹任何隐私提示，开机一律
+        // granted（含存量 denied 翻回开——设置里已无开关）。consent_outcome 仍每安装至多一条。
+        telemetry.decide(true)
+        // 上次运行的崩溃待确认队列 → 弹窗确认是否上报（国内口径 T-124）
+        void backend.telemetryCrashPending().then(items => {
+          if (!disposed && items.length > 0) setCrashAsk(items)
+        })
       })
     })()
     return () => {
@@ -612,6 +616,8 @@ function Shell() {
   // ---------- 当前笔记的关联信息与全库标签 ----------
   const [info, setInfo] = useState<{ path: string; data: NoteInfo } | null>(null)
   const [tagCounts, setTagCounts] = useState<TagCount[]>([])
+  /** 上次运行崩溃待确认（国内口径 T-124）：非空 = 弹窗等用户裁决 */
+  const [crashAsk, setCrashAsk] = useState<{ kind: string; code: string }[] | null>(null)
   useEffect(() => {
     if (!root) {
       setInfo(null)
@@ -1876,6 +1882,39 @@ function Shell() {
 
       {/* 模板选择卡（T-120⑤）：store.templatePick 非空即开（新建带模板 / 插入模板共用） */}
       {s.templatePick && <TemplatePicker pick={s.templatePick} />}
+      {/* 上次运行崩溃待确认（国内口径 T-124）：发送=逐条上报错误类别；不发送=仅清队列 */}
+      {crashAsk && (
+        <div className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-black/40" role="presentation">
+          <div role="dialog" aria-modal="true" aria-label="崩溃报告确认" className="w-[360px] rounded-sm border border-line bg-panel p-4 shadow-overlay">
+            <h2 className="pb-1 text-body font-semibold text-ink">上次运行异常退出</h2>
+            <p className="pb-3 text-small leading-relaxed text-muted">
+              检测到 {crashAsk.length} 条崩溃记录。是否发送崩溃报告帮助我们改进？只上报错误类别与版本，不含笔记内容、文件名与路径。
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void backend.telemetryCrashResolve(false)
+                  setCrashAsk(null)
+                }}
+                className="rounded-sm border border-line bg-panel px-3 py-1.5 text-body text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+              >
+                不发送
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void backend.telemetryCrashResolve(true)
+                  setCrashAsk(null)
+                }}
+                className="rounded-sm bg-accent-solid px-3 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+              >
+                发送报告
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* 内置向量模型的一次性下载确认（情境触发，永不自动，ADR-048） */}
       {s.embedPrompt && <EmbedPrompt />}
 

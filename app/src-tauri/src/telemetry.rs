@@ -9,6 +9,7 @@
 //! 不一致会报缺参数并被前端的 catch 静默吞掉。
 
 use serde_json::{json, Map, Value};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
@@ -271,6 +272,57 @@ pub fn send_crash(kind: &str, code: &str) {
     });
 }
 
+/// 待确认崩溃队列（国内口径 T-124，2026-12-15）：捕获侧（electron crash.ts）捕获即落
+/// `$NOVA_HOME/logs/crash-pending.jsonl`（每行 {ts,kind,code}）；下次启动弹窗确认后
+/// resolve(send=true) 逐条 send_crash 上报并清空，resolve(false) 只清空。
+/// 崩溃行 kind 需在事件表 crash 组内（同 send_crash 校验，表外行读取时丢弃）。
+pub fn crash_pending_read(home: &Path) -> Vec<(String, String)> {
+    let file = home.join("logs").join("crash-pending.jsonl");
+    let Ok(text) = std::fs::read_to_string(&file) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let (Some(kind), Some(code)) = (
+            v.get("kind").and_then(|k| k.as_str()),
+            v.get("code").and_then(|c| c.as_str()),
+        ) else {
+            continue;
+        };
+        // 行合法性 = crash 事件表的 Pick 规则直查（与 send_crash→build_body 同一规则；
+        // 不走 build_body 免 install_id 依赖——boot 早期队列读取时同意门尚未同步）
+        if let Some((_, rules)) = EVENT_FIELDS.iter().find(|(n, _)| *n == "crash") {
+            let ok = rules.iter().all(|(field, rule)| match *field {
+                "kind" => value_ok(rule, &json!(kind)),
+                "code" => value_ok(rule, &json!(code)),
+                _ => true,
+            });
+            if ok {
+                out.push((kind.to_string(), code.to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// 确认结果落盘：send=true 逐条 send_crash（同意门/端点门/事件表照旧层层 fail-closed），
+/// 之后无论成败都清空队列（失败丢弃不重试不排队，03 §2 同口径）。返回处理条数。
+pub fn crash_pending_resolve(home: &Path, send: bool) -> usize {
+    let items = crash_pending_read(home);
+    if send {
+        for (kind, code) in &items {
+            send_crash(kind, code);
+        }
+    }
+    if !items.is_empty() {
+        let _ = std::fs::remove_file(home.join("logs").join("crash-pending.jsonl"));
+    }
+    items.len()
+}
+
 /// 校验并组装出网 JSON：信封常量（schema_ver/app_ver/os 编译期给定）与字段取值全部合规时
 /// 返回 Some（表外字段已丢），任一取值不合规返回 None（整条丢弃，不降级发送）。
 fn build_body(install_id: &str, ts: &str, event: &str, payload: Map<String, Value>) -> Option<Value> {
@@ -324,9 +376,36 @@ pub fn telemetry_send(install_id: String, ts: String, event: String, payload: Ma
     });
 }
 
-#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 待确认崩溃队列读写往返（国内口径 T-124）：合法行进队、脏行丢弃、resolve 清空。
+    /// 不依赖 install_id 同步（队列行校验只走 crash 事件表 Pick 规则）。
+    #[test]
+    fn crash_pending_roundtrip_filters_and_clears() {
+        let dir = std::env::temp_dir().join(format!("nova-tele-pend-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let file = dir.join("logs").join("crash-pending.jsonl");
+        std::fs::write(
+            &file,
+            concat!(
+                r#"{"ts":"2026-12-15T05:00:00Z","kind":"js_error","code":"error"}"#, '\n',
+                r#"{"ts":"2026-12-15T05:00:01Z","kind":"bogus_kind","code":"error"}"#, '\n',
+                "not-json", '\n',
+                r#"{"ts":"2026-12-15T05:00:02Z","kind":"exit","code":"user_exit"}"#, '\n',
+            ),
+        )
+        .unwrap();
+        // js_error + exit 均在 crash 事件表内（exit 的人格过滤在 electron 入队侧，读侧照单全收合法行）
+        let items = crash_pending_read(&dir);
+        assert_eq!(items.len(), 2, "合法行（js_error/exit）进队；bogus kind/非 json 行丢弃");
+        assert_eq!(items[0].0, "js_error");
+        let n = crash_pending_resolve(&dir, false);
+        assert_eq!(n, 2);
+        assert!(!file.exists(), "resolve 后队列清空");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     use serde_json::json;
 
     fn envelope() -> (String, String) {
