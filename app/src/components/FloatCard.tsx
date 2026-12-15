@@ -20,8 +20,12 @@ export function FloatCard({
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  // 聚焦只做一次（UIUX 打回面④）：onClose 是调用方内联箭头，FileTree 每次重渲染都换引用，
+  // 若随 effect 重跑会把焦点抢回容器，卡内输入框全灭（冷树回填 100% 复现）
   useEffect(() => {
     ref.current?.focus()
+  }, [])
+  useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose()
     }

@@ -2,7 +2,7 @@
 // 笔记模糊匹配（[[ 补全与 AI 面板 @ 引用共用）与 @ 引用 token 解析（N3b）的纯逻辑测试。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isSubsequence, parseMentionToken, rankNotes, removeMention } from './noteMatch.ts'
+import { isSubsequence, parseMentionToken, rankDirs, rankNotes, removeMention } from './noteMatch.ts'
 
 const note = (title: string, path: string, mtime = 0) => ({ title, path, mtime })
 
@@ -33,6 +33,22 @@ test('跳字匹配：按顺序出现的字算命中，目录用于消歧展示',
   assert.ok(!isSubsequence('法卡', '卡片笔记写作法'), '顺序反了不算')
   const ranked = rankNotes([note('日报', 'journal/日报.md'), note('周报', 'weekly/周报.md')], '报', 5)
   assert.equal(ranked.every(r => r.dir !== undefined), true, '候选带目录名')
+})
+
+test('rankDirs：目录五级排序，大小写不敏感、中文子串、路径段兜底', () => {
+  const dirs = ['journal/2026', 'notes/dev', 'Notes/卡片', 'weekly']
+  assert.deepEqual(rankDirs(dirs, '卡片', 8), ['Notes/卡片'], '末段目录名包含命中（中文子串）')
+  assert.deepEqual(rankDirs(dirs, 'NOTES', 8).sort(), ['Notes/卡片', 'notes/dev'], '大小写不敏感（同级顺序不依赖 ICU 排序细节）')
+  assert.deepEqual(rankDirs(dirs, 'journal', 8), ['journal/2026'], '前缀命中整条相对路径')
+  assert.deepEqual(rankDirs(dirs, '2026', 8), ['journal/2026'], '末段不中时路径段兜底')
+  assert.deepEqual(rankDirs(dirs, 'wkly', 8), ['weekly'], '跳字命中（按顺序出现即可）')
+  assert.deepEqual(rankDirs(dirs, '没有', 8), [], '全部不命中 = 空清单')
+  assert.deepEqual(rankDirs(['weekly', 'alpha', 'beta'], '', 2), ['alpha', 'beta'], '空查询 = 字典序浏览 + limit')
+})
+
+test('rankDirs：精确名 > 前缀名 > 路径段', () => {
+  const dirs = ['a/周报', '周报/2026', '周报总结']
+  assert.deepEqual(rankDirs(dirs, '周报', 8), ['a/周报', '周报/2026', '周报总结'], '末段精确 > 末段前缀；同级字典序')
 })
 
 test('@ 引用 token（N3b）：光标处正打 @词 才触发，@ 前必须行首或空白', () => {

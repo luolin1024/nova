@@ -67,13 +67,14 @@ test('未知权限拒绝；顶级视图权限仅官方档可声明（33 规范 �
     '沙箱档声明官方视图权限拒绝',
   )
   // 六项 v0 沙箱权限官方档也可声明（白名单是并集），加上视图项正好十项
-  const m = validateManifestV1(officialManifest({ permissions: ['commands', 'sidebar', 'note.read', 'note.write', 'settings.storage', 'sync.webdav', 'view.projects', 'view.automation', 'view.hub', 'view.messaging'] }))
-  assert.equal(m.permissions.length, 10)
-  assert.equal(PERMISSION_WHITELIST.length, 10, '白名单 = 六 v0 项 + 四视图项（T-107 消息通道加入）')
+  const m = validateManifestV1(officialManifest({ permissions: ['commands', 'sidebar', 'note.read', 'note.write', 'settings.storage', 'sync.webdav', 'view.projects', 'view.automation', 'view.messaging'] }))
+  assert.equal(m.permissions.length, 9)
+  assert.equal(PERMISSION_WHITELIST.length, 9, '白名单 = 六 v0 项 + 三视图项（T-121 ④：hub 迁沙箱包，view.hub 摘除）')
 })
 
-test('bundled 官方插件目录（33 规范 §5 + T-48/T-55/T-107）：视图五件 + 服务型 PicGo、id 命名空间、随包清单全过校验', () => {
-  assert.deepEqual(OFFICIAL_PLUGINS.map(p => p.id), ['official.projects', 'official.automation', 'official.hub', 'official.messaging', 'official.picgo'])
+test('bundled 官方插件目录（33 规范 §5 + T-55/T-107 + T-121 ④）：视图三件、id 命名空间、随包清单全过校验；hub/PicGo 已迁沙箱包', () => {
+  assert.deepEqual(OFFICIAL_PLUGINS.map(p => p.id), ['official.projects', 'official.automation', 'official.messaging'])
+  assert.equal(OFFICIAL_PLUGINS.some(p => p.id === 'official.hub' || p.id === 'official.picgo'), false, 'hub/PicGo 迁 resources/plugins-available（Ribbon 入口随之自动消失）')
   for (const p of OFFICIAL_PLUGINS) {
     assert.ok(p.id.startsWith('official.'), `${p.id} 在官方命名空间`)
     const m = officialManifestOf(p)
@@ -101,10 +102,10 @@ test('启停状态（33 规范 §4，settings 惯例）：缺省=启用，落盘
   assert.equal(officialEnabled({ official_plugins: map }, 'official.projects'), true)
 
   // 不改传入对象；多插件互不干扰
-  const original = { 'official.picgo': false }
+  const original = { 'official.messaging': false }
   const next = toggleOfficialPlugin(original, 'official.automation', false)
-  assert.deepEqual(original, { 'official.picgo': false }, '纯函数不改入参')
-  assert.deepEqual(next, { 'official.picgo': false, 'official.automation': false })
+  assert.deepEqual(original, { 'official.messaging': false }, '纯函数不改入参')
+  assert.deepEqual(next, { 'official.messaging': false, 'official.automation': false })
 })
 
 test('贡献点 v0（PRD §7.3 / 33 规范 §3.1）：旧 manifest 无 contributes 字段 = 无贡献不报错；合法声明聚合进顶栏；停用插件声明摘除', () => {
@@ -159,24 +160,11 @@ test('贡献点 v1：contributedCommands 聚合——启用进列、停用摘除
   assert.deepEqual(contributedCommands({}, [none]), [], '无声明不贡献')
 })
 
-test('贡献点 v1：contributedSidebarEntries 同语义；officialPanelOpen 随启停与声明开关', () => {
-  const a = { id: 'official.picgo', contributes: { sidebar: [{ id: 'panel', title: 'PicGo 图床' }] } }
-  assert.deepEqual(contributedSidebarEntries({}, [a]).map(s => s.title), ['PicGo 图床'])
-  assert.deepEqual(contributedSidebarEntries({ official_plugins: { 'official.picgo': false } }, [a]), [], '停用即摘除')
-  assert.equal(officialPanelOpen({}, 'official.picgo'), true, '启用 + 有侧栏声明 = 可打开')
-  assert.equal(officialPanelOpen({ official_plugins: { 'official.picgo': false } }, 'official.picgo'), false, '停用即不可打开')
-  assert.equal(officialPanelOpen({}, 'official.hub'), false, '无侧栏声明的官方插件没有面板')
-})
-
-test('服务型官方插件（T-48）：PicGo 目录条目——entry.service 入口、无权限、不进顶栏视图贡献、命令/侧栏声明在册', () => {
-  const picgo = OFFICIAL_PLUGINS.find(p => p.id === 'official.picgo')!
-  assert.equal(picgo.view, undefined, '服务型无顶级视图（不占导航）')
-  const m = officialManifestOf(picgo)
-  assert.ok('service' in m.entry && m.entry.service === picgo.id, '服务型入口以 entry.service 签发')
-  assert.deepEqual(m.permissions, [], '服务型无权限声明')
-  assert.deepEqual(m.contributes?.commands?.map(c => c.id), ['open-panel'])
-  assert.deepEqual(m.contributes?.sidebar?.map(s => s.id), ['panel'])
-  const catalog = OFFICIAL_PLUGINS.map(e => ({ id: e.id, contributes: e.contributes }))
-  assert.equal(contributedViews({}, catalog).some(c => c.pluginId === 'official.picgo'), false, '服务型不贡献顶栏图标')
-  assert.ok(contributedCommands({}, catalog).some(c => c.title === 'PicGo：打开图床面板'), '命令贡献在册')
+test('贡献点 v1：contributedSidebarEntries 同语义；officialPanelOpen 随启停与声明开关（T-121 ④：官方清单已无侧栏贡献）', () => {
+  const a = { id: 'official.a', contributes: { sidebar: [{ id: 'panel', title: '面板' }] } }
+  assert.deepEqual(contributedSidebarEntries({}, [a]).map(s => s.title), ['面板'])
+  assert.deepEqual(contributedSidebarEntries({ official_plugins: { 'official.a': false } }, [a]), [], '停用即摘除')
+  for (const id of OFFICIAL_PLUGINS.map(p => p.id)) {
+    assert.equal(officialPanelOpen({}, id), false, `${id} 无侧栏声明，没有官方面板`)
+  }
 })

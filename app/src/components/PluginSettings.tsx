@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { backend, type MarketEntry } from '../lib/backend'
+import { useEffect, useState } from 'react'
+import { backend, type MarketEntry, type PluginAvailable } from '../lib/backend'
 import { OFFICIAL_PLUGINS, officialEnabled, toggleOfficialPlugin, type PluginViewKey } from '../lib/pluginRegistry'
 import { permissionLabel, type PluginInfo } from '../lib/plugins/manifest'
 import { cls, closePluginPanel, closeToolTab, getState, loadPlugins, openPluginPanel, saveSettings, setPluginEnabled, toast, uninstallPlugin, useStore } from '../lib/store'
@@ -73,6 +73,34 @@ export function PluginSettings() {
   const [pending, setPending] = useState<Pending>(null)
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [avail, setAvail] = useState<PluginAvailable[] | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    backend
+      .pluginAvailableList()
+      .then(v => alive && setAvail(v))
+      .catch(() => alive && setAvail([]))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  /** 可安装区（T-121 ④d）：随应用分发的沙箱包一键安装，装后走与本地导入相同的授权流 */
+  const installAvailable = async (id: string) => {
+    setBusy(true)
+    try {
+      const m = await backend.pluginInstallFromResources(id)
+      await loadPlugins()
+      void backend.pluginAvailableList().then(v => setAvail(v))
+      const fresh = getState().plugins.find(p => p.name === m.name && p.version === m.version) ?? null
+      setPending(fresh)
+    } catch (e) {
+      toast(`安装失败：${e instanceof Error ? e.message : String(e)}。可重新安装一次`)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   /** 官方插件启停：停用即摘除视图与导航（数据表不动）；正在看的那个视图切回知识库；开着的服务面板随停用收掉 */
   const toggleOfficial = (id: string, view: PluginViewKey | undefined, on: boolean) => {
@@ -122,13 +150,18 @@ export function PluginSettings() {
     }
     setConfirmRemove(null)
     await uninstallPlugin(id)
+    // 卸载后即时刷新「可安装」区（否则「已安装」标滞留到重开设置才自愈）
+    void backend
+      .pluginAvailableList()
+      .then(v => setAvail(v))
+      .catch(() => setAvail([]))
   }
 
   return (
     <div>
       {/* 官方插件（ADR-056：随包分发、登记即装，可停用不可卸载；33 规范 §5 三件） */}
       <div className="flex items-center justify-between pb-2 pt-1">
-        <h3 className="text-label font-semibold text-faint">官方插件（随应用分发 · 可停用 · 不可卸载）</h3>
+        <h3 className="text-label font-semibold text-faint">官方内置（随应用分发 · 可停用 · 不可卸载）</h3>
       </div>
       <div className="mb-4 border-b border-line-soft">
         {OFFICIAL_PLUGINS.map(p => (
@@ -165,6 +198,38 @@ export function PluginSettings() {
           </div>
         ))}
       </div>
+
+      {/* 可安装（T-121 ④d）：随应用分发的沙箱包（hub / picgo 等），一键安装后走同款授权启用流 */}
+      {avail && avail.length > 0 && (
+        <div className="mb-4">
+          <h3 className="pb-2 pt-1 text-label font-semibold text-faint">可安装（官方沙箱包 · 可装卸）</h3>
+          <div className="border-b border-line-soft">
+            {avail.map(p => (
+              <div key={p.id} className="border-b border-line-soft py-3 last:border-b-0">
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-body-lg text-ink">
+                    {p.name}
+                    <span className="ml-1.5 text-caption text-faint">v{p.version}</span>
+                  </span>
+                  {p.installed ? (
+                    <span className="flex-none text-caption text-faint">已安装</span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void installAvailable(p.id)}
+                      className="flex-none rounded-sm border border-accent px-2.5 py-0.5 text-caption font-medium text-accent-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-soft disabled:opacity-45"
+                    >
+                      安装
+                    </button>
+                  )}
+                </div>
+                {p.description && <p className="mt-1 text-caption text-faint">{p.description}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="flex items-center justify-between pb-2 pt-1">
         <h3 className="text-label font-semibold text-faint">插件</h3>
@@ -220,7 +285,7 @@ export function PluginSettings() {
 
       {s.plugins.length === 0 ? (
         <p className="py-3 text-small leading-relaxed text-faint">
-          还没有安装插件。插件在独立沙箱里运行，能做什么完全由你授权的权限决定；官方插件随应用分发，市场（GitHub
+          还没有安装插件。插件在独立沙箱里运行，能做什么完全由你授权的权限决定；上方「可安装」随应用分发，市场（GitHub
           索引）将在后续版本提供。
         </p>
       ) : (

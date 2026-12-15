@@ -21,6 +21,7 @@
     '<input id="wv-pass" type="password" autocomplete="off">',
     '<button id="wv-save">保存配置</button>',
     '<button id="wv-sync" class="primary">立即同步</button>',
+    '<label class="auto"><input id="wv-auto" type="checkbox"> 自动同步（编辑保存约 10 秒后自动同步一次；关闭后仅手动同步）</label>',
     '<p id="wv-status" class="status" role="status"></p>',
     '<ul id="wv-conflicts" class="conflicts"></ul>',
   ].join('\n')
@@ -38,6 +39,15 @@
     status.textContent = text
     status.className = err ? 'status err' : 'status'
   }
+
+  // 自动同步开关（T-121 ①，默认开，plugin_storage 持久化；宿主侧落盘防抖触发，面板只读写开关）
+  var auto = document.getElementById('wv-auto')
+  req('storage.get', { key: 'auto_sync' }).then(function (v) { auto.checked = v !== false }).catch(function () { auto.checked = true })
+  auto.addEventListener('change', function () {
+    req('storage.set', { key: 'auto_sync', value: auto.checked })
+      .then(function () { say(auto.checked ? '自动同步已开启' : '自动同步已关闭') })
+      .catch(function (e) { say(String(e.message || e), true) })
+  })
 
   req('webdav.getConfig', {}).then(function (cfg) {
     url.value = cfg.base_url || ''

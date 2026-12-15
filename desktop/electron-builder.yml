@@ -80,6 +80,8 @@ extraResources:
     to: sample-library
   - from: resources/official-plugins
     to: official-plugins
+  - from: resources/plugins-available
+    to: plugins-available
   - from: resources/skills
     to: skills
 # nova-core __bootstrap 契约：resources.parent()/nova-ort-link/onnxruntime.dll（dispatch.rs）

@@ -80,6 +80,9 @@ pub struct GatewayCtx {
     pub prompt: String,
     /// 超时秒数（生产 = RUN_TIMEOUT_SECS；测试缩短）
     pub timeout_secs: u64,
+    /// 外部 CLI 会话恢复锚（T-119）：上一轮落库的 agent_session_id，adapter 据此追加恢复旗标
+    /// （claude 实证 = `--resume <id>`）；None = 单轮。派活面（origin=task）恒 None
+    pub external_session_id: Option<String>,
 }
 
 /// 执行结果：会话产出文本 + token 数 + 变更文件列表（文件变更即 diff，PRD 以 claude 输出为准）
@@ -89,6 +92,8 @@ pub struct ExecOutcome {
     pub tokens_in: i64,
     pub tokens_out: i64,
     pub files: Vec<String>,
+    /// 本轮 CLI 会话 id（T-119：从 stream 事件提取，调用方落库作下一轮恢复锚；None = 协议未带回）
+    pub external_session_id: Option<String>,
 }
 
 /// 网关 trait（PRD §1）。实现必须 Send + Sync（命令在阻塞线程池调用）
@@ -178,6 +183,17 @@ pub fn claude_args() -> Vec<String> {
     ]
 }
 
+/// 追加会话恢复旗标（T-119）：claude 实证 = `--resume <id>`（2.1.332，`-p` 下续接 stream-json
+/// 同一会话）。旗标只追加、绝不放松 deny 清单——红线由 [`claude_args`] 的单测与这里的
+/// 纯追加实现共同锁定。codex/pi/opencode 的恢复旗标未实证，一律不追加（现状单轮）
+pub(crate) fn with_resume(mut args: Vec<String>, session_id: Option<&str>) -> Vec<String> {
+    if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--resume".into());
+        args.push(sid.to_string());
+    }
+    args
+}
+
 /// 系统 pi CLI（T-114）：`-p` 非交互打印模式；提示词经 stdin 读入（沿 claude 口径）。
 /// CLI 只产文本结果不落盘，写盘仍必经 Nova 的 Diff 确认通道；无任何绕过审批的旗标
 pub fn pi_args() -> Vec<String> {
@@ -258,7 +274,8 @@ impl AgentGateway for ClaudeCodeAdapter {
     }
     fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
         let program = resolve_program()?;
-        run_process(&program, &claude_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, Parser::Claude, on_step)
+        let args = with_resume(claude_args(), ctx.external_session_id.as_deref());
+        run_process(&program, &args, &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, Parser::Claude, on_step)
     }
     fn cancel(&self, session_id: &str) -> bool {
         cancel_session(session_id)
@@ -406,12 +423,21 @@ pub struct StreamState {
     pub tokens_out: i64,
     /// 文件变更列表（Write/Edit/MultiEdit/NotebookEdit 的 file_path，去重保序）
     pub files: Vec<String>,
+    /// CLI 会话 id（T-119：claude 的 system/init 事件带 session_id，落库作下一轮恢复锚）
+    pub session_id: Option<String>,
 }
 
 /// 一条事件 → 至多一个 Step（PRD Non-goals：只认 step/diff/结果三类，system/user 等其余忽略）。
 /// diff 类 = 写文件工具的 file_path（claude 输出为准，Nova 侧不跑 git）
 pub fn parse_event(v: &Value, st: &mut StreamState) -> Option<Step> {
     match v.get("type").and_then(Value::as_str) {
+        // system/init（T-119）：首轮第一事件，带 session_id——提取落库作下一轮 --resume 锚
+        Some("system") => {
+            if v.get("subtype").and_then(Value::as_str) == Some("init") {
+                st.session_id = v.get("session_id").and_then(Value::as_str).map(str::to_string);
+            }
+            None
+        }
         Some("assistant") => {
             let blocks = v.get("message")?.get("content")?.as_array()?;
             let mut step = None;
@@ -744,7 +770,7 @@ pub fn run_process(
     if parser == Parser::Plain {
         output = output.trim().to_string();
     }
-    Ok(ExecOutcome { output, tokens_in: st.tokens_in, tokens_out: st.tokens_out, files: st.files })
+    Ok(ExecOutcome { output, tokens_in: st.tokens_in, tokens_out: st.tokens_out, files: st.files, external_session_id: st.session_id })
 }
 
 // ---------- 仓库路径前缀校验（PRD §1：claude 产物必须以 repo_path 为前缀） ----------
@@ -873,7 +899,7 @@ mod tests {
     #[test]
     fn omp_execute_is_an_explicit_placeholder_rejection() {
         // T-114 裁定：omp 探测在位、调用协议待定——显式占位报错，不静默不挂死
-        let ctx = GatewayCtx { run_id: "r".into(), cwd: std::env::temp_dir(), prompt: "p".into(), timeout_secs: 1 };
+        let ctx = GatewayCtx { run_id: "r".into(), cwd: std::env::temp_dir(), prompt: "p".into(), timeout_secs: 1, external_session_id: None };
         assert_eq!(gateway_of("omp").unwrap().execute(&ctx, &mut |_| {}).unwrap_err(), "omp 的对话调用协议还在接入中：先改用 Claude Code / OpenCode 等其他 Agent");
     }
 
@@ -889,6 +915,19 @@ mod tests {
                 assert!(!joined.contains(f), "pi/opencode 参数不得含绕过旗标 {f}：{joined}");
             }
         }
+    }
+
+    #[test]
+    fn resume_args_append_flag_and_keep_red_lines() {
+        // T-119 红线复测：恢复旗标只追加，deny 清单与白名单原样保留
+        let args = with_resume(claude_args(), Some("  abc-123  "));
+        assert_eq!(&args[args.len() - 2..], ["--resume", "abc-123"], "旗标 = --resume <id>（trim 后）");
+        let denied = args[args.iter().position(|a| a == "--disallowedTools").unwrap() + 1].as_str();
+        assert_eq!(denied, DENIED_TOOLS.join(","), "deny 清单不因 resume 放松");
+        assert!(args.iter().all(|a| !a.contains("dangerously") && !a.contains("bypass")), "永不含绕过旗标");
+        // 空锚 = 单轮，不追加
+        assert_eq!(with_resume(claude_args(), None).len(), claude_args().len());
+        assert_eq!(with_resume(claude_args(), Some("  ")).len(), claude_args().len(), "空白锚视同无锚");
     }
 
     #[test]
@@ -953,7 +992,7 @@ mod tests {
     #[test]
     fn pi_execute_is_an_explicit_rejection() {
         // 防误用：Pi 执行段归前端，Rust 侧调用必须显式失败而不是静默成功
-        let ctx = GatewayCtx { run_id: "r".into(), cwd: std::env::temp_dir(), prompt: "p".into(), timeout_secs: 1 };
+        let ctx = GatewayCtx { run_id: "r".into(), cwd: std::env::temp_dir(), prompt: "p".into(), timeout_secs: 1, external_session_id: None };
         assert!(gateway_of("pi").unwrap().execute(&ctx, &mut |_| {}).is_err());
     }
 
@@ -987,6 +1026,13 @@ mod tests {
         assert!(parse_event(&json!({"type":"system","subtype":"init"}), &mut st).is_none());
         assert!(parse_event(&json!({"type":"user","message":{"content":[]}}), &mut st).is_none());
         assert!(parse_event(&json!({"not":"json"}), &mut st).is_none());
+
+        // T-119：system/init 事件提取 session_id（真实事件流首轮实证的形状），不产步骤
+        assert_eq!(st.session_id, None, "无 session_id 的 init 不乱锚");
+        assert!(parse_event(&json!({"type":"system","subtype":"init","session_id":"128c5f95-d1d8-4911","cwd":"/v"}), &mut st).is_none());
+        assert_eq!(st.session_id.as_deref(), Some("128c5f95-d1d8-4911"), "恢复锚取自 init 事件");
+        assert!(parse_event(&json!({"type":"system","subtype":"hook_started","session_id":"别的"}), &mut st).is_none());
+        assert_eq!(st.session_id.as_deref(), Some("128c5f95-d1d8-4911"), "非 init 的 system 事件不覆盖锚");
 
         // assistant：文本段进 assistant_text；tool_use 生成 tool 步骤，Write 的 file_path 进 diff
         let step = parse_event(

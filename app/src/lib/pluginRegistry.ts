@@ -5,11 +5,11 @@
  * node --test 可直接单测（33 规范 §7 W-P1）。
  */
 
-/** 顶层插件视图键（s.view 的插件子集；knowledge/home 是核心视图，不归插件） */
-export type PluginViewKey = 'projects' | 'automation' | 'hub' | 'messaging'
+/** 顶层插件视图键（s.view 的插件子集；knowledge/home 是核心视图，不归插件）。hub 已迁沙箱包（T-121 ④），不再是官方视图键 */
+export type PluginViewKey = 'projects' | 'automation' | 'messaging'
 
 /** v1 新增的官方档顶级视图权限（33 规范 §3）；sandbox 档不得声明 */
-export const VIEW_PERMISSIONS = ['view.projects', 'view.automation', 'view.hub', 'view.messaging'] as const
+export const VIEW_PERMISSIONS = ['view.projects', 'view.automation', 'view.messaging'] as const
 export type ViewPermission = (typeof VIEW_PERMISSIONS)[number]
 
 /** 完整权限白名单 = sandbox 六项（沿 v0）+ 官方三视图项；未知权限一律拒绝 */
@@ -206,10 +206,7 @@ export interface OfficialPluginEntry {
 export const OFFICIAL_PLUGINS: OfficialPluginEntry[] = [
   { id: 'official.projects', name: 'Projects', version: '1.0.0', description: '项目管理与任务看板', view: 'projects', permission: 'view.projects', navLabel: '项目', contributes: { views: [{ view: 'projects', label: '项目', icon: 'projects', order: 10 }] } },
   { id: 'official.automation', name: 'Automation', version: '1.0.0', description: '工作流引擎与执行历史', view: 'automation', permission: 'view.automation', navLabel: '工作流', contributes: { views: [] } },
-  { id: 'official.hub', name: 'Hub', version: '1.0.0', description: '信息中心：RSS/GitHub 订阅收集入库', view: 'hub', permission: 'view.hub', navLabel: '信息中心', contributes: { views: [{ view: 'hub', label: '信息中心', icon: 'hub', order: 11 }] } },
   { id: 'official.messaging', name: 'Messaging', version: '1.0.0', description: '消息通道：飞书/QQ 机器人收发对话（凭据只存本机钥匙串，纯客户端不托管账号）', view: 'messaging', permission: 'view.messaging', navLabel: '消息通道', contributes: { views: [{ view: 'messaging', label: '消息通道', icon: 'messaging', order: 12 }] } },
-  // 服务型官方插件（T-48）：无顶级视图、无权限；贡献命令 + 侧栏面板，粘贴上传器经 lib/picgo 注册槽接线
-  { id: 'official.picgo', name: 'PicGo', version: '1.0.0', description: 'PicGo 图床：粘贴图片经本机 PicGo 上传图床并回链（需本机运行 PicGo 应用或 picgo server）', view: undefined, permission: undefined, navLabel: 'PicGo 图床', contributes: { views: [], commands: [{ id: 'open-panel', title: 'PicGo：打开图床面板' }], sidebar: [{ id: 'panel', title: 'PicGo 图床' }] } },
 ]
 
 /** Work OS 主页（核心能力，非插件）：经同一贡献管线进顶栏（PRD §7.3「官方三插件即此形态」） */

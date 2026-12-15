@@ -37,8 +37,6 @@ pub enum AiError {
     InvalidKey(String),
     /// 模型不存在
     ModelNotFound(String),
-    /// 离线模式拦下了对非本机地址的请求
-    Blocked(String),
     /// 服务端返回了别的错误状态；503 / 502 重试两次后仍失败
     Server(u16, String),
     /// 当前协议没有这个接口（如 Anthropic 协议无向量接口）；详情即给用户的话
@@ -56,7 +54,6 @@ impl AiError {
                 format!("Key 无效或没有权限{hint}：请检查设置里的 API Key；若近期在服务商控制台轮换过 Key，请同步更新")
             }
             AiError::ModelNotFound(model) => format!("模型不存在：{model}。请确认模型名，或先在模型服务里下载它"),
-            AiError::Blocked(host) => format!("离线模式已开启，已阻止对 {host} 的请求。只允许使用本机的模型服务"),
             // 502 / 503 一律经过重试才走到这里
             AiError::Server(code @ (502 | 503), _) => format!("模型服务暂不可用（HTTP {code}，已重试 2 次）。可以换个模型，或稍后再试"),
             AiError::Server(code, detail) => format!("模型服务返回错误（HTTP {code}）：{detail}"),
@@ -71,7 +68,6 @@ impl AiError {
             AiError::Unreachable(_) => "conn",
             AiError::InvalidKey(_) => "auth",
             AiError::ModelNotFound(_) => "model",
-            AiError::Blocked(_) => "blocked",
             AiError::Server(..) | AiError::Unsupported(_) => "server",
             AiError::Cancelled => "cancelled",
         }
@@ -235,29 +231,19 @@ fn bad_json(e: serde_json::Error) -> AiError {
 pub struct Provider {
     pub base_url: String,
     pub api_key: Option<String>,
-    /// 只允许本机地址：对非本机的请求一律拦下，不发出去
-    pub offline: bool,
-    /// 接口协议（ai.json `api_protocol`）；`new` 默认 OpenAI 兼容，[`crate::ai::Config::provider`] 按配置覆盖
+    /// 接口协议（`new` 默认 OpenAI 兼容，[`crate::ai::Config::provider`] 按连接配置覆盖）
     pub protocol: ApiProtocol,
 }
 
 impl Provider {
-    pub fn new(base_url: &str, api_key: Option<String>, offline: bool) -> Result<Provider, String> {
+    pub fn new(base_url: &str, api_key: Option<String>) -> Result<Provider, String> {
         let base_url = normalize_base_url(base_url)?;
         // S17①：非本机地址带 Key 必须走 https——明文 http 会把密钥原样送上线路；
         // 本机地址的 Key 不出网段，明文无所谓（回环地址本来也不该带鉴权头，见 auth）
         if api_key.as_deref().is_some_and(|k| !k.trim().is_empty()) && !is_loopback(&base_url) && base_url.starts_with("http://") {
             return Err("非本机地址配置了 API Key：为避免密钥明文传输，请改用 https:// 地址".into());
         }
-        Ok(Provider { base_url, api_key, offline, protocol: ApiProtocol::Openai })
-    }
-
-    /// 离线模式下，非本机地址在发请求之前就拦下
-    pub fn guard(&self) -> Result<(), AiError> {
-        if self.offline && !is_loopback(&self.base_url) {
-            return Err(AiError::Blocked(host_of(&self.base_url).to_string()));
-        }
-        Ok(())
+        Ok(Provider { base_url, api_key, protocol: ApiProtocol::Openai })
     }
 
     pub fn auth(&self, req: ureq::Request) -> ureq::Request {
@@ -300,7 +286,6 @@ impl Provider {
     }
 
     pub fn list_models(&self) -> Result<Vec<String>, AiError> {
-        self.guard()?;
         self.with_retry(|| {
             let resp = self.checked(self.auth(agent().get(&format!("{}/models", self.base_url))).call(), "")?;
             let v: Value = serde_json::from_reader(resp.into_reader()).map_err(bad_json)?;
@@ -313,7 +298,6 @@ impl Provider {
         if self.protocol == ApiProtocol::Anthropic {
             return Err(AiError::Unsupported("该协议无向量接口，请留空向量模型用内置本地模型".into()));
         }
-        self.guard()?;
         let mut out = Vec::with_capacity(texts.len());
         for batch in texts.chunks(EMBED_BATCH) {
             let vectors = self.with_retry(|| {
@@ -353,7 +337,6 @@ impl Provider {
         on_delta: &dyn Fn(&str),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<String, AiError> {
-        self.guard()?;
         let body = json!({ "model": model, "messages": messages, "stream": true });
         self.stream_sse("/chat/completions", body, model, ApiProtocol::Openai, on_delta, cancelled)
     }
@@ -368,7 +351,6 @@ impl Provider {
         on_delta: &dyn Fn(&str),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<String, AiError> {
-        self.guard()?;
         let system: Vec<&str> = messages.iter().filter(|m| m.role == "system").map(|m| m.content.as_str()).collect();
         let mut body = json!({
             "model": model,
@@ -553,7 +535,6 @@ mod tests {
         );
         assert_eq!(AiError::ModelNotFound("qwen".into()).message(), "模型不存在：qwen。请确认模型名，或先在模型服务里下载它");
         assert!(AiError::Unreachable("refused".into()).message().starts_with("连不上模型服务"));
-        assert!(AiError::Blocked("api.x.com".into()).message().contains("离线模式"));
         assert!(AiError::Server(503, "overloaded".into()).message().contains("503"));
         assert_eq!(AiError::Cancelled.message(), "已停止");
     }
@@ -564,7 +545,6 @@ mod tests {
         assert_eq!(AiError::Unreachable("x".into()).code(), "conn");
         assert_eq!(AiError::InvalidKey(String::new()).code(), "auth");
         assert_eq!(AiError::ModelNotFound("m".into()).code(), "model");
-        assert_eq!(AiError::Blocked("h".into()).code(), "blocked");
         assert_eq!(AiError::Server(500, "x".into()).code(), "server");
         assert_eq!(AiError::Unsupported("x".into()).code(), "server", "Unsupported 归入 server：遥测枚举保持冻结");
         assert_eq!(AiError::Cancelled.code(), "cancelled");
@@ -596,7 +576,7 @@ mod tests {
     #[test]
     fn provider_talks_anthropic_protocol() {
         let m = mock("anthropic");
-        let mut p = Provider::new(&format!("http://127.0.0.1:{}", m.port), Some("sk-anth".into()), false).unwrap();
+        let mut p = Provider::new(&format!("http://127.0.0.1:{}", m.port), Some("sk-anth".into())).unwrap();
         p.protocol = ApiProtocol::Anthropic;
 
         let deltas = RefCell::new(Vec::new());
@@ -759,7 +739,7 @@ mod tests {
 
     fn provider(mode: &'static str) -> (Provider, Mock) {
         let m = mock(mode);
-        let p = Provider::new(&format!("http://127.0.0.1:{}", m.port), Some("sk-test".into()), false).unwrap();
+        let p = Provider::new(&format!("http://127.0.0.1:{}", m.port), Some("sk-test".into())).unwrap();
         (p, m)
     }
 
@@ -800,19 +780,19 @@ mod tests {
     /// S17①：非本机地址配了 Key 必须走 https；无 Key 的明文地址与任何本机地址都不拦
     #[test]
     fn a_key_over_plain_http_is_only_allowed_on_loopback() {
-        let e = Provider::new("http://api.example.com/v1", Some("sk".into()), false).err().unwrap();
+        let e = Provider::new("http://api.example.com/v1", Some("sk".into())).err().unwrap();
         assert!(e.contains("https"), "{e}");
-        assert!(Provider::new("https://api.example.com/v1", Some("sk".into()), false).is_ok());
-        assert!(Provider::new("http://api.example.com/v1", None, false).is_ok(), "没有 Key 就没有可泄的密钥，不拦");
-        assert!(Provider::new("http://127.0.0.1:1234/v1", Some("sk".into()), false).is_ok(), "本机地址的 Key 不出网段");
-        assert!(Provider::new("http://api.example.com/v1", Some("   ".into()), false).is_ok(), "空白 Key 等于没有");
+        assert!(Provider::new("https://api.example.com/v1", Some("sk".into())).is_ok());
+        assert!(Provider::new("http://api.example.com/v1", None).is_ok(), "没有 Key 就没有可泄的密钥，不拦");
+        assert!(Provider::new("http://127.0.0.1:1234/v1", Some("sk".into())).is_ok(), "本机地址的 Key 不出网段");
+        assert!(Provider::new("http://api.example.com/v1", Some("   ".into())).is_ok(), "空白 Key 等于没有");
     }
 
     /// S17④：307 重定向不允许跟随——响应原样交回调用方（解析失败的报错），绝不向 Location 发第二个请求
     #[test]
     fn redirects_are_not_followed() {
         let m = mock("redirect");
-        let p = Provider::new(&format!("http://127.0.0.1:{}", m.port), Some("sk-test".into()), false).unwrap();
+        let p = Provider::new(&format!("http://127.0.0.1:{}", m.port), Some("sk-test".into())).unwrap();
         let err = p.list_models().unwrap_err();
         assert!(
             !matches!(err, AiError::Unreachable(_)),
@@ -846,21 +826,11 @@ mod tests {
     }
 
     #[test]
-    fn unreachable_service_and_offline_mode() {
+    fn unreachable_service_reports_a_transport_error() {
         // 一个没人监听的本机端口
         let port = { let l = TcpListener::bind("127.0.0.1:0").unwrap(); l.local_addr().unwrap().port() };
-        let p = Provider::new(&format!("http://127.0.0.1:{port}"), None, false).unwrap();
+        let p = Provider::new(&format!("http://127.0.0.1:{port}"), None).unwrap();
         assert!(matches!(p.list_models().unwrap_err(), AiError::Unreachable(_)));
-
-        // 离线模式：主机名不是本机地址，请求在发出之前就被拦下
-        let m = mock("ok");
-        let p = Provider::new(&format!("http://127.0.0.1.nip.io:{}/v1", m.port), None, true).unwrap();
-        assert!(matches!(p.list_models().unwrap_err(), AiError::Blocked(_)));
-        assert!(matches!(p.embed("m", &["x".to_string()]).unwrap_err(), AiError::Blocked(_)));
-        assert!(m.requests.lock().unwrap().is_empty(), "一个请求都没发出去");
-        // 本机地址在离线模式下照常可用
-        let p = Provider::new(&format!("http://localhost:{}/v1", m.port), None, true).unwrap();
-        assert_eq!(p.list_models().unwrap(), ["qwen2.5:7b", "bge-m3"]);
     }
 
     #[test]

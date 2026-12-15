@@ -41,9 +41,31 @@ pub struct ApiResp {
     pub body: String,
 }
 
+/// 二进制体请求/响应（T-121：云同步大文件 blob 直传；String 通道会损坏非 UTF-8 字节）
+pub struct BytesReq {
+    pub method: &'static str,
+    pub url: String,
+    pub bearer: Option<String>,
+    pub body: Option<Vec<u8>>,
+}
+
+pub struct BytesResp {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+/// 二进制响应读取安全上限（256MiB：100MiB 上传上限 × 余量的兜底，防失控响应吃满内存）
+const MAX_BYTES_RESP: u64 = 256 * 1024 * 1024;
+/// 大文件传输的专用时长帽（100MiB 上传/下载；比普通 API 的 15s 宽两个量级）
+const BYTES_TIMEOUT_SECS: u64 = 600;
+
 /// HTTP 传输。`Err` 只代表网络层失败（连不上/超时）；HTTP 状态码一律进 `ApiResp`
 pub trait Transport: Send + Sync {
     fn call(&self, req: ApiReq) -> Result<ApiResp, String>;
+    /// 二进制请求（云同步大文件 blob 直传）。默认不支持：只有真实传输实现（测试替身按需覆写）
+    fn call_bytes(&self, _req: BytesReq) -> Result<BytesResp, String> {
+        Err("当前传输不支持二进制传输".into())
+    }
 }
 
 pub struct UreqTransport;
@@ -71,11 +93,41 @@ impl Transport for UreqTransport {
             Err(e) => Err(format!("网络请求失败：{e}")),
         }
     }
+
+    fn call_bytes(&self, req: BytesReq) -> Result<BytesResp, String> {
+        let agent = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(BYTES_TIMEOUT_SECS))
+            .user_agent("Nova-Sync-Blob")
+            .build();
+        let mut r = agent.request(req.method, &req.url);
+        if let Some(bearer) = &req.bearer {
+            r = r.set("Authorization", &format!("Bearer {bearer}"));
+        }
+        let result = match &req.body {
+            Some(bytes) => r.set("Content-Type", "application/octet-stream").send_bytes(bytes),
+            None => r.call(),
+        };
+        match result {
+            Ok(resp) => read_bytes_body(resp.status(), resp),
+            Err(ureq::Error::Status(status, resp)) => read_bytes_body(status, resp),
+            Err(e) => Err(format!("网络请求失败：{e}")),
+        }
+    }
 }
 
 fn read_body(status: u16, resp: ureq::Response) -> Result<ApiResp, String> {
     let body = resp.into_string().map_err(|e| format!("读取响应失败：{e}"))?;
     Ok(ApiResp { status, body })
+}
+
+fn read_bytes_body(status: u16, resp: ureq::Response) -> Result<BytesResp, String> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    resp.into_reader()
+        .take(MAX_BYTES_RESP)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("读取响应失败：{e}"))?;
+    Ok(BytesResp { status, body: buf })
 }
 
 // ---------- 错误：统一返回给前端（code 供程序判断，message 供展示） ----------
@@ -144,6 +196,19 @@ pub(crate) fn expect_ok(resp: ApiResp) -> Result<ApiResp, AccountError> {
 
 pub(crate) fn parse_body<T: for<'de> Deserialize<'de>>(resp: &ApiResp) -> Result<T, AccountError> {
     serde_json::from_str(&resp.body).map_err(|_| AccountError::new("BAD_RESPONSE", "服务响应格式异常，请稍后再试。"))
+}
+
+/// 2xx 之外一律走 map_status（错误体是 JSON 文本，按 lossy 解析）
+pub(crate) fn expect_ok_bytes(resp: BytesResp) -> Result<BytesResp, AccountError> {
+    if (200..300).contains(&resp.status) {
+        Ok(resp)
+    } else {
+        Err(map_status(resp.status, &String::from_utf8_lossy(&resp.body)))
+    }
+}
+
+pub(crate) fn parse_body_bytes<T: for<'de> Deserialize<'de>>(resp: &BytesResp) -> Result<T, AccountError> {
+    serde_json::from_slice(&resp.body).map_err(|_| AccountError::new("BAD_RESPONSE", "服务响应格式异常，请稍后再试。"))
 }
 
 // ---------- 会话：access/refresh token 只在内存；refresh 镜像进钥匙串供冷启动恢复 ----------
@@ -417,6 +482,35 @@ pub(crate) fn authed_call(
         let new_access = refresh_and_persist(t, base)?;
         resp = t
             .call(ApiReq { method, url: format!("{base}{path}"), bearer: Some(new_access), body, headers })
+            .map_err(network_err)?;
+        if resp.status == 401 {
+            clear_session();
+            return Err(AccountError::relogin());
+        }
+    }
+    Ok(resp)
+}
+
+/// 二进制版 authed_call（T-121）：同「401 → 刷新一次 → 重试一次」语义，载荷为原始字节。
+pub(crate) fn authed_call_bytes(
+    t: &dyn Transport,
+    base: &str,
+    method: &'static str,
+    path: &str,
+    body: Option<Vec<u8>>,
+) -> Result<BytesResp, AccountError> {
+    let access = lock(&SESSION)
+        .access
+        .clone()
+        .filter(|a| !a.trim().is_empty())
+        .ok_or_else(AccountError::relogin)?;
+    let mut resp = t
+        .call_bytes(BytesReq { method, url: format!("{base}{path}"), bearer: Some(access), body: body.clone() })
+        .map_err(network_err)?;
+    if resp.status == 401 {
+        let new_access = refresh_and_persist(t, base)?;
+        resp = t
+            .call_bytes(BytesReq { method, url: format!("{base}{path}"), bearer: Some(new_access), body })
             .map_err(network_err)?;
         if resp.status == 401 {
             clear_session();

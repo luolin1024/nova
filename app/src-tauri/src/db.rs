@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags};
 
 use crate::util::{lock, root_key, Res};
 
@@ -513,6 +513,9 @@ CREATE TABLE msg_peers (
 );
 CREATE INDEX idx_msg_peers_conv ON msg_peers (channel_id, conversation_id);
 "#;
+/// T-119 外部智能体连续会话：CLI 会话恢复锚（claude --resume 等）；NULL = 尚未落（首轮）。
+/// /fork 的新会话天然 NULL = 新外部会话（不复制 CLI 侧会话）
+const MIGRATION_V28: &str = "ALTER TABLE ai_conversations ADD COLUMN agent_session_id TEXT;";
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -541,8 +544,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (25, MIGRATION_V_NEXT),
     (26, MIGRATION_V26),
     (27, MIGRATION_V27),
+    // T-119 槽位 28：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
+    (28, MIGRATION_V28),
 ];
-const LATEST: i64 = 27;
+const LATEST: i64 = 28;
 
 struct DbHandle {
     root: String,
@@ -712,6 +717,24 @@ fn db_version(path: &Path) -> Option<i64> {
     conn.query_row("PRAGMA user_version", [], |r| r.get(0)).ok()
 }
 
+// ---------- ai_conversations 的外部 agent 会话锚（T-119；SQL 独立于 ai 模块，供 agent_task 调用） ----------
+
+/// 会话的外部 agent 会话恢复锚（T-119）：None = 尚未落（首轮 / 内置 pi）
+pub fn conversation_agent_session(conn: &Connection, id: i64) -> Res<Option<String>> {
+    conn.query_row("SELECT agent_session_id FROM ai_conversations WHERE id = ?1", [id], |r| r.get::<_, Option<String>>(0))
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            e => Err(e.to_string()),
+        })
+}
+
+/// 回写外部 agent 会话恢复锚（T-119）：每轮成功后由 agent_task 执行线程调用；None 清空
+pub fn conversation_set_agent_session(conn: &Connection, id: i64, session_id: Option<&str>) -> Res<()> {
+    conn.execute("UPDATE ai_conversations SET agent_session_id = ?2 WHERE id = ?1", params![id, session_id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 
 /// 升级前备份，只保留最近一份（ADR-029 的 `index.db.bak`）。优先 `VACUUM INTO`：副本一致，
 /// 且带上 WAL 里尚未落盘的事务；原库在此之后才被改动。迁移各自在一个事务里，失败即回滚。
@@ -791,6 +814,44 @@ fn promote_legacy_db(dir: &Path) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T-119：agent_session_id 列随迁移就位，读写回环 + 会话缺席时读 None（不报错）
+    #[test]
+    fn agent_session_anchor_roundtrips() {
+        let dir = crate::util::test_dir("db-agent-session");
+        let root = dir.to_string_lossy().into_owned();
+        let db = Db::new();
+        let (cid, none): (i64, Option<String>) = db
+            .with(&root, |c| {
+                let now = crate::util::now_secs();
+                c.execute(
+                    "INSERT INTO ai_conversations (vault_root, title, created_at, updated_at) VALUES (?1, '会话', ?2, ?2)",
+                    params![root, now],
+                )
+                .map_err(|e| e.to_string())?;
+                let id = c.last_insert_rowid();
+                Ok::<(i64, Option<String>), String>((id, crate::db::conversation_agent_session(c, id)?))
+            })
+            .unwrap();
+        assert_eq!(none, None, "首轮无锚");
+        db.with(&root, |c| crate::db::conversation_set_agent_session(c, cid, Some("abc-123"))).unwrap();
+        let anchor = db.with(&root, |c| crate::db::conversation_agent_session(c, cid)).unwrap();
+        assert_eq!(anchor.as_deref(), Some("abc-123"), "轮末回写的锚可读回");
+        // /fork 语义（新行天然 NULL）与清空路径
+        let fresh: Option<String> = db
+            .with(&root, |c| {
+                c.execute(
+                    "INSERT INTO ai_conversations (vault_root, title, created_at, updated_at) VALUES (?1, 'Fork', 1, 1)",
+                    params![root],
+                )
+                .map_err(|e| e.to_string())?;
+                crate::db::conversation_agent_session(c, c.last_insert_rowid())
+            })
+            .unwrap();
+        assert_eq!(fresh, None, "新会话天然无锚 = 新外部会话");
+        db.with(&root, |c| crate::db::conversation_set_agent_session(c, cid, None)).unwrap();
+        assert_eq!(db.with(&root, |c| crate::db::conversation_agent_session(c, cid)).unwrap(), None, "置空 = 解绑");
+    }
 
     fn scalar(path: &Path, sql: &str) -> i64 {
         let conn = Connection::open(path).unwrap();

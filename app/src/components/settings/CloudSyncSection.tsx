@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { backend } from '../../lib/backend'
 import { getState, openPath, sync, toast } from '../../lib/store'
 import { classifyAccountError } from '../../lib/account'
-import { normalizeLedger, patchLedgerFresh, type CloudConflict, type CloudLedger } from '../../lib/sync/cloud'
+import { normalizeLedger, patchLedgerFresh, SYNC_BLOB_MAX_BYTES, type CloudConflict, type CloudLedger } from '../../lib/sync/cloud'
 import { runCloudSyncNow } from '../../lib/sync/cloudIo'
 import { applyResolve, planResolve, type ConflictChoice, type ResolveIo } from '../../lib/sync/resolve'
 import { DiffView } from '../DiffView'
@@ -32,12 +32,15 @@ export function CloudSyncSection({ base }: { base: string }) {
   const [cloudMsg, setCloudMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [resolving, setResolving] = useState<Resolving | null>(null)
   const [resolvingBusy, setResolvingBusy] = useState(false)
+  const [oversized, setOversized] = useState<string[]>([])
+  const [restoring, setRestoring] = useState(false)
 
   useEffect(() => {
     let alive = true
     setCloud(null)
     setCloudMsg(null)
     setResolving(null)
+    setOversized([])
     const root = getState().root
     if (!root) return
     backend
@@ -79,6 +82,7 @@ export function CloudSyncSection({ base }: { base: string }) {
       const s = await runCloudSyncNow(root)
       const l = root ? await backend.cloudLedgerGet(root).then(normalizeLedger).catch(() => null) : null
       if (l) setCloud(l)
+      setOversized(s?.oversized ?? [])
       setCloudMsg(
         s
           ? {
@@ -146,12 +150,33 @@ export function CloudSyncSection({ base }: { base: string }) {
     }
   }
 
+  /** 非 md LWW（T-121）：拉服务端前版 blob 落盘为新变更（下次同步回传），并移除该冲突条目 */
+  const restorePrevious = async (c: CloudConflict) => {
+    const root = getState().root
+    if (!root || !c.previous_blob_id || restoring) return
+    setRestoring(true)
+    try {
+      await backend.cloudBlobGetToFile(root, c.previous_blob_id, c.path)
+      if (!cloud) return
+      const next = { ...cloud, conflicts: cloud.conflicts.filter(x => !(x.path === c.path && x.at === c.at)) }
+      setCloud(next)
+      await backend.cloudLedgerSet(root, next)
+      toast('已恢复上一版；下次同步将作为新修改回传云端')
+      await sync()
+    } catch (e) {
+      setCloudMsg({ ok: false, text: classifyAccountError(e).message })
+    } finally {
+      setRestoring(false)
+    }
+  }
+
   const title = (path: string) => path.split('/').pop()!.replace(/\.md$/i, '')
 
   return (
     <div className="py-2">
       <p className="pb-1 pt-1 text-label font-semibold text-faint">云同步</p>
-      <Row label="云同步" labelledBy={`${base}-cloud`} hint="官方云整库双向同步（仅 .md）。冲突保留双副本并提示，绝不静默覆盖">
+      <p className="pb-1 text-caption text-faint">笔记与附件在服务端明文存储；端到端加密在路线图中。</p>
+      <Row label="云同步" labelledBy={`${base}-cloud`} hint={`官方云整库双向同步（笔记与附件，单文件 ${Math.round(SYNC_BLOB_MAX_BYTES / 1024 / 1024)}MiB 内）。冲突保留双副本并提示，绝不静默覆盖`}>
         <Segmented
           labelledBy={`${base}-cloud`}
           options={[
@@ -204,33 +229,64 @@ export function CloudSyncSection({ base }: { base: string }) {
           <ul>
             {cloud.conflicts.map(c => {
               const t = title(c.path)
+              const lww = !c.conflict_path
               return (
-                <li key={c.conflict_path} className="flex items-start justify-between gap-4 border-b border-line-soft py-2 last:border-b-0">
+                <li key={`${c.path}-${c.at}`} className="flex items-start justify-between gap-4 border-b border-line-soft py-2 last:border-b-0">
                   <div className="min-w-0">
                     <p className="truncate text-body text-ink">{t}</p>
                     <p className="mt-0.5 text-caption text-faint">
-                      两台设备都修改了《{t}》，已保留两个副本。{fmtSyncTime(c.at)}
+                      {lww
+                        ? `《${t}》两端都有修改，已按云端版本覆盖（原版本可恢复）。${fmtSyncTime(c.at)}`
+                        : `两台设备都修改了《${t}》，已保留两个副本。${fmtSyncTime(c.at)}`}
                     </p>
                   </div>
                   <div className="flex flex-none items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => void openCompare(c)}
-                      className="text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink"
-                    >
-                      对比取舍
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void openPath(c.conflict_path, true)}
-                      className="text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink"
-                    >
-                      打开冲突副本
-                    </button>
+                    {lww ? (
+                      c.previous_blob_id && (
+                        <button
+                          type="button"
+                          disabled={restoring}
+                          onClick={() => void restorePrevious(c)}
+                          className="text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink disabled:opacity-45"
+                        >
+                          恢复上一版
+                        </button>
+                      )
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void openCompare(c)}
+                          className="text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink"
+                        >
+                          对比取舍
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void openPath(c.conflict_path, true)}
+                          className="text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink"
+                        >
+                          打开冲突副本
+                        </button>
+                      </>
+                    )}
                   </div>
                 </li>
               )
             })}
+          </ul>
+        </div>
+      )}
+
+      {oversized.length > 0 && (
+        <div className="pb-2 pt-1">
+          <p className="pb-1 text-caption font-medium text-faint">暂不支持同步（{oversized.length}）</p>
+          <ul>
+            {oversized.map(p => (
+              <li key={p} className="border-b border-line-soft py-2 text-caption text-faint last:border-b-0">
+                《{title(p)}》：暂不支持（&gt;100MiB，分片上传上线后支持）
+              </li>
+            ))}
           </ul>
         </div>
       )}

@@ -801,6 +801,7 @@ fn claude_session(app: &App, root: &str, row: &RunRow) -> Res<crate::agent_gatew
         cwd: std::path::PathBuf::from(&repo),
         prompt,
         timeout_secs: crate::agent_gateway::RUN_TIMEOUT_SECS,
+        external_session_id: None,
     };
     gateway.execute(&ctx, &mut |step| {
         let _ = app2.db().with(&root2, |c| {
@@ -1193,7 +1194,7 @@ pub fn execute_dir(app: &App, root: &str, id: &str) -> Res<RunView> {
         // pi 的执行段在前端 piRuntime（行为零变化红线）；其余经 trait 的显式拒绝
         _ => Err(gateway
             .execute(
-                &crate::agent_gateway::GatewayCtx { run_id: id.to_string(), cwd: std::env::temp_dir(), prompt: String::new(), timeout_secs: 0 },
+                &crate::agent_gateway::GatewayCtx { run_id: id.to_string(), cwd: std::env::temp_dir(), prompt: String::new(), timeout_secs: 0, external_session_id: None },
                 &mut |_| {},
             )
             .unwrap_err()),

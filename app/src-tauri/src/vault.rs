@@ -2949,7 +2949,7 @@ mod tests {
                 }
             }
         });
-        let provider = Provider::new(&format!("http://127.0.0.1:{port}/v1"), None, false).unwrap();
+        let provider = Provider::new(&format!("http://127.0.0.1:{port}/v1"), None).unwrap();
         let started = Instant::now();
         let mut vectorized = 0usize;
         for i in (0..N).step_by(N / SAMPLE) {

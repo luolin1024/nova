@@ -77,8 +77,11 @@ export interface LedgerEntry {
 
 export interface CloudConflict {
   path: string
+  /** md 冲突：本地冲突副本路径。非 md LWW 冲突无副本 = 空串 */
   conflict_path: string
   at: number
+  /** 非 md LWW（T-121）：原版本（被云端覆盖前的本地内容）blob id；缺席 = 无可恢复版（恢复钮隐藏） */
+  previous_blob_id?: string
 }
 
 export interface CloudLedger {
@@ -174,12 +177,27 @@ export function foldConflicts(list: CloudConflict[]): CloudConflict[] {
   return [...byPath.values()].sort((a, b) => b.at - a.at).slice(0, CONFLICT_CAP)
 }
 
-// ---------- 同步范围：仅 .md，点目录（.nova/.trash 等）不参与 ----------
+// ---------- 同步范围：全文件（笔记与附件），点段与 SKIP_DIRS 同款目录不参与 ----------
+
+/** 目录名排除集（T-121，与 index.rs SKIP_DIRS 同语义）：任意深度的路径段命中即整目录排除；测试锁定 */
+export const SYNC_SKIP_DIRS: Record<string, true> = {
+  '.git': true,
+  node_modules: true,
+  '.obsidian': true,
+  '.trash': true,
+  '.nova': true,
+  '.venv': true,
+  target: true,
+}
 
 export function isSyncable(path: string): boolean {
-  if (!/\.md$/i.test(path)) return false
-  return path.split('/').every(seg => seg.length > 0 && !seg.startsWith('.'))
+  return path.split('/').every(seg => seg.length > 0 && !seg.startsWith('.') && !SYNC_SKIP_DIRS[seg])
 }
+
+/** 单文件上限（客户端预检，契约 §4 遗留6；与服务端 sync_blob_max_bytes 默认一致，分片上传上线前 >100MiB 不同步） */
+export const SYNC_BLOB_MAX_BYTES = 104_857_600
+
+const isMdPath = (path: string) => /\.md$/i.test(path)
 
 /**
  * 事件折叠（pull 翻页后调用）：同 path 取 seq 最大的一条；跳过本机已确认的回声
@@ -227,11 +245,14 @@ export function reconcileState(
   local: Record<string, LocalEntry>,
   docs: CloudStateDoc[],
   ledger: CloudLedger,
+  /** 本轮扫描排除面（>100MiB 预检拒绝）：不为其出任何动作（下次同步再评估） */
+  blocked = new Set<string>(),
 ): CloudAction[] {
   const remote: Record<string, CloudStateDoc> = {}
   for (const d of docs) if (isSyncable(d.path)) remote[d.path] = d
   const actions: CloudAction[] = []
   for (const path of [...new Set([...Object.keys(local), ...Object.keys(remote)])]) {
+    if (blocked.has(path)) continue
     const l = local[path]
     const r = remote[path]
     const s = ledger.entries[path]
@@ -264,9 +285,12 @@ export function planEvents(
   changed: Map<string, CloudEvent>,
   local: Record<string, LocalEntry>,
   ledger: CloudLedger,
+  /** 本轮扫描排除面（>100MiB 预检拒绝）：不为其出任何动作 */
+  blocked = new Set<string>(),
 ): CloudAction[] {
   const actions: CloudAction[] = []
   for (const [path, e] of changed) {
+    if (blocked.has(path)) continue
     const l = local[path]
     const s = ledger.entries[path]
     if (l) {
@@ -296,10 +320,10 @@ export function planEvents(
  * 墓碑后重建 → upload(0)；改过且云端无事件 → upload(base=账本 revision)。
  * `skip` = 事件侧已计划过的路径（本同步内不重复出动作）。
  */
-export function planLocalDiff(local: Record<string, LocalEntry>, ledger: CloudLedger, skip = new Set<string>()): CloudAction[] {
+export function planLocalDiff(local: Record<string, LocalEntry>, ledger: CloudLedger, skip = new Set<string>(), blocked = new Set<string>()): CloudAction[] {
   const actions: CloudAction[] = []
   for (const [path, l] of Object.entries(local)) {
-    if (skip.has(path)) continue
+    if (skip.has(path) || blocked.has(path)) continue
     const s = ledger.entries[path]
     const t = ledger.tombstones[path]
     if (s) {
@@ -312,9 +336,9 @@ export function planLocalDiff(local: Record<string, LocalEntry>, ledger: CloudLe
       actions.push({ op: 'upload', path, base_revision: 0 })
     }
   }
-  // 账本里有、本地没有：本地删过但上次同步没传播成 → 补发删除
+  // 账本里有、本地没有：本地删过但上次同步没传播成 → 补发删除（blocked = 磁盘上还在、仅超限，不删）
   for (const [path, s] of Object.entries(ledger.entries)) {
-    if (!local[path] && !skip.has(path) && ledger.tombstones[path] === undefined) {
+    if (!local[path] && !skip.has(path) && !blocked.has(path) && ledger.tombstones[path] === undefined) {
       actions.push({ op: 'deleteRemote', path, base_revision: s.revision })
     }
   }
@@ -326,8 +350,9 @@ export function planPull(
   changed: Map<string, CloudEvent>,
   local: Record<string, LocalEntry>,
   ledger: CloudLedger,
+  blocked = new Set<string>(),
 ): CloudAction[] {
-  return [...planEvents(changed, local, ledger), ...planLocalDiff(local, ledger, new Set(changed.keys()))]
+  return [...planEvents(changed, local, ledger, blocked), ...planLocalDiff(local, ledger, new Set(changed.keys()), blocked)]
 }
 
 /**
@@ -360,6 +385,14 @@ export interface CloudSyncIo {
   push(revisions: CloudPushRevision[], idempotencyKey: string): Promise<CloudPushResponse>
   blobPut(blobId: string, content: string): Promise<unknown>
   blobGet(blobId: string): Promise<string>
+  /** 非 md 文件清单（磁盘 stat，附件等二进制同步面；.md 走 listNotes 文本路径，引擎在此忽略） */
+  listFiles(): Promise<{ path: string; mtime: number; size: number }[]>
+  /** 非 md 内容哈希（Rust blake3 直读文件）+ 字节数 */
+  fileHash(path: string): Promise<{ hash: string; size: number }>
+  /** 非 md 上传：Rust 直读文件字节 PUT（不经 JS 文本 IPC） */
+  blobPutFile(path: string, blobId: string): Promise<unknown>
+  /** 非 md 下载：字节直落目标文件（LWW 覆盖语义） */
+  blobGetToFile(blobId: string, path: string): Promise<void>
   now(): number
 }
 
@@ -370,6 +403,8 @@ export interface CloudSummary {
   deletedRemote: number
   deletedLocal: number
   conflicts: { path: string; conflict_path: string; title: string }[]
+  /** >100MiB 预检拒绝的文件（面板标「暂不支持」） */
+  oversized: string[]
   errors: string[]
 }
 
@@ -399,13 +434,15 @@ interface Ctx {
   now: number
   summary: CloudSummary
   onConflict(path: string, conflictPath: string): void
+  /** 非 md LWW 冲突登记：previousBlobId = 被覆盖前本地内容的 blob id（恢复钮用） */
+  onLwwConflict(path: string, previousBlobId: string): void
 }
 
 /** 一次整库双向云同步。前置检查（登录态/开关）由调用方完成后进入 */
 export async function runCloudSync(i: CloudSyncIo): Promise<CloudSummary> {
   const ledger = normalizeLedger(await i.ledgerGet())
   const now = i.now()
-  const summary: CloudSummary = { mode: 'skipped', uploaded: 0, downloaded: 0, deletedRemote: 0, deletedLocal: 0, conflicts: [], errors: [] }
+  const summary: CloudSummary = { mode: 'skipped', uploaded: 0, downloaded: 0, deletedRemote: 0, deletedLocal: 0, conflicts: [], oversized: [], errors: [] }
   if (!ledger.enabled) return summary
 
   // ---- t0 本地扫描：清单 + 每个文件的内容哈希（先于远端，窗口内的编辑不进基线）----
@@ -417,6 +454,18 @@ export async function runCloudSync(i: CloudSyncIo): Promise<CloudSummary> {
     const disk = await i.readNote(m.path)
     local[m.path] = { mtime: m.mtime, size: m.size, hash: scanHash(m, disk) }
   }
+  // ---- 非 md（附件等二进制，T-121）：Rust 直读哈希；>100MiB 预检拒绝（不参与同步，面板标注）----
+  for (const f of await i.listFiles()) {
+    if (!isSyncable(f.path) || isMdPath(f.path)) continue
+    if (f.size > SYNC_BLOB_MAX_BYTES) {
+      summary.oversized.push(f.path)
+      continue
+    }
+    const h = await i.fileHash(f.path).catch(() => null)
+    // 读取/哈希失败：哈希留空 = 本轮不上传不删除（与 md B2 读取失败同口径，下轮重试）
+    local[f.path] = { mtime: f.mtime, size: f.size, hash: h && h.size === f.size ? h.hash : '' }
+  }
+  const blocked = new Set(summary.oversized)
 
   const ctx: Ctx = {
     i,
@@ -427,6 +476,10 @@ export async function runCloudSync(i: CloudSyncIo): Promise<CloudSummary> {
     onConflict: (path, conflictPath) => {
       ledger.conflicts = foldConflicts([{ path, conflict_path: conflictPath, at: now }, ...ledger.conflicts])
       summary.conflicts.push({ path, conflict_path: conflictPath, title: titleOf(path) })
+    },
+    onLwwConflict: (path, previousBlobId) => {
+      ledger.conflicts = foldConflicts([{ path, conflict_path: '', at: now, previous_blob_id: previousBlobId }, ...ledger.conflicts])
+      summary.conflicts.push({ path, conflict_path: '', title: titleOf(path) })
     },
   }
 
@@ -440,7 +493,7 @@ export async function runCloudSync(i: CloudSyncIo): Promise<CloudSummary> {
       let cursor = ledger.cursor
       for (let page = 0; page < 1000; page++) {
         const p = await i.pull(cursor)
-        const events = planEvents(foldEvents(p.events, ledger.entries), local, ledger)
+        const events = planEvents(foldEvents(p.events, ledger.entries), local, ledger, blocked)
         for (const a of events) eventPlanned.add(a.path)
         if (!(await applyAll(ctx, events))) break
         cursor = p.cursor
@@ -457,10 +510,10 @@ export async function runCloudSync(i: CloudSyncIo): Promise<CloudSummary> {
       await stateReconcile(ctx, local, ledger)
     }
     // 页拉净才补本地差量（页失败时等事件追平再上传，避免带伤推进）
-    if (pullClean) await applyAll(ctx, planLocalDiff(local, ledger, eventPlanned))
+    if (pullClean) await applyAll(ctx, planLocalDiff(local, ledger, eventPlanned, blocked))
   } else {
     // ---- 首同步（无游标）：全量对账 ----
-    await stateReconcile(ctx, local, ledger)
+    await stateReconcile(ctx, local, ledger, blocked)
   }
 
   ledger.last_sync_at = now
@@ -469,10 +522,10 @@ export async function runCloudSync(i: CloudSyncIo): Promise<CloudSummary> {
 }
 
 /** 全量对账（首同步或 410 后）：state 清单 → 动作 → 应用。全部成功才落游标（F1：失败保持原值/null，下轮重跑对账） */
-async function stateReconcile(ctx: Ctx, local: Record<string, LocalEntry>, ledger: CloudLedger): Promise<void> {
+async function stateReconcile(ctx: Ctx, local: Record<string, LocalEntry>, ledger: CloudLedger, blocked = new Set<string>()): Promise<void> {
   const st = await ctx.i.state()
   ctx.summary.mode = 'state'
-  if (await applyAll(ctx, reconcileState(local, st.documents, ledger))) {
+  if (await applyAll(ctx, reconcileState(local, st.documents, ledger, blocked))) {
     ledger.cursor = st.cursor
     await ctx.i.ledgerSet(ledger)
   }
@@ -485,7 +538,7 @@ async function stateReconcile(ctx: Ctx, local: Record<string, LocalEntry>, ledge
 async function applyAll(ctx: Ctx, actions: CloudAction[]): Promise<boolean> {
   const { i, entries, tombstones, now, summary } = ctx
   let ok = true
-  const pushes: { action: CloudAction; item: CloudPushRevision; content: string; hash: string }[] = []
+  const pushes: { action: CloudAction; item: CloudPushRevision; content: string; hash: string; file?: string }[] = []
   const dl = dlIo(i)
   for (const a of actions) {
     try {
@@ -500,33 +553,49 @@ async function applyAll(ctx: Ctx, actions: CloudAction[]): Promise<boolean> {
         tombstones[a.path] = now
         summary.deletedLocal++
       } else if (a.op === 'download') {
-        const text = await i.blobGet(a.blob_id)
-        const outcome = await applyDownload(dl, a, { text, mtime: 0, etag: null }, ctx.now)
-        if (outcome.kind === 'conflict') {
-          // 计划→应用窗口内本地被改过：远端版本落冲突副本；本地新内容下轮按账本 revision 推上去
-          entries[a.path] = { revision: a.revision, hash: '' }
-          ctx.onConflict(a.path, outcome.conflictPath)
+        if (isMdPath(a.path)) {
+          const text = await i.blobGet(a.blob_id)
+          const outcome = await applyDownload(dl, a, { text, mtime: 0, etag: null }, ctx.now)
+          if (outcome.kind === 'conflict') {
+            // 计划→应用窗口内本地被改过：远端版本落冲突副本；本地新内容下轮按账本 revision 推上去
+            entries[a.path] = { revision: a.revision, hash: '' }
+            ctx.onConflict(a.path, outcome.conflictPath)
+          } else {
+            const fresh = await i.readNote(a.path)
+            entries[a.path] = { revision: a.revision, hash: fresh?.hash ?? '' }
+            summary.downloaded++
+          }
         } else {
-          const fresh = await i.readNote(a.path)
-          entries[a.path] = { revision: a.revision, hash: fresh?.hash ?? '' }
-          summary.downloaded++
+          await applyBinaryDownload(ctx, a)
         }
       } else if (a.op === 'upload' || a.op === 'conflictUpload' || a.op === 'republish') {
-        const cur = await i.readNote(a.path)
-        if (!cur) throw new Error('本地文件已被删除，无法上传')
-        pushes.push({
-          action: a,
-          item: {
-            path: a.path,
-            op: 'put',
-            base_revision: a.base_revision,
-            content_hash: cur.hash,
-            size_bytes: byteLength(cur.content),
-            blob_id: cur.hash,
-          },
-          content: cur.content,
-          hash: cur.hash,
-        })
+        if (isMdPath(a.path)) {
+          const cur = await i.readNote(a.path)
+          if (!cur) throw new Error('本地文件已被删除，无法上传')
+          pushes.push({
+            action: a,
+            item: {
+              path: a.path,
+              op: 'put',
+              base_revision: a.base_revision,
+              content_hash: cur.hash,
+              size_bytes: byteLength(cur.content),
+              blob_id: cur.hash,
+            },
+            content: cur.content,
+            hash: cur.hash,
+          })
+        } else {
+          const h = await i.fileHash(a.path).catch(() => null)
+          if (!h) throw new Error('本地文件已被删除，无法上传')
+          pushes.push({
+            action: a,
+            item: { path: a.path, op: 'put', base_revision: a.base_revision, content_hash: h.hash, size_bytes: h.size, blob_id: h.hash },
+            content: '',
+            hash: h.hash,
+            file: a.path,
+          })
+        }
       } else if (a.op === 'deleteRemote') {
         pushes.push({ action: a, item: { path: a.path, op: 'delete', base_revision: a.base_revision, content_hash: '', size_bytes: 0, blob_id: '' }, content: '', hash: '' })
       }
@@ -540,14 +609,17 @@ async function applyAll(ctx: Ctx, actions: CloudAction[]): Promise<boolean> {
 }
 
 /** 推送：blob 先传（服务端孤儿回收 7 天，引用先行）；幂等键派生自批内容（③）；结果逐项记账 */
-async function flushPushes(ctx: Ctx, pushes: { action: CloudAction; item: CloudPushRevision; content: string; hash: string }[]): Promise<boolean> {
+async function flushPushes(ctx: Ctx, pushes: { action: CloudAction; item: CloudPushRevision; content: string; hash: string; file?: string }[]): Promise<boolean> {
   const { i, entries, tombstones, now, summary } = ctx
   let ok = true
   for (const batch of chunk(pushes, 100)) {
     const key = batchKey(batch.map(b => b.item))
     try {
       for (const b of batch) {
-        if (b.item.op === 'put') await i.blobPut(b.item.blob_id, b.content)
+        if (b.item.op !== 'put') continue
+        // 非 md 走 Rust 直读文件上传（T-121：二进制不经 JS 文本 IPC）；md 保持文本通道
+        if (b.file) await i.blobPutFile(b.file, b.item.blob_id)
+        else await i.blobPut(b.item.blob_id, b.content)
       }
       const resp = await i.push(batch.map(b => b.item), key)
       for (let k = 0; k < resp.results.length && k < batch.length; k++) {
@@ -590,6 +662,7 @@ async function flushPushes(ctx: Ctx, pushes: { action: CloudAction; item: CloudP
  * 拒绝类错误一律上浮（P1 修复：不得吞掉后重复写冲突副本）。
  */
 async function resolveConflict(ctx: Ctx, a: CloudAction, currentRevision: number): Promise<boolean> {
+  if (!isMdPath(a.path)) return resolveConflictBinary(ctx, a, currentRevision)
   const { i, entries, summary } = ctx
   const cur = await i.readNote(a.path)
   if (!cur) throw new Error('本地文件已被删除，无法处理冲突')
@@ -618,4 +691,64 @@ async function resolveConflict(ctx: Ctx, a: CloudAction, currentRevision: number
   ctx.onConflict(a.path, conflictPath)
   summary.errors.push(`《${titleOf(a.path)}》：云端版本暂不可得，已保留本地冲突副本，将在下次同步重试`)
   return false
+}
+
+/**
+ * 非 md 冲突（T-121 LWW）：本地版先回传（base = 服务端当前 revision，服务端留前版 blob 指针，两版都可取），
+ * 云端版落盘覆盖（LWW 落盘面）。回传失败不覆盖（本地保真，下轮重试）；云端版取不到时只回传记账
+ * （此刻本地与服务端一致，云端前版仍可经服务端取回）——任何分支不丢任一侧。
+ */
+async function resolveConflictBinary(ctx: Ctx, a: CloudAction, currentRevision: number): Promise<boolean> {
+  const { i, entries, summary } = ctx
+  const cur = await i.fileHash(a.path).catch(() => null)
+  if (!cur) throw new Error('本地文件已被删除，无法处理冲突')
+  const revision = await pushBinaryNow(ctx, a.path, currentRevision)
+  entries[a.path] = { revision, hash: cur.hash }
+  const remoteBlob = a.op === 'conflictUpload' ? a.remote.blob_id : ''
+  if (remoteBlob) {
+    try {
+      await i.blobGetToFile(remoteBlob, a.path)
+    } catch {
+      summary.errors.push(`《${titleOf(a.path)}》：云端版本暂不可得，本地版本已回传云端保留，下次同步重试覆盖`)
+      return false
+    }
+  }
+  ctx.onLwwConflict(a.path, cur.hash)
+  return true
+}
+
+/** 非 md 单文件回传：blob 先传（Rust 直读文件）+ push 单条（幂等键由条目派生，重试安全）。返回服务端 revision */
+async function pushBinaryNow(ctx: Ctx, path: string, baseRevision: number): Promise<number> {
+  const h = await ctx.i.fileHash(path)
+  if (h.size > SYNC_BLOB_MAX_BYTES) throw new Error(`《${titleOf(path)}》超过 100MiB 上限，暂不支持同步（分片上传上线后支持）`)
+  const item: CloudPushRevision = { path, op: 'put', base_revision: baseRevision, content_hash: h.hash, size_bytes: h.size, blob_id: h.hash }
+  await ctx.i.blobPutFile(path, h.hash)
+  const resp = await ctx.i.push([item], batchKey([item]))
+  const r = resp.results[0]
+  if (!r || r.status !== 'accepted') {
+    throw new Error(r?.status === 'conflict' ? `《${titleOf(path)}》回传再遇冲突（云端又有新版本），下次同步重试` : `《${titleOf(path)}》回传被拒`)
+  }
+  return r.revision ?? 0
+}
+
+/**
+ * 非 md 下载（T-121 LWW）：本地与 t0 基线一致（或计划时本地没有）= 纯覆盖记账；窗口内被改/新出现 =
+ * 本地版先回传保底（成为服务端版本，前版指针指向云端版），再接受云端覆盖落盘——落盘后与账本基线
+ * 的差异即待回传的新变更（「已按云端版本覆盖（原版本可恢复）」）。回传失败不覆盖。
+ */
+async function applyBinaryDownload(ctx: Ctx, a: Extract<CloudAction, { op: 'download' }>): Promise<void> {
+  const { i, entries } = ctx
+  const cur = await i.fileHash(a.path).catch(() => null)
+  const drifted = cur !== null && (!a.localSnapshotExists || !a.localSnapshotHash || cur.hash !== a.localSnapshotHash)
+  if (drifted && cur) {
+    const revision = await pushBinaryNow(ctx, a.path, a.revision)
+    entries[a.path] = { revision, hash: cur.hash }
+    ctx.onLwwConflict(a.path, cur.hash)
+  }
+  await i.blobGetToFile(a.blob_id, a.path)
+  if (!drifted) {
+    const fresh = await i.fileHash(a.path)
+    entries[a.path] = { revision: a.revision, hash: fresh.hash }
+  }
+  ctx.summary.downloaded++
 }

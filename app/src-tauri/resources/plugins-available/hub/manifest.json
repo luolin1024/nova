@@ -1,0 +1,7 @@
+{
+  "name": "Hub",
+  "version": "1.0.0",
+  "description": "信息中心：RSS/GitHub 订阅抓取去重入库（宿主代执行网络请求）",
+  "permissions": ["sidebar", "settings.storage", "net.hub"],
+  "entry": "entry.js"
+}

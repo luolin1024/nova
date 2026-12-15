@@ -4,6 +4,7 @@ import type { AgentFound } from "./AgentFound";
 import type { AiConnection } from "./AiConnection";
 import type { AiModelEntry } from "./AiModelEntry";
 import type { AiProfile } from "./AiProfile";
+import type { ChannelConfig } from "./ChannelConfig";
 import type { McpSettings } from "./McpSettings";
 import type { TabLayout } from "./TabLayout";
 
@@ -23,6 +24,16 @@ mode: string,
  * 主题：`light` / `dark` / `system`
  */
 theme: string, journal_folder: string, pages_folder: string, 
+/**
+ * 日志模板（T-118⑥，T-120 消费）：日志笔记（YYYY-MM-DD.md）创建时套用的库内 .md 模板，
+ * 值为库内相对路径；默认 None，sanitize 空 / 非法值归 None（未配置）
+ */
+journal_template: string | null, 
+/**
+ * 模板文件夹（T-118⑥，T-120 消费）：插入模板 / 新建笔记选模板扫描的库内相对目录；
+ * 默认 "templates"，sanitize 空 / 非法值回填
+ */
+templates_folder: string, 
 /**
  * 各知识库上次打开的文档：root → path
  */
@@ -165,4 +176,8 @@ agents_enabled: Array<string>,
 /**
  * 默认运行时（会话 runtime 列 NULL 时跟随）；None = 内置 pi-sdk。必须在 agents_enabled 里
  */
-agent_default_runtime: string | null, };
+agent_default_runtime: string | null, 
+/**
+ * 消息通道（T-107）：用户自配的 IM 机器人档案清单；凭据在钥匙串（msg-key:<id>）
+ */
+channels: Array<ChannelConfig>, };

@@ -99,7 +99,7 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, onConfirmSubs, 
               重新执行
             </button>
             {needsKey && (
-              <span className={ghostBtn + ' cursor-default select-none'}>去 设置 → Agents → 研究搜索 配 Key</span>
+              <span className={ghostBtn + ' cursor-default select-none'}>去 设置 → 智能体 → 研究搜索 配 Key</span>
             )}
           </div>
         </div>

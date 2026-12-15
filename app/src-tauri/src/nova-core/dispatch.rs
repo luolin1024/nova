@@ -35,8 +35,9 @@ use serde_json::{Value, json};
 
 use app_lib::state::App;
 use app_lib::{
-    account, agent_gateway, agent_task, ai, attachments, automation, bots, cloud_sync, feishu,
-    graph, mcp, messaging, notes, orchestrator, plugin, projects, search, settings, share, skills,
+    account, agent_gateway, agent_task, ai, attachments, automation, bots, cloud_sync, feishu, hub,
+    graph, mcp, messaging, notes, orchestrator, picgo, plugin, projects, search, settings, share,
+    skills,
     telemetry, todo, vault, versions, watch, webdav,
 };
 
@@ -733,6 +734,22 @@ fn ai_conversation_runtime(app: &App, _home: &Path, p: &Value) -> Result<Value, 
     let runtime = param_opt_str(p, "runtime");
     to_value(app.db().with(&root, |c| {
         ai::conversation_set_runtime(c, conversation_id, runtime.as_deref())
+    }))
+}
+
+/// ai_conversation_agent_session（T-119）：会话的外部 agent 恢复锚读写。agent_session_id 在场 =
+/// 回写后返回现值；缺省 = 只读查询。首轮新会话（spawn 时 id 未落）由前端在 aiChatSave 建会话后补写
+fn ai_conversation_agent_session(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let conversation_id = param_i64(p, "conversation_id")?;
+    let anchor = param_opt_str(p, "agent_session_id");
+    // bin crate（nova-core.rs 为根）没有 db 模块：本文件域函数一律走 app_lib:: 前缀
+    to_value(app.db().with(&root, |c| {
+        if let Some(sid) = anchor.as_deref() {
+            app_lib::db::conversation_set_agent_session(c, conversation_id, Some(sid))?;
+        }
+        app_lib::db::conversation_agent_session(c, conversation_id)
     }))
 }
 
@@ -1495,8 +1512,10 @@ fn agent_spawn(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let runtime = param_opt_str(p, "runtime").unwrap_or_else(|| "claude".into());
     let timeout = param_opt_u64(p, "timeout_secs").unwrap_or(agent_task::RUN_TIMEOUT_SECS);
     let origin = param_opt_str(p, "origin").unwrap_or_else(|| "task".into());
+    // T-119：对话级轮次带 conversation_id——外部运行时据此读/写 ai_conversations.agent_session_id 恢复锚
+    let conversation_id = p.get("conversation_id").and_then(Value::as_i64);
     to_value(agent_task::spawn(
-        app, &root, &task, &runtime, timeout, &origin,
+        app, &root, &task, &runtime, timeout, &origin, conversation_id,
     ))
 }
 
@@ -1964,6 +1983,17 @@ fn plugin_market_list(_app: &App, _home: &Path, _p: &Value) -> Result<Value, Rpc
     to_value(plugin::market_list())
 }
 
+/// plugin_available_list → plugin::available_list（T-121 ④d：随包可安装清单，装后消失）
+fn plugin_available_list(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
+    to_value(plugin::available_list(home))
+}
+
+/// plugin_install_from_resources → plugin::install_from_resources（复用 install_from_dir 校验链）
+fn plugin_install_from_resources(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let (id, m) = plugin::install_from_resources(&param_str(p, "id")?, home)?;
+    to_value(Ok(serde_json::json!({ "id": id, "name": m.name, "version": m.version, "entry": m.entry, "permissions": m.permissions })))
+}
+
 /// plugin_open_repo → plugin::open_repo（https://github.com 白名单校验 + 原生浏览器）
 fn plugin_open_repo(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     to_value(plugin::open_repo(&param_str(p, "url")?))
@@ -1985,6 +2015,21 @@ fn plugin_serve(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
 /// webdav_exec → webdav::exec（宿主代执行网络 I/O，插件不直接持网络栈）
 fn webdav_exec(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     to_value(webdav::exec(from_param(p, "config")?, from_param(p, "op")?))
+}
+
+// ---- 沙箱插件受控网络桥（T-121 ④c，ADR-062）：宿主代执行，插件零直连 ----
+
+/// hub_exec → hub::exec（信息中心 https 抓取；URL 校验 + 10MiB/30s 帽在宿主）
+fn hub_exec(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    to_value(hub::exec(&param_str(p, "url")?))
+}
+
+/// picgo_exec → picgo::exec（PicGo 本机回环探活/上传；host 强校验 127.0.0.1 在宿主）
+fn picgo_exec(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let config: serde_json::Value = from_param(p, "config")?;
+    let server = config.get("server").and_then(|v| v.as_str()).unwrap_or("");
+    let op: picgo::PicgoOp = from_param(p, "op")?;
+    to_value(picgo::exec(server, op))
 }
 
 // ---- 账号（W3a / ADR-049）：全部 HTTP 在 Rust 侧执行；不携带 root，不在 B4 范围 ----
@@ -2195,6 +2240,48 @@ fn cloud_blob_get(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> 
         &account::transport(),
         &account::api_base_dir(home)?,
         &param_str(p, "blob_id")?,
+    ))
+}
+
+/// cloud_list_files → cloud_sync::list_files（T-121 非 md 同步清单；root 过 B4）
+fn cloud_list_files(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(cloud_sync::list_files(&root))
+}
+
+/// cloud_file_hash → cloud_sync::file_hash（T-121 非 md blake3 直读；root 过 B4）
+fn cloud_file_hash(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(cloud_sync::file_hash(&root, &param_str(p, "path")?))
+}
+
+/// cloud_blob_put_file → cloud_sync::do_blob_put_file（T-121 非 md 直读上传；登录门+B4 同文本路径）
+fn cloud_blob_put_file(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    cloud_sync::require_login()?;
+    to_acct(cloud_sync::do_blob_put_file(
+        &account::transport(),
+        &account::api_base_dir(home)?,
+        &root,
+        &param_str(p, "path")?,
+        &param_str(p, "blob_id")?,
+    ))
+}
+
+/// cloud_blob_get_to_file → cloud_sync::do_blob_get_to_file（T-121 字节直落目标文件）
+fn cloud_blob_get_to_file(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    cloud_sync::require_login()?;
+    to_acct(cloud_sync::do_blob_get_to_file(
+        &account::transport(),
+        &account::api_base_dir(home)?,
+        &root,
+        &param_str(p, "blob_id")?,
+        &param_str(p, "path")?,
     ))
 }
 
@@ -2437,6 +2524,7 @@ fn asset_serve(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
 fn bootstrap(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     if let Some(resources) = param_opt_str(p, "resources").map(PathBuf::from) {
         plugin::ensure_official_dir(&resources.join("official-plugins"), home);
+        plugin::set_available_src(resources.join("plugins-available"));
         skills::autostart_dir(Some(&resources.join("skills")), home);
         skills::set_pkg_src(resources.join("skills"));
         let dll = resources
@@ -2679,6 +2767,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("ai_compact_conversation_authed", ai_compact_conversation);
     put("ai_rename_conversation_authed", ai_rename_conversation);
     put("ai_conversation_runtime_authed", ai_conversation_runtime);
+    put("ai_conversation_agent_session", ai_conversation_agent_session);
     put("ai_delete_message_authed", ai_delete_message);
     put("ai_search_notes_authed", search);
     put("ai_index_authed", ai_index);
@@ -2858,6 +2947,8 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("plugin_market_list", plugin_market_list);
     put("plugin_open_repo", plugin_open_repo);
     put("webdav_exec", webdav_exec);
+    put("hub_exec", hub_exec);
+    put("picgo_exec", picgo_exec);
     // MCP 客户端（Hub = sidecar 全局单例）
     put("mcp_list_servers", mcp_list_servers);
     put("mcp_save_server", mcp_save_server);
@@ -2911,6 +3002,12 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("__grant_open", grant_open);
     put("__asset_serve", asset_serve);
     put("__plugin_serve", plugin_serve);
+    put("plugin_available_list", plugin_available_list);
+    put("plugin_install_from_resources", plugin_install_from_resources);
+    put("cloud_list_files", cloud_list_files);
+    put("cloud_file_hash", cloud_file_hash);
+    put("cloud_blob_put_file", cloud_blob_put_file);
+    put("cloud_blob_get_to_file", cloud_blob_get_to_file);
     put("__bootstrap", bootstrap);
     t
 }

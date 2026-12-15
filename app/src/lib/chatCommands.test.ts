@@ -24,8 +24,16 @@ export async function resolve(specifier, context, nextResolve) {
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-const { SLASH_COMMANDS, btwPrompt, chatContextMessages, compactPrompt, feedbackPrompt, historyContentOf, historyRoleOf, resolveSlashCommand } =
+// T-119：chatCommands 现在引 agentTasks（PI_SDK）→ 拖进 backend.ts（读 window）——
+// Node 里先补最小存根再动态 import（与 agentTasks.test.ts 同款）
+const g = globalThis as Record<string, unknown>
+g.window = g
+g.dispatchEvent = () => true
+g.document = { documentElement: { dataset: {} } }
+
+const { SLASH_COMMANDS, btwPrompt, chatContextMessages, compactPrompt, feedbackPrompt, historyContentOf, historyRoleOf, resolveSlashCommand, slashCommandsFor } =
   await import('./chatCommands.ts')
+const { PI_SDK } = await import('./agentTasks.ts')
 type SkillView = import('./skills.ts').SkillView
 type ChatFlowMsg = import('./chatCommands.ts').ChatFlowMsg
 type ReviewNote = import('./chatCommands.ts').ReviewNote
@@ -73,6 +81,15 @@ test('解析优先级：内置命令先于同名技能（AC s15.8）；未知 /�
   assert.deepEqual(skillHit, { id: 'knowledge-research', rest: '做个研究' })
   // 未知 /名：透传 resolveSlash 的未知口径（id: null）
   const unknown = resolveSlashCommand(skills, '/不存在 问题')
+
+  // T-119：外部智能体会话不注册 /compact（CLI 自管上下文）；/fork 与 /btw 保留，nova-pi 全量
+  const claude = slashCommandsFor('claude')
+  assert.ok(!claude.some(c => c.name === 'compact'), '外部运行时无 /compact')
+  assert.ok(claude.some(c => c.name === 'fork') && claude.some(c => c.name === 'btw'), '外部运行时保留 fork/btw')
+  assert.ok(slashCommandsFor(PI_SDK).some(c => c.name === 'compact'), 'nova-pi 全量注册')
+  assert.equal(SLASH_COMMANDS.length, 3, '注册表本体不变（过滤只作用于会话视图）')
+  assert.deepEqual(resolveSlashCommand(skills, '/compact', 'claude'), { id: null, token: 'compact', rest: '/compact' }, '外部会话键入 /compact 不命中内置（落技能解析按未知 /名称）')
+  assert.equal(resolveSlashCommand(skills, '/fork', 'claude') && 'builtin' in resolveSlashCommand(skills, '/fork', 'claude')!, true, '外部会话 /fork 仍命中内置')
   assert.deepEqual(unknown, { id: null, token: '不存在', rest: '/不存在 问题' })
   // 非 / 开头与裸 / 都不解析
   assert.equal(resolveSlashCommand(skills, '普通问题'), null)

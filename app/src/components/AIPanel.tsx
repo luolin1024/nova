@@ -12,8 +12,7 @@ import { splitFrontmatter } from '../lib/frontmatter'
 import { summarizeArgs } from '../lib/mcp'
 import { chainLabel, reportTitle, resumeFromStage, runBreakdown, runRetrievalAndReport, type ResearchRunDeps, type ResearchStep } from '../lib/research'
 import { assembleSkillParams, matchesTriggers, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SlashState } from '../lib/skills'
-import { btwPrompt, chatContextMessages, compactPrompt, historyContentOf, historyRoleOf, resolveSlashCommand, SLASH_COMMANDS, type BuiltinCommandId, type SlashCommand } from '../lib/chatCommands'
-import { BrandMark } from './BrandMark'
+import { btwPrompt, chatContextMessages, compactPrompt, historyContentOf, historyRoleOf, resolveSlashCommand, slashCommandsFor, type BuiltinCommandId, type SlashCommand } from '../lib/chatCommands'
 import { AiMarkdown } from './AiMarkdown'
 import { DiffView } from './DiffView'
 import { FloatCard } from './FloatCard'
@@ -44,6 +43,8 @@ interface Props {
   active: boolean
   /** 打开已有会话 / 新线程（坞历史下拉、/fork 后切换、AI 会话模式列表共用） */
   onOpenConversation(id: number | null): void
+  /** 打开设置（T-119：未配置模型的引导条直达 设置 → 智能体 → 模型对接）；缺省 = 引导条纯提示 */
+  onOpenSettings?(): void
 }
 
 const CITED = /\[(\d{1,3})\]/g
@@ -83,7 +84,7 @@ const FORK_BLOCKED = '当前回合尚未完成，暂不能分叉。等待回复�
  * 会话流状态按会话隔离（store.aiSessions[sessionKey]，坞与各窗格同源呈现活跃会话）。
  * 坞宽度 = 右栏宽（settings.ai_width，280–600 拖宽橡皮筋在 App 的 Splitter）。
  */
-export function AIPanel({ root, surface, sessionKey, session, conversations, onOpen, citations, onRemoveCitation, metas, active, onOpenConversation }: Props) {
+export function AIPanel({ root, surface, sessionKey, session, conversations, onOpen, citations, onRemoveCitation, metas, active, onOpenConversation, onOpenSettings }: Props) {
   const [status, setStatus] = useState<AiStatus | null>(null)
 
   // 会话流的可变状态（消息 / 会话 id / 流式 / 命令反馈 / 报错 / 提示）全在 aiSessions[sessionKey]：
@@ -211,11 +212,12 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
           if (!cancelled) setMcpTools(s.tools)
         })
         .catch(() => {})
-      // N3b：已启用的技能（`/` 唤起；安装与启停在 设置 → Agents → 技能）
+      // N3b：已启用的技能（`/` 唤起；安装与启停在 设置 → 智能体 → 技能）
       reloadSkills(root)
       // weekly 的 ai_mode：配置了对话模型就按端点归出 local / byok（hosted 是平台密钥，M4+）
       telemetry.setAiMode(st?.configured ? (aiProviderOf(st.base_url) ?? 'byok') : 'none')
-      if (!st?.configured || !root) return
+      // T-119：会话清单不再被「未配置模型」拦住——外部智能体零配置直用，列表/新建/输入恒可用
+      if (!root) return
       void refreshAiConversations(root)
     })()
     return () => {
@@ -232,11 +234,11 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     if (!active || !root) return
     void (async () => {
       const st = await backend.aiStatus().catch(() => null)
+      void refreshAiConversations(root)
       if (!st?.configured) return
       // S18：远端向量模型 + 非本机端点 + 没做过选择 → 先确认；拒绝过则不再自动建
       if (needsRemoteIndexAsk(st)) setIndexAsk(st.base_url)
       else if (remoteIndexAllowed(st)) void startIndex(root)
-      void refreshAiConversations(root)
     })()
   }, [active, root, startIndex])
 
@@ -367,7 +369,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const researchDeps = useCallback(
     async (task: ResearchTask, signal: AbortSignal, noteMetaList: NoteMeta[]): Promise<ResearchRunDeps> => {
       const st = await backend.aiStatus().catch(() => null)
-      if (!st?.configured) throw new Error('还没有配置好模型服务：研究需要对话模型（设置 → Agents → 模型对接）')
+      if (!st?.configured) throw new Error('还没有配置好模型服务：研究需要对话模型（设置 → 智能体 → 模型对接）')
       const { complete } = await import('../lib/piRuntime')
       const hooks: ResearchRunDeps['hooks'] = { onTask: updateTask, onStep: step => pushStep(task.id, step), signal }
       return {
@@ -439,9 +441,14 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   // W2：研究开关打开，或选中「知识研究」技能（选中即入研究模式），都算研究模式
   const researchActive = researchMode || skill === RESEARCH_SKILL_ID
 
+  // T-114/T-119：会话运行时的生效值与下拉选项（启用清单 + nova-pi；会话覆盖不在清单里也照显，保真不过滤）。
+  // 上移到补全候选之前：/compact 注册随运行时过滤（外部智能体自管上下文）
+  const resolvedRuntime = resolveRuntime(session.runtimeOverride, settings)
+  const runtimeOptions = [PI_SDK, ...(settings.agents_enabled ?? [])]
+  const agentNames = new Map((settings.agents_found ?? []).map(a => [a.id, a.name]))
   /** `/` 补全候选（PRD 裁定 1 + ChatReview 命令组）：内置命令置顶 + 启用技能按优先级序 +
    *  触发词接近建议（T-32，只列 name/description/id 都没沾边的）；子串不分大小写过滤；含遮蔽旁（标注「被同名覆盖」） */
-  const commandMatches = slash ? SLASH_COMMANDS.filter(c => c.name.includes(slash.query.toLowerCase()) || c.description.toLowerCase().includes(slash.query.toLowerCase())) : []
+  const commandMatches = slash ? slashCommandsFor(resolvedRuntime).filter(c => c.name.includes(slash.query.toLowerCase()) || c.description.toLowerCase().includes(slash.query.toLowerCase())) : []
   const skillMatches = slash ? slashCandidates(skills, slash.query) : []
   const triggerHits = slash ? triggerSuggestions(skills, slash.query).filter(s => !skillMatches.some(m => m.id === s.id)) : []
   const slashOptions: ({ kind: 'cmd'; cmd: SlashCommand } | { kind: 'skill'; skill: SkillView })[] = [
@@ -848,7 +855,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       setMessages(prev => (prev.at(-1)?.content ? prev : prev.slice(0, -1)))
     }
     backend
-      .agentSpawn(root, question, undefined, gatewayIdOf(runtime), 'chat')
+      .agentSpawn(root, question, undefined, gatewayIdOf(runtime), 'chat', convAtStart)
       .then(tv => {
         currentAgentTask.current = tv.id
         beginAgentTurn(tv.id, e => {
@@ -881,6 +888,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                 if (id && id !== convAtStart) {
                   setConversationId(id)
                   void refreshAiConversations(root)
+                  // T-119：首轮新建会话在落库后才拿到 id（spawn 时无从预读锚），这里补写本轮恢复锚
+                  if (e.agent_session_id) void backend.aiConversationAgentSession(root, id, e.agent_session_id).catch(() => {})
                 }
               })
               .catch(err => setError(err instanceof Error ? err.message : String(err)))
@@ -1150,7 +1159,9 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
    *  技能本轮生效：发送即消费 pending。/compact 在运行中排队不拦。 */
   const send = (value: string) => {
     if (!value || !root) return
-    const parsed = resolveSlashCommand(skills, value)
+    // 发送门（点击与 Enter 共用此入口）：nova-pi 未配置一律不发出；外部智能体不设门。
+    if (needsModelSetup) return
+    const parsed = resolveSlashCommand(skills, value, resolvedRuntime)
     if (parsed && 'builtin' in parsed) {
       runCommand(parsed.builtin, parsed.rest)
       return
@@ -1204,6 +1215,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   useAiSend(active, send)
 
   const configured = status?.configured ?? false
+  // T-119：模型未配置只拦 nova-pi（外部智能体零配置直用）——此时发送置灰 + 顶部引导条直达设置
+  const needsModelSetup = !configured && resolvedRuntime === PI_SDK
   const newChat = () => presentConversation(null)
   // W1 Research 派生态：同库同时至多 1 条进行中（单实例在 Rust 也校验）；两源 Key 全空 = 入口置灰
   const runningTask = researchTasks.find(t => t.state === 'running' || t.state === 'pending') ?? null
@@ -1212,11 +1225,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const researchReady = !!(status?.research.engines ?? ['duckduckgo']).some(e => e === 'duckduckgo' || e === 'searxng' || (e === 'tavily' && status?.research.tavily_key_set) || (e === 'brave' && status?.research.brave_key_set))
   const previewTask = researchTasks.find(t => t.id === previewTaskId) ?? null
   const agentPreview = agentTasks.find(t => t.id === agentPreviewId) ?? null
-  // T-114：会话运行时的生效值与下拉选项（启用清单 + 内置 Pi；会话覆盖不在清单里也照显，保真不过滤）
-  const resolvedRuntime = resolveRuntime(session.runtimeOverride, settings)
-  const runtimeOptions = [PI_SDK, ...(settings.agents_enabled ?? [])]
-  const agentNames = new Map((settings.agents_found ?? []).map(a => [a.id, a.name]))
-
   // 根元素按表面分化：坞保持 aside[aria-label="AI 坞"]（E2E 与右栏互斥逻辑的锚点）；
   // 会话窗格（对话目的地中央 / 右列）是 section，不是坞——对话目的地内坞不可见（PRD s20.1）
   const RootTag = (surface === 'dock' ? 'aside' : 'section') as 'aside' | 'section'
@@ -1455,26 +1463,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
         </FloatCard>
       )}
       <RootTag aria-label={surface === 'dock' ? 'AI 坞' : '会话'} className="nova-fade-in relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-paper">
-        {!configured ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-            <BrandMark size={32} className="text-brand" />
-            <p className="max-w-60 text-small leading-relaxed text-muted">
-              还没连接模型服务。在设置里配置 OpenAI 兼容接口（本机 Ollama 无需 Key），问答与划线改写即可使用。
-            </p>
-            {error && <p className="text-small text-danger">{error}</p>}
-            {/* T-76 派活不依赖对话模型（本机 claude CLI）：未配置也可派活（负责人裁定移出 configured 门） */}
-            {surface === 'mode' && root && (
-              <button
-                type="button"
-                title="派活给 Agent：任务后台运行，产物经 Diff 确认后写入知识库（本机 Claude CLI，无需配置模型）"
-                onClick={() => setAgentForm({ text: '', timeout: '', runtime: 'claude' })}
-                className={cls(ghostButton, 'rounded-sm')}
-              >
-                派活给 Agent
-              </button>
-            )}
-          </div>
-        ) : (
+          {/* T-119：整面恒渲染——未配置模型不再整屏占位；仅 nova-pi 运行时置灰发送 + 顶部引导条（下方），
+              外部智能体零配置直用。会话首轮落库才创建，列表/新建/输入可用即无死锁 */}
           <>
             <div data-tauri-drag-region className={cls('relative flex flex-none items-center gap-1 border-b border-line-soft px-3', surface === 'mode' ? 'h-10' : 'py-1.5')}>
               <button
@@ -1496,8 +1486,43 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   派活给 Agent
                 </button>
               )}
-              {/* 条 15：对话内快速切换器（模型档案 + 思考深度）——会话级覆盖，不写回设置；缺省跟随活跃档案 */}
-              {(status?.profiles.length ?? 0) > 0 && (
+              {/* T-119 先选智能体：头部下拉 = nova-pi（默认）+ 启用的外部智能体（omp 待接入禁选）；
+                  切换即存本会话（ai_conversations.runtime），对话历史不重置。外部运行时不显示任何模型/Key 要求 */}
+              {root && (
+                <span className="ml-1 flex items-center gap-1">
+                  <select
+                    aria-label="会话智能体"
+                    value={resolvedRuntime}
+                    onChange={e => {
+                      const rt = e.target.value
+                      setAiOverride(sessionKey, { runtimeOverride: rt })
+                      if (conversationId) void backend.aiConversationRuntime(root, conversationId, rt).catch(() => {})
+                    }}
+                    className="h-7 max-w-30 rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
+                    title="会话智能体（切换即存本会话，历史保留；nova-pi 的模型在 设置 → 智能体 → 模型对接）"
+                  >
+                    <option value={PI_SDK}>nova-pi</option>
+                    {runtimeOptions.filter(id => id !== PI_SDK).map(id => (
+                      <option key={id} value={id} disabled={id === 'omp'}>
+                        {id === 'omp' ? `${agentNames.get(id) ?? id}（待接入）` : agentNames.get(id) ?? id}
+                      </option>
+                    ))}
+                    {!runtimeOptions.includes(resolvedRuntime) && <option value={resolvedRuntime}>{agentNames.get(resolvedRuntime) ?? resolvedRuntime}</option>}
+                  </select>
+                  {/* UIUX-C2 建议6：内置态与下拉同义重复，徽标仅系统 agent 覆盖态出现 */}
+                  {runtimeBadge(resolvedRuntime, settings.agents_found) && (
+                    <span
+                      className="max-w-36 truncate rounded-full border border-line bg-paper-deep px-2 py-0.5 text-caption text-faint"
+                      title="当前生效的运行时（会话覆盖 → 设置默认 → nova-pi）"
+                    >
+                      {runtimeBadge(resolvedRuntime, settings.agents_found)}
+                    </span>
+                  )}
+                </span>
+              )}
+              {/* 条 15：对话内快速切换器（模型档案 + 思考深度）——会话级覆盖，不写回设置；缺省跟随活跃档案。
+                  外部智能体运行时整块隐藏（T-119：不显示任何模型/Key 要求） */}
+              {resolvedRuntime === PI_SDK && (status?.profiles.length ?? 0) > 0 && (
                 <span className="ml-1 flex items-center gap-1">
                   <select
                     aria-label="对话模型"
@@ -1527,40 +1552,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   </select>
                 </span>
               )}
-              {/* T-114 会话级运行时：轻量下拉（消费设置里的启用清单 + 内置 Pi）+ 当前徽标；
-                  切换即存本会话（ai_conversations.runtime），对话历史不重置。配置归 设置 → Agents */}
-              {root && (
-                <span className="ml-1 flex items-center gap-1">
-                  <select
-                    aria-label="会话运行时"
-                    value={resolvedRuntime}
-                    onChange={e => {
-                      const rt = e.target.value
-                      setAiOverride(sessionKey, { runtimeOverride: rt })
-                      if (conversationId) void backend.aiConversationRuntime(root, conversationId, rt).catch(() => {})
-                    }}
-                    className="h-7 max-w-30 rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
-                    title="会话运行时（切换即存本会话，历史保留；配置在 设置 → Agents）"
-                  >
-                    <option value={PI_SDK}>内置 Pi</option>
-                    {runtimeOptions.filter(id => id !== PI_SDK).map(id => (
-                      <option key={id} value={id}>
-                        {id === 'omp' ? `${agentNames.get(id) ?? id}（待接入）` : agentNames.get(id) ?? id}
-                      </option>
-                    ))}
-                    {!runtimeOptions.includes(resolvedRuntime) && <option value={resolvedRuntime}>{agentNames.get(resolvedRuntime) ?? resolvedRuntime}</option>}
-                  </select>
-                  {/* UIUX-C2 建议6：内置态与下拉同义重复，徽标仅系统 agent 覆盖态出现 */}
-                  {runtimeBadge(resolvedRuntime, settings.agents_found) && (
-                    <span
-                      className="max-w-36 truncate rounded-full border border-line bg-paper-deep px-2 py-0.5 text-caption text-faint"
-                      title="当前生效的运行时（会话覆盖 → 设置默认 → 内置 Pi）"
-                    >
-                      {runtimeBadge(resolvedRuntime, settings.agents_found)}
-                    </span>
-                  )}
-                </span>
-              )}
               {/* T-52 Bots：切换器 + 唤醒 + 新建（浮卡，避开派活运行卡区域）；普通对话 = 不挂 Bot */}
               {root && <BotsView root={root} bot={session.bot} streaming={streaming} onSelect={pickBot} onWake={wake} onError={msg => setError(msg)} />}
               {streaming && (
@@ -1569,7 +1560,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                 </span>
               )}
               <span className="ml-auto flex items-center gap-1">
-                {/* N3a：MCP 工具徽标——设置 → Agents → MCP 里连接与授权 */}
+                {/* N3a：MCP 工具徽标——设置 → 智能体 → MCP 里连接与授权 */}
                 {mcpTools > 0 && (
                   <span
                     className="flex-none rounded-full border border-line bg-paper-deep px-2 py-0.5 text-caption text-accent-ink"
@@ -1650,6 +1641,17 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
               )}
             </div>
 
+            {/* T-119 引导条：仅「未配置模型 + nova-pi 运行时」出现；点击直达 设置 → 智能体 → 模型对接 */}
+            {needsModelSetup && (
+              <button
+                type="button"
+                onClick={() => onOpenSettings?.()}
+                title="打开 设置 → 智能体 → 模型对接"
+                className="flex-none border-b border-line-soft bg-warning/10 px-3 py-1.5 text-left text-caption text-warning transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-warning/15"
+              >
+                还没连接模型服务，去 设置 → 智能体 → 模型对接
+              </button>
+            )}
             <div ref={scrollRef} aria-label="会话流" onScroll={e => aiScrollSave(sessionKey, e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
               {messages.length === 0 && (
                 <p className="py-6 text-center text-small leading-relaxed text-faint">
@@ -1984,12 +1986,12 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   ))}
                 </div>
               )}
-              {/* 技能选择器（N3b）：选中的技能本轮生效——提示词模板注入 + 工具白名单收窄；管理在 设置 → Agents → 技能。
+              {/* 技能选择器（N3b）：选中的技能本轮生效——提示词模板注入 + 工具白名单收窄；管理在 设置 → 智能体 → 技能。
                   常驻可见（打磨六波 5）：没有已启用的技能时置灰并指路，不再整行消失 */}
               <div className="mb-1.5 flex items-center gap-1.5">
                 {/* W1 研究开关：激活后发送即建研究任务。两源 Key 全空时入口置灰样式、仍可点——
                     点了就按 PRD 报错文案表给出带「去设置」直达的引导（验收 1：2 秒内直达研究搜索子节）。
-                    技能下拉已移除（skills 交互重做 PRD 裁定 1）：输入 / 唤起补全，管理在 设置 → Agents → 技能 */}
+                    技能下拉已移除（skills 交互重做 PRD 裁定 1）：输入 / 唤起补全，管理在 设置 → 智能体 → 技能 */}
                 <button
                   type="button"
                   role="switch"
@@ -1997,7 +1999,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   title={
                     researchReady
                       ? '研究模式：发送即发起研究（拆解 → 检索 → 报告 → 确认落盘）；/knowledge-research 同样生效'
-                      : '已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → Agents → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。'
+                      : '已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → 智能体 → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。'
                   }
                   onClick={() => {
                     // W2：研究技能选中也会点亮研究——从技能切出研究时一并退回，否则开关看着关不掉
@@ -2005,7 +2007,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                     setResearchMode(next)
                     if (!next && skill === RESEARCH_SKILL_ID) setSkill('')
                     if (!researchReady) {
-                      setError('已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → Agents → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。')
+                      setError('已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → 智能体 → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。')
                     } else {
                       setError(null)
                     }
@@ -2039,7 +2041,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                     {slashOptions.length === 0 && (
                       <p className="px-2 py-1.5 text-small leading-relaxed text-faint">
                         {skills.length === 0
-                          ? `没有匹配「${slash.query}」的命令或技能：把含 SKILL.md 的文件夹放进 库/.pi/skills/ 即装即用；或到 设置 → Agents → 技能 安装。`
+                          ? `没有匹配「${slash.query}」的命令或技能：把含 SKILL.md 的文件夹放进 库/.pi/skills/ 即装即用；或到 设置 → 智能体 → 技能 安装。`
                           : `没有匹配「${slash.query}」的命令或技能。`}
                       </p>
                     )}
@@ -2188,6 +2190,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                 ) : (
                   <button
                     type="button"
+                    disabled={needsModelSetup}
+                    title={needsModelSetup ? '还没连接模型服务：先去 设置 → 智能体 → 模型对接，或切到本机的外部智能体' : undefined}
                     onClick={() => {
                       const el = inputRef.current
                       if (!el) return
@@ -2204,7 +2208,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
             </div>
 
           </>
-        )}
       </RootTag>
     </>
   )

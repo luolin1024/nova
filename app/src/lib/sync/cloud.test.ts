@@ -1,5 +1,6 @@
 // 运行：node --test src/lib/sync/cloud.test.ts
 // W3c 云同步引擎：账本纯函数、对账决策矩阵、CAS 409 双副本、pull 删除入 .trash、游标翻页与 410 回退。
+// T-121 整库面：非 md 附件（Rust 直读哈希/直传）、>100MiB 预检、非 md 冲突 LWW（本地版先回传 + 云端覆盖 + 前版可恢复）。
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -16,6 +17,7 @@ import {
   planPull,
   reconcileState,
   runCloudSync,
+  SYNC_BLOB_MAX_BYTES,
   type CloudEvent,
   type CloudLedger,
   type CloudPullResponse,
@@ -61,12 +63,19 @@ test('冲突折叠：同 path 留最新、超上限丢最旧', () => {
   assert.equal(foldConflicts(many).at(-1)!.path, `p${CONFLICT_CAP + 10 - CONFLICT_CAP}`, '丢的是最旧')
 })
 
-test('isSyncable：仅 .md；点目录（.nova/.trash）与空段不参与', () => {
+test('isSyncable（T-121 全文件面）：非 dot 段全放行；SKIP_DIRS 同款排除集任意深度段命中即排除；空段不参与', () => {
   assert.equal(isSyncable('a.md'), true)
   assert.equal(isSyncable('目录/笔记.MD'), true)
-  assert.equal(isSyncable('a.txt'), false)
+  assert.equal(isSyncable('assets/pic.png'), true, '附件参与同步')
+  assert.equal(isSyncable('deep/nested/notes/飞书导出.docx'), true)
   assert.equal(isSyncable('.nova/cloud-sync.json'), false)
   assert.equal(isSyncable('.trash/a.md'), false)
+  assert.equal(isSyncable('.hidden.md'), false, '点文件仍排除')
+  assert.equal(isSyncable('node_modules/x.js'), false)
+  assert.equal(isSyncable('deep/node_modules/x.js'), false, 'SKIP_DIRS 任意深度')
+  assert.equal(isSyncable('rust/target/debug/x'), false)
+  assert.equal(isSyncable('a/.git/config'), false)
+  assert.equal(isSyncable('a/.venv/py.py'), false)
   assert.equal(isSyncable('notes//a.md'), false)
 })
 
@@ -194,6 +203,10 @@ interface World {
   appliedEvents: number
   /** 置 true 一次：服务端入账后丢弃响应（模拟响应丢失） */
   failNextPush: boolean
+  /** 非 md 附件面（T-121）：值 = 内容 token（哈希即 token），fileSizes 可放大 stat 尺寸 */
+  files: Record<string, string>
+  filePuts: { path: string; blobId: string }[]
+  fileGets: { blobId: string; path: string }[]
 }
 
 function makeWorld(opts: {
@@ -205,7 +218,12 @@ function makeWorld(opts: {
   pushScript?: (batch: unknown[], key: string, w: World) => CloudPushResponse
   blobs?: Record<string, string>
   failNextPush?: boolean
+  files?: Record<string, string>
+  fileSizes?: Record<string, number>
+  /** 文件第 2 次起哈希返回该值（模拟计划→应用窗口内文件被改，TOCTOU） */
+  hashOnSecondRead?: Record<string, string>
 }): World {
+  const hashReads: Record<string, number> = {}
   const w: World = {
     io: null!,
     disk: { ...(opts.local ?? {}) },
@@ -218,6 +236,9 @@ function makeWorld(opts: {
     serverKeys: new Map(),
     appliedEvents: 0,
     failNextPush: opts.failNextPush ?? false,
+    files: { ...(opts.files ?? {}) },
+    filePuts: [],
+    fileGets: [],
   }
   let ledger: CloudLedger = normalizeLedger({ enabled: true, ...opts.ledger })
   const pushScript = opts.pushScript
@@ -280,6 +301,24 @@ function makeWorld(opts: {
     blobGet: async blobId => {
       if (w.blobs[blobId] === undefined) throw Object.assign(new Error('blob 不存在'), { code: 'SYNC_BLOB_NOT_FOUND' })
       return w.blobs[blobId]
+    },
+    // 非 md 附件面（T-121）：stat 尺寸可由 fileSizes 放大（>100MiB 预检不用真造大字符串）
+    listFiles: async () => Object.keys(w.files).map(p => ({ path: p, mtime: 100, size: opts.fileSizes?.[p] ?? w.files[p].length })),
+    fileHash: async p => {
+      const reads = (hashReads[p] = (hashReads[p] ?? 0) + 1)
+      if (reads > 1 && opts.hashOnSecondRead?.[p] !== undefined) {
+        return { hash: opts.hashOnSecondRead[p], size: opts.fileSizes?.[p] ?? opts.hashOnSecondRead[p].length }
+      }
+      if (w.files[p] === undefined) throw new Error('本地文件不存在')
+      return { hash: w.files[p], size: opts.fileSizes?.[p] ?? w.files[p].length }
+    },
+    blobPutFile: async (p, blobId) => {
+      w.filePuts.push({ path: p, blobId })
+      w.blobs[blobId] = w.files[p] ?? ''
+    },
+    blobGetToFile: async (blobId, p) => {
+      w.fileGets.push({ blobId, path: p })
+      w.files[p] = w.blobs[blobId] ?? ''
     },
     now: () => NOW,
   }
@@ -653,4 +692,95 @@ test('patchLedgerFresh：get 失败退回组件基线；连基线都没有则不
   const none = await patchLedgerFresh({ get: async () => { throw new Error('盘坏了') }, set: async n => void writes2.push(n) }, { enabled: true }, null)
   assert.equal(none, null, '未开库（无任何基线）时不写')
   assert.equal(writes2.length, 0)
+})
+
+// ---------- T-121：附件同步 / 超限预检 / 非 md LWW ----------
+
+const D2 = (path: string, revision: number, hash: string, blob = hash, tombstone = false): CloudStateResponse['documents'][number] => ({
+  path,
+  revision,
+  content_hash: hash,
+  size_bytes: 1,
+  blob_id: blob,
+  tombstone,
+})
+
+test('附件首同步：本地独有附件走 Rust 直读上传（blobPutFile），账本按文件哈希记账', async () => {
+  const w = makeWorld({ files: { 'assets/pic.png': 'BIN1' } })
+  const s = await runCloudSync(w.io)
+  assert.equal(s.mode, 'state')
+  assert.deepEqual(w.filePuts, [{ path: 'assets/pic.png', blobId: 'BIN1' }])
+  assert.deepEqual(w.pushes[0].revisions[0], { path: 'assets/pic.png', op: 'put', base_revision: 0, content_hash: 'BIN1', size_bytes: 4, blob_id: 'BIN1' })
+  assert.deepEqual(w.ledgerAfter!.entries['assets/pic.png'], { revision: 1, hash: 'BIN1' })
+  assert.equal(s.uploaded, 1)
+})
+
+test('附件下载：远端独有附件字节直落盘（blobGetToFile），md 文本路径不受影响', async () => {
+  const w = makeWorld({
+    local: { 'note.md': 'md 内容' },
+    state: { cursor: 'c1:0000000000000001', documents: [D2('assets/pic.png', 2, 'BIN2')] },
+    blobs: { BIN2: 'BIN2' },
+  })
+  const s = await runCloudSync(w.io)
+  assert.deepEqual(w.fileGets, [{ blobId: 'BIN2', path: 'assets/pic.png' }])
+  assert.equal(w.files['assets/pic.png'], 'BIN2', '字节落盘')
+  assert.deepEqual(w.ledgerAfter!.entries['assets/pic.png'], { revision: 2, hash: 'BIN2' })
+  assert.equal(s.downloaded, 1)
+  assert.deepEqual(w.saves, [], 'md 文本路径零误伤（无 saveNote 调用）')
+})
+
+test('>100MiB 预检（契约 §4 遗留6）：超限文件不上传不下载，面板列 oversized；账本既有条目不误删远端', async () => {
+  const w = makeWorld({
+    files: { 'big.bin': 'B', 'ok.png': 'OK' },
+    fileSizes: { 'big.bin': SYNC_BLOB_MAX_BYTES + 1 },
+    ledger: { entries: { 'big.bin': { revision: 1, hash: 'old' } } },
+    state: { cursor: 'c1:0000000000000001', documents: [D2('big.bin', 1, 'old')] },
+  })
+  const s = await runCloudSync(w.io)
+  assert.deepEqual(s.oversized, ['big.bin'])
+  assert.equal(w.filePuts.length, 1, '仅 ok.png 上传')
+  assert.equal(w.filePuts[0].path, 'ok.png')
+  assert.equal(w.pushes.some(p => p.revisions.some(r => (r as { path: string }).path === 'big.bin')), false, '超限文件零动作（不删不上传）')
+})
+
+test('非 md 冲突 LWW（409）：本地版先回传（base=服务端当前）→ 云端版落盘 → 冲突条目带 previous_blob_id', async () => {
+  const w = makeWorld({
+    files: { 'p.bin': 'LOCAL' },
+    state: { cursor: 'c1:0000000000000007', documents: [D2('p.bin', 5, 'REMOTE')] },
+    blobs: { REMOTE: 'REMOTE' },
+    pushScript: (batch: unknown[]) => {
+      const base = (batch[0] as { base_revision: number }).base_revision
+      return base === 0 ? conflicted('p.bin', 5) : { status: 200, results: [{ path: 'p.bin', op: 'put', status: 'accepted', revision: base + 1 }] }
+    },
+  })
+  const s = await runCloudSync(w.io)
+  assert.ok(w.filePuts.some(x => x.blobId === 'LOCAL'), '本地版先回传')
+  assert.deepEqual(w.fileGets, [{ blobId: 'REMOTE', path: 'p.bin' }], '云端版覆盖落盘')
+  assert.equal(w.files['p.bin'], 'REMOTE', 'LWW：磁盘为云端版')
+  assert.deepEqual(w.ledgerAfter!.entries['p.bin'], { revision: 6, hash: 'LOCAL' }, '账本 = 回传后的服务端真相；落盘差异即待回传新变更')
+  const c = w.ledgerAfter!.conflicts[0]
+  assert.equal(c.path, 'p.bin')
+  assert.equal(c.conflict_path, '', '非 md 无冲突副本')
+  assert.equal(c.previous_blob_id, 'LOCAL', '原版本（本地版）blob 可恢复')
+  assert.equal(s.conflicts[0].conflict_path, '')
+})
+
+test('非 md 下载 TOCTOU：窗口内本地被改 → 本地版先回传保底再接受云端覆盖（禁静默丢失）', async () => {
+  const w = makeWorld({
+    files: { 'p.bin': 'BASE' },
+    hashOnSecondRead: { 'p.bin': 'WINDOW-EDIT' },
+    pages: [{ cursor: 'c1:0000000000000002', more: false, events: [{ seq: 1, path: 'p.bin', op: 'put', revision: 3, content_hash: 'CLOUD', size_bytes: 1, blob_id: 'CLOUD', device_id: 'x', created_at: NOW }] }],
+    ledger: { cursor: 'c1:0000000000000001', entries: { 'p.bin': { revision: 2, hash: 'BASE' } } },
+    blobs: { CLOUD: 'CLOUD' },
+    pushScript: (batch: unknown[]) => {
+      const base = (batch[0] as { base_revision: number }).base_revision
+      return { status: 200, results: [{ path: 'p.bin', op: 'put', status: 'accepted', revision: base + 1 }] }
+    },
+  })
+  const s = await runCloudSync(w.io)
+  assert.ok(w.filePuts.some(x => x.blobId === 'WINDOW-EDIT'), '窗口内编辑先回传云端')
+  assert.deepEqual(w.fileGets, [{ blobId: 'CLOUD', path: 'p.bin' }])
+  assert.equal(w.files['p.bin'], 'CLOUD')
+  assert.equal(w.ledgerAfter!.conflicts[0].previous_blob_id, 'WINDOW-EDIT')
+  assert.equal(s.conflicts.length, 1)
 })

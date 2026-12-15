@@ -48,6 +48,9 @@ pub struct TaskView {
     pub tokens_out: i64,
     pub created_at: i64,
     pub ended_at: Option<i64>,
+    /// 本轮 CLI 会话 id（T-119）：done 态 = 从 stream 事件提取的恢复锚（调用方落库）；
+    /// 其余态 None
+    pub agent_session_id: Option<String>,
 }
 
 static TASKS: LazyLock<Mutex<HashMap<String, Arc<Mutex<TaskView>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -96,8 +99,10 @@ impl AgentGateway for CliGateway {
 
 /// 发起任务（生产入口）：授权名单由调用方（dispatch authorize）把守，这里验目录与
 /// 适配器 CLI 可用性（各 CLI 各自 detect 文案），登记 running 后立即返回，执行在后台线程。
-/// `origin` = "task"（派活卡）| "chat"（T-114 对话级轮次：事件只进 transcript，不建运行卡）
-pub fn spawn(_app: &crate::state::App, root: &str, task: &str, runtime: &str, timeout_secs: u64, origin: &str) -> Result<TaskView, String> {
+/// `origin` = "task"（派活卡）| "chat"（T-114 对话级轮次：事件只进 transcript 不建运行卡）。
+/// `conversation_id`（T-119，chat 轮）：落库会话 id——外部运行时先读它的 agent_session_id 作
+/// 恢复锚（claude `--resume`），轮末把新提取的锚写回；None / 内置 pi = 单轮
+pub fn spawn(app: &crate::state::App, root: &str, task: &str, runtime: &str, timeout_secs: u64, origin: &str, conversation_id: Option<i64>) -> Result<TaskView, String> {
     let task = task.trim();
     if task.is_empty() {
         return Err("任务文本为空".into());
@@ -108,11 +113,35 @@ pub fn spawn(_app: &crate::state::App, root: &str, task: &str, runtime: &str, ti
     }
     let gw = gateway_of(runtime)?;
     gw.detect()?;
-    spawn_hidden(Arc::new(CliGateway { runtime: gw.name() }), cwd, task.to_string(), timeout_secs, origin)
+    // 恢复锚只对对话级外部运行时生效（T-119）：读不到 / 内置 pi = None（单轮）
+    let external_session_id = if origin == "chat" && runtime != "pi" && runtime != "pi-sdk" {
+        conversation_id
+            .and_then(|cid| app.db().with(root, |c| crate::db::conversation_agent_session(c, cid)).ok())
+            .flatten()
+    } else {
+        None
+    };
+    spawn_hidden_in(app.clone(), root.to_string(), conversation_id, Arc::new(CliGateway { runtime: gw.name() }), cwd, task.to_string(), timeout_secs, origin, external_session_id)
 }
 
 /// spawn 的芯（测试注入 gateway 直达这里）：登记任务 + 起执行线程，立刻返回快照
 pub fn spawn_hidden(gateway: GatewayArc, cwd: PathBuf, task: String, timeout_secs: u64, origin: &str) -> Result<TaskView, String> {
+    spawn_hidden_in(crate::state::App::new(), String::new(), None, gateway, cwd, task, timeout_secs, origin, None)
+}
+
+/// spawn_hidden 的全参芯：`app`+`root`+`conversation_id` 供轮末回写恢复锚（测试空 App + 空 root
+/// 即跳过落库），`external_session_id` 是喂给网关的恢复锚
+pub fn spawn_hidden_in(
+    app: crate::state::App,
+    root: String,
+    conversation_id: Option<i64>,
+    gateway: GatewayArc,
+    cwd: PathBuf,
+    task: String,
+    timeout_secs: u64,
+    origin: &str,
+    external_session_id: Option<String>,
+) -> Result<TaskView, String> {
     prune_done();
     let seq = SEQ.fetch_add(1, Ordering::SeqCst);
     let id = format!("agt-{}-{seq}", now_secs());
@@ -128,6 +157,7 @@ pub fn spawn_hidden(gateway: GatewayArc, cwd: PathBuf, task: String, timeout_sec
         tokens_out: 0,
         created_at: now_secs(),
         ended_at: None,
+        agent_session_id: None,
     }));
     lock(&TASKS).insert(id.clone(), view.clone());
     // spawn 事件先行广播（T-54 全局运行坞据它建卡：任务文本/库根/起始时刻都在事件里；
@@ -144,7 +174,7 @@ pub fn spawn_hidden(gateway: GatewayArc, cwd: PathBuf, task: String, timeout_sec
     let origin = origin.to_string();
     std::thread::Builder::new()
         .name("agent-task".into())
-        .spawn(move || run_task(gateway, &run_id, cwd, task, timeout_secs, origin))
+        .spawn(move || run_task(app, root, conversation_id, gateway, &run_id, cwd, task, timeout_secs, origin, external_session_id))
         .map_err(|e| format!("执行线程启动失败：{e}"))?;
     Ok(lock(&view).clone())
 }
@@ -170,9 +200,21 @@ fn prune_done() {
     }
 }
 
-/// 执行线程：网关 spawn + 逐步回调；终态统一收口（取消=杀进程 → killed）
-fn run_task(gateway: GatewayArc, id: &str, cwd: PathBuf, task: String, timeout_secs: u64, origin: String) {
-    let ctx = GatewayCtx { run_id: id.to_string(), cwd, prompt: task, timeout_secs };
+/// 执行线程：网关 spawn + 逐步回调；终态统一收口（取消=杀进程 → killed）。
+/// done 且提取到新锚时回写 ai_conversations.agent_session_id（T-119；conversation_id 缺省即跳过）
+fn run_task(
+    app: crate::state::App,
+    root: String,
+    conversation_id: Option<i64>,
+    gateway: GatewayArc,
+    id: &str,
+    cwd: PathBuf,
+    task: String,
+    timeout_secs: u64,
+    origin: String,
+    external_session_id: Option<String>,
+) {
+    let ctx = GatewayCtx { run_id: id.to_string(), cwd, prompt: task, timeout_secs, external_session_id };
     let mut step_id = 0u64;
     let outcome = gateway.execute(&ctx, &mut |step| {
         let payload = json!({ "task_id": id, "type": "step", "step_id": step_id, "step": step, "origin": origin });
@@ -186,6 +228,15 @@ fn run_task(gateway: GatewayArc, id: &str, cwd: PathBuf, task: String, timeout_s
         emit(payload);
         step_id += 1;
     });
+    if let (Some(cid), Ok(out)) = (conversation_id, outcome.as_ref()) {
+        if let Some(sid) = out.external_session_id.as_deref() {
+            if !root.is_empty() {
+                if let Err(e) = app.db().with(&root, |c| crate::db::conversation_set_agent_session(c, cid, Some(sid))) {
+                    tracing::warn!("agent-task: 恢复锚落库失败（conversation {cid}）：{e}");
+                }
+            }
+        }
+    }
     finish(id, outcome);
 }
 
@@ -205,6 +256,7 @@ fn finish(id: &str, outcome: Result<ExecOutcome, String>) {
                 v.files = out.files;
                 v.tokens_in = out.tokens_in;
                 v.tokens_out = out.tokens_out;
+                v.agent_session_id = out.external_session_id;
             }
             Err(e) if e == CANCELLED => v.state = "killed".into(),
             Err(e) => {
@@ -216,6 +268,7 @@ fn finish(id: &str, outcome: Result<ExecOutcome, String>) {
         payload = json!({ "task_id": id, "type": v.state, "state": v.state });
         if v.state == "done" {
             payload["output"] = json!(v.output);
+            payload["agent_session_id"] = json!(v.agent_session_id);
         }
         if v.state == "failed" {
             payload["error"] = json!(v.error);
@@ -387,10 +440,10 @@ mod tests {
     #[test]
     fn spawn_rejects_empty_task_and_missing_dir() {
         let app = crate::state::App::new();
-        assert_eq!(spawn(&app, " wherever ", "", "claude", 600, "task").unwrap_err(), "任务文本为空");
-        assert_eq!(spawn(&app, " wherever ", "  ", "claude", 600, "task").unwrap_err(), "任务文本为空", "纯空白任务同样拒绝");
+        assert_eq!(spawn(&app, " wherever ", "", "claude", 600, "task", None).unwrap_err(), "任务文本为空");
+        assert_eq!(spawn(&app, " wherever ", "  ", "claude", 600, "task", None).unwrap_err(), "任务文本为空", "纯空白任务同样拒绝");
         let absent = std::env::temp_dir().join(format!("agt-missing-{}", std::process::id()));
-        let err = spawn(&app, &absent.to_string_lossy(), "t", "claude", RUN_TIMEOUT_SECS, "task").unwrap_err();
+        let err = spawn(&app, &absent.to_string_lossy(), "t", "claude", RUN_TIMEOUT_SECS, "task", None).unwrap_err();
         assert!(err.contains("仓库路径不可用"), "{err}");
     }
 
@@ -398,8 +451,52 @@ mod tests {
     fn spawn_rejects_unregistered_runtime() {
         let app = crate::state::App::new();
         let tmp = test_dir("agt-runtime");
-        let err = spawn(&app, &tmp.to_string_lossy(), "t", "gemini", RUN_TIMEOUT_SECS, "task").unwrap_err();
+        let err = spawn(&app, &tmp.to_string_lossy(), "t", "gemini", RUN_TIMEOUT_SECS, "task", None).unwrap_err();
         assert_eq!(err, "未知运行时：gemini（仅支持 pi / pi-cli / claude / codex / omp / opencode）", "未登记的运行时被注册表拒绝");
+    }
+
+    /// T-119：spawn 的恢复锚只对「对话级 + 外部运行时」生效；提取到的锚落 TaskView 与 done 事件
+    #[test]
+    fn resume_anchor_flows_through_ctx_and_done_event() {
+        use std::sync::Mutex as StdMutex;
+        // 探针网关：记下 ctx.external_session_id，回吐固定的「新锚」模拟 CLI 提取
+        struct Probe(StdMutex<Option<String>>);
+        impl AgentGateway for Probe {
+            fn name(&self) -> &'static str {
+                "probe"
+            }
+            fn capabilities(&self) -> GatewayCaps {
+                GatewayCaps { streaming: true, cancel: true, cwd_support: true }
+            }
+            fn detect(&self) -> Result<(), String> {
+                Ok(())
+            }
+            fn execute(&self, ctx: &GatewayCtx, _on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
+                *lock(&self.0) = ctx.external_session_id.clone();
+                Ok(ExecOutcome { output: "好".into(), external_session_id: Some("sess-new-9".into()), ..Default::default() })
+            }
+            fn cancel(&self, _session_id: &str) -> bool {
+                false
+            }
+        }
+        let probe = Arc::new(Probe(StdMutex::new(None)));
+        let cwd = test_dir("agt-resume");
+        let view = spawn_hidden_in(
+            crate::state::App::new(),
+            String::new(),
+            None,
+            probe.clone() as GatewayArc,
+            cwd,
+            "续聊任务".into(),
+            60,
+            "chat",
+            Some("sess-old-1".into()),
+        )
+        .unwrap();
+        let done = wait_done(&view.id);
+        assert_eq!(*lock(&probe.0), Some("sess-old-1".into()), "上一轮锚进 GatewayCtx");
+        assert_eq!(done.agent_session_id.as_deref(), Some("sess-new-9"), "新锚落 TaskView（空 root 跳过落库）");
+        assert_eq!(done.output, "好");
     }
 
     #[test]

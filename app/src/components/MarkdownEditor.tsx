@@ -28,7 +28,7 @@ import { decodeBlockDrag, encodeBlockDrag, BLOCK_MIME } from '../lib/blockDnd'
 import { decodeAssetUrl, isRelativeImageSrc, stripAssetUrls, toAssetUrl } from '../lib/assets'
 import { fileToDataUrl, imageUrlMarkdown, picgoUploader } from '../lib/picgo'
 import { backend } from '../lib/backend'
-import { getState } from '../lib/store'
+import { getState, insertTemplateAtCursor } from '../lib/store'
 import { openLink } from '../lib/openLink'
 import { BrandMark } from './BrandMark'
 import { NoteAnnotations } from './NoteAnnotations'
@@ -64,6 +64,9 @@ const AI_ACTIONS: { kind: Exclude<AiWriteKind, 'expand'>; label: string; hint: s
     icon: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 1024 1024" fill="currentColor"><path d="M536.27259221 262.76901888a48.54518557 48.54518557 0 1 0-48.54518442 0V317.81925888H317.81925888a97.09036999 97.09036999 0 0 0-97.09036999 97.09037113v315.54370332a97.09036999 97.09036999 0 0 0 97.09036999 97.09037h388.36148224a97.09036999 97.09036999 0 0 0 97.09036999-97.09037V414.90963001a97.09036999 97.09036999 0 0 0-97.09036999-97.09037113h-169.90814891V262.76901888zM536.27259221 366.36444445H706.18074112a48.54518557 48.54518557 0 0 1 48.54518443 48.54518556v315.54370332a48.54518557 48.54518557 0 0 1-48.54518443 48.54518557H317.81925888a48.54518557 48.54518557 0 0 1-48.54518443-48.54518557V414.90963001a48.54518557 48.54518557 0 0 1 48.54518443-48.54518556h218.45333333zM172.18370333 463.45481443a24.27259221 24.27259221 0 0 1 24.27259334 24.27259336v145.63555555a24.27259221 24.27259221 0 0 1-48.54518556 0v-145.63555555A24.27259221 24.27259221 0 0 1 172.18370333 463.45481443z m266.99851889 169.90814891a24.27259221 24.27259221 0 0 0 0 48.54518443h145.63555556a24.27259221 24.27259221 0 0 0 0-48.54518443h-145.63555556zM851.81629667 463.45481443a24.27259221 24.27259221 0 0 1 24.27259222 24.27259336v145.63555555a24.27259221 24.27259221 0 0 1-48.54518556 0v-145.63555555a24.27259221 24.27259221 0 0 1 24.27259334-24.27259336z m-388.36148224 48.54518557a48.54518557 48.54518557 0 1 0-97.09036998 0 48.54518557 48.54518557 0 0 0 97.09036998 0z m194.18074112 0a48.54518557 48.54518557 0 1 0-97.09036998 0 48.54518557 48.54518557 0 0 0 97.09036998 0z"/></svg>`,
   },
 ]
+
+/** 「插入模板」（T-120⑤c 编辑器入口）的图标：模板文件形（折角页 + 两行正文），fill 走 currentColor */
+const ICON_TEMPLATE = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 1024 1024" fill="currentColor"><path d="M671.9 87.8H228.3c-25.1 0-45.5 20.4-45.5 45.5v757.4c0 25.1 20.4 45.5 45.5 45.5h567.4c25.1 0 45.5-20.4 45.5-45.5V257.1zm-36.6 55.9l151.5 151.5H635.3zm115.9 738H237.3V142.3h343.5v207.4c0 15.1 12.3 27.3 27.3 27.3h143.1zM341.4 497.5h341.2v54.6H341.4zm0 137.3h341.2v54.6H341.4zm0 137.3h205.1v54.6H341.4z"/></svg>`
 
 /** 合并色钮图标 = 字体颜色和背景颜色.svg（app/public，负责人供图）原样内联；fill 走 currentColor 适配深色 */
 const ICON_PALETTE = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 1024 1024" fill="currentColor"><path d="M182.034 872.396l283.734-740h106.703l301.813 740H762.721l-85.422-224H366.752l-81.031 224H182.034z m212.562-304h251.89l-77.219-204.844c-23.844-62.172-41.516-113.563-53.047-154.156-9.516 47.656-22.765 94.906-39.765 141.75l-81.859 217.25z"/></svg>`
@@ -856,6 +859,34 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
         placeholder: { text: '开始输入，或输入 / 唤起指令' },
         // 代码块语言列表（PRD s19-1）：显式传入完整语言清单（@codemirror/language-data），选中即高亮
         'code-mirror': { languages: cmLanguages },
+        // 块手柄「+」菜单加「插入模板」（T-120⑤c 编辑器入口）：crepe 默认组先建、config.buildMenu
+        // 后跑（追加不覆盖），与命令面板同一实现（store.insertTemplateAtCursor）
+        'block-edit': {
+          // 手柄水平钳回编辑器列（DEFECT-D1 根因修）：crepe 用 floating-ui「left + offset」把手柄钉在
+          // 内容左缘外侧，窄窗时落入文件树列被遮挡（不溢出视口故 flip 不触发）。仅当默认落点越过
+          // 列容器（data-nova-content-col，App 列2 内容行）左缘 +8 时收紧 offset，其余恒 16
+          //（修 D1-R 宽窗回归：root 贴内容不贴列，不能当锚）。窄窗 gutter(24) < 手柄宽时几何上必然
+          // 与行首内容重叠，命中面由 editor.css 分层兜底（包裹层穿透、图标本体可点）。
+          blockHandle: {
+            getOffset: ({ active, blockDom }) => {
+              const col = root.closest('[data-nova-content-col]')
+              if (!col) return 16
+              const blockLeft = active.el.getBoundingClientRect().left
+              const handleWidth = blockDom.getBoundingClientRect().width
+              const colLeft = col.getBoundingClientRect().left + 8
+              const atDefault = blockLeft - 16 - handleWidth
+              return atDefault >= colLeft ? 16 : blockLeft - colLeft - handleWidth
+            },
+          },
+          buildMenu: builder => {
+            const g = builder.addGroup('nova-insert', '插入')
+            g.addItem('nova-template', {
+              icon: ICON_TEMPLATE,
+              label: '插入模板',
+              onRun: () => void insertTemplateAtCursor(),
+            })
+          },
+        },
         toolbar: {
           buildToolbar: builder => {
             // 内置的「Ask AI」走 Crepe 自己的弹层，接不到 Nova 的本地模型：移除，换成 Nova 的动作

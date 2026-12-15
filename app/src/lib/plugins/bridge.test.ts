@@ -37,6 +37,8 @@ test('方法映射到能力权限', () => {
   assert.equal(capabilityFor('storage.remove'), 'settings.storage')
   assert.equal(capabilityFor('webdav.getConfig'), 'sync.webdav')
   assert.equal(capabilityFor('webdav.sync'), 'sync.webdav')
+  assert.equal(capabilityFor('hub.pull'), 'net.hub', 'T-121：信息中心拉源 = net.hub 权限域')
+  assert.equal(capabilityFor('picgo.exec'), 'net.picgo', 'T-121：PicGo 探活/上传 = net.picgo 权限域')
   assert.equal(capabilityFor('totally.unknown'), 'totally.unknown', '白名单外的方法用方法名提示')
 })
 

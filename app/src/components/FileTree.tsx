@@ -6,8 +6,13 @@ import { DeleteDialog } from './DeleteDialog'
 import { FloatCard } from './FloatCard'
 import { SharePanel } from './SharePanel'
 import { clampMenuPos, menuItemsFor, type FileMenuAction, type FileMenuItem } from '../lib/contextMenu'
+import { rankDirs } from '../lib/noteMatch'
 import { DIR_CHEVRON_PATH, dirArrowClass } from '../lib/treeArrow'
 import { attachKids, ancestorDirs, collectDirs, countKind, flatten, moveTargets, reachableDirs, shiftRange, type LazyKids } from '../lib/lazyTree'
+
+/** 目录树内移动拖拽的标记类型（T-120①）：编辑区分屏只认纯 x-nova-path（文件），目录拖拽据此在编辑区失效 */
+export const NOVA_DIR_MIME = 'application/x-nova-dir'
+const PATH_MIME = 'application/x-nova-path'
 
 interface Props {
   root: string
@@ -46,8 +51,9 @@ const dirname = (path: string) => path.split('/').slice(0, -1).join('/')
 // 本组件只管拉层（树游标 {root, dir}，展开时再拉 children）与交互。
 
 /**
- * 「移动到…」的库内树形选择（A1）：列出目标目录，点选后确认；Esc / 点卡片外取消（FloatCard 原语）。
- * 数据面 = 已载树 + 后台翻目录游标补全（collectDirs：铁律无全量端点，逐层拉取非全量响应）。
+ * 「移动到…」的输入选择卡（T-120②，替代 A1 树形卡）：文本框预填当前所在目录（批量 = 首个目标
+ * 的父目录），输入 ≥1 字符即目录模糊匹配（rankDirs 五级，Top 8），↑↓/Enter 选择、Esc / 点卡片外
+ * 取消（FloatCard 原语）。数据面 = 已载树 + 后台翻目录游标补全（collectDirs：铁律无全量端点）。
  */
 function MoveDialog({
   tree,
@@ -64,21 +70,30 @@ function MoveDialog({
   onPick(dir: string): void
   onClose(): void
 }) {
-  const [dirs, setDirs] = useState<TreeNode[]>(() => moveTargets(tree, movingPaths).sort((a, b) => a.path.localeCompare(b.path)))
-  const [picked, setPicked] = useState<string | null>(null)
+  const [dirs, setDirs] = useState<string[]>(() => moveTargets(tree, movingPaths).map(d => d.path))
+  const [q, setQ] = useState(() => dirname(movingPaths[0]))
+  const [idx, setIdx] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    ref.current?.focus()
+    inputRef.current?.focus()
+    inputRef.current?.select()
   }, [])
   useEffect(() => {
     let alive = true
     void collectDirs(loadDir, moveTargets(tree, movingPaths), movingPaths).then(all => {
-      if (alive) setDirs(all)
+      if (alive) setDirs(all.map(d => d.path))
     })
     return () => {
       alive = false
     }
   }, [])
+  /** 候选：空查询 = 库根 + 字典序浏览；有输入 = 五级模糊 Top 8（根不参与文本匹配，清空输入才选得到） */
+  const cands = useMemo(
+    () => (q.trim() === '' ? ['', ...dirs.sort((a, b) => a.localeCompare(b))].slice(0, 8) : rankDirs(dirs, q.trim(), 8)),
+    [dirs, q],
+  )
+  useEffect(() => setIdx(0), [cands])
   const title = movingPaths.length > 1 ? `移动 ${movingPaths.length} 项到…` : `移动「${movingPaths[0].split('/').pop()}」到…`
   return (
     <FloatCard labelledBy="nova-move-title" onClose={onClose}>
@@ -89,9 +104,17 @@ function MoveDialog({
         tabIndex={-1}
         onKeyDown={e => {
           e.stopPropagation()
-          if (e.key === 'Enter' && picked !== null) {
+          // 中文输入法合成期的 Enter / ↑↓ 属于输入法，不当作选择
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (e.key === 'ArrowDown') {
             e.preventDefault()
-            onPick(picked)
+            setIdx(i => Math.min(i + 1, cands.length - 1))
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault()
+            setIdx(i => Math.max(i - 1, 0))
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            if (cands[idx] !== undefined) onPick(cands[idx])
           }
         }}
         className="flex max-h-full w-full max-w-90 flex-col rounded-lg border border-line bg-panel shadow-overlay"
@@ -110,35 +133,32 @@ function MoveDialog({
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={picked === ''}
-            onClick={() => setPicked('')}
-            className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-body text-ink hover:bg-line-soft aria-checked:bg-accent-soft"
-          >
-            <svg className="nova-icon nova-icon-sm mr-1.5 flex-none text-faint" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M2.5 13.5v-9l1.5-2h5l1.5 2h5v9z" transform="scale(0.9)" />
-            </svg>
-            知识库根目录
-          </button>
-          {dirs.map(d => (
+          <input
+            ref={inputRef}
+            value={q}
+            aria-label="目标目录"
+            placeholder="输入目录名筛选；清空 = 移到库根"
+            spellCheck={false}
+            onChange={e => setQ(e.target.value)}
+            className="mb-1.5 h-8 w-full rounded-xs border border-line bg-paper px-2 text-body text-ink outline-none placeholder:text-faint focus:border-accent"
+          />
+          {cands.map((d, i) => (
             <button
-              key={d.path}
+              key={d || '(root)'}
               type="button"
-              role="radio"
-              aria-checked={picked === d.path}
-              onClick={() => setPicked(d.path)}
-              className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-body text-ink hover:bg-line-soft aria-checked:bg-accent-soft"
-              style={{ paddingLeft: 8 + Math.min(d.path.split('/').length - 1, 6) * 14 }}
+              role="option"
+              aria-selected={i === idx}
+              onMouseEnter={() => setIdx(i)}
+              onClick={() => onPick(d)}
+              className={cls('flex w-full items-center rounded-md px-2 py-1.5 text-left text-body text-ink', i === idx ? 'bg-accent-soft' : 'hover:bg-line-soft')}
             >
               <svg className="nova-icon nova-icon-sm mr-1.5 flex-none text-faint" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M1.5 12.5v-8a1 1 0 0 1 1-1h3.2l1.5 1.8h6.3a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1z" />
+                {d === '' ? <path d="M2.5 13.5v-9l1.5-2h5l1.5 2h5v9z" transform="scale(0.9)" /> : <path d="M1.5 12.5v-8a1 1 0 0 1 1-1h3.2l1.5 1.8h6.3a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1z" />}
               </svg>
-              <span className="truncate">{d.name}</span>
+              <span className="truncate">{d === '' ? '知识库根目录' : d}</span>
             </button>
           ))}
-          {dirs.length === 0 && <p className="px-2 py-2 text-small text-faint">库里还没有其他目录。</p>}
+          {cands.length === 0 && <p className="px-2 py-2 text-small text-faint">没有匹配的目录。</p>}
         </div>
         <div className="flex flex-none justify-end gap-2 border-t border-line-soft px-5 py-3">
           <button type="button" onClick={onClose} className="rounded-sm border border-line px-3 py-1 text-small text-muted hover:text-ink">
@@ -146,8 +166,8 @@ function MoveDialog({
           </button>
           <button
             type="button"
-            disabled={picked === null}
-            onClick={() => picked !== null && onPick(picked)}
+            disabled={cands.length === 0}
+            onClick={() => cands[idx] !== undefined && onPick(cands[idx])}
             className="rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse disabled:opacity-45"
           >
             移动
@@ -352,6 +372,8 @@ export const FileTree = memo(function FileTree({
   const [revealed, setRevealed] = useState<string | null>(null)
   /** T-88：块拖动悬停的释放目标行（高亮） */
   const [blockTarget, setBlockTarget] = useState<string | null>(null)
+  /** T-120①：树内移动拖拽悬停的目标目录（'' = 库根容器；null = 不在拖拽悬停中） */
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
   /** 分享面板（T-84）：目标路径（右键「分享…」进入；仅登录态见入口，未同步软提示在面板内） */
   const [sharing, setSharing] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -613,6 +635,29 @@ export const FileTree = memo(function FileTree({
     }
   }
 
+  // ---------- 树内移动拖拽（T-120①）：源 = 文件/目录行（x-nova-path），落点 = 目录行或树容器（库根） ----------
+
+  /** 树容器 dragover：落点 = 目录行或容器空白（库根）；文件行不接（拖到文件行弹回，块拖有自己的分支） */
+  const onTreeDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes(PATH_MIME)) return
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-row]')
+    if (row && row.dataset.kind !== 'dir') return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    setDropTarget(row?.dataset.path ?? '')
+  }
+
+  /** 树容器 drop：源 → 所悬停目录（无行 = 库根）；自身/子目录/重名守卫在 store.movePath */
+  const onTreeDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes(PATH_MIME)) return
+    e.preventDefault()
+    const src = e.dataTransfer.getData(PATH_MIME)
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-row]')
+    setDropTarget(null)
+    if (!src || (row && row.dataset.kind !== 'dir')) return
+    void onMove(src, row ? row.dataset.path ?? '' : '').catch(err => setError(fail(err, '移动失败')))
+  }
+
   /** 「移动到…」确认：落点目录树里已被占用时由 store.movePath 自动加后缀；批量 = 逐个移动（后缀按落点现况续排） */
   const confirmMove = async (paths: string[], targetDir: string) => {
     setMoving(null)
@@ -753,7 +798,17 @@ export const FileTree = memo(function FileTree({
           <span>{countKind(view, 'dir')} 个目录</span>
         </div>
       )}
-      <div ref={listRef} role="tree" aria-label="知识库目录" onKeyDown={onKey}>
+      <div
+        ref={listRef}
+        role="tree"
+        aria-label="知识库目录"
+        onKeyDown={onKey}
+        onDragOver={onTreeDragOver}
+        onDragLeave={e => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget(null)
+        }}
+        onDrop={onTreeDrop}
+      >
         {rows.map((row, i) => {
           const { node, depth } = row
           const on = node.path === activePath
@@ -767,7 +822,7 @@ export const FileTree = memo(function FileTree({
               data-kind={node.kind}
               data-path={node.path}
               data-open={node.kind === 'dir' && open.has(node.path) ? '1' : '0'}
-              draggable={node.kind === 'file'}
+              draggable
               onContextMenu={e => {
                 e.preventDefault()
                 // 右键点在选区外 = 选区重置为该行；点在选区里 = 保留选区（删除/移动批量生效）
@@ -775,10 +830,12 @@ export const FileTree = memo(function FileTree({
                 openMenuAt(e.clientX, e.clientY, node)
               }}
               onDragStart={e => {
-                if (node.kind !== 'file') return
-                // 分屏入口（C6）：拖文件树条目到编辑区右半屏；type 供 drop 侧过滤外部文件拖拽
-                e.dataTransfer.setData('application/x-nova-path', node.path)
-                e.dataTransfer.effectAllowed = 'copy'
+                // 分屏入口（C6）：文件拖到编辑区右半屏；树内移动（T-120①）：文件/目录都可拖，
+                // 目录加 NOVA_DIR_MIME 标记让编辑区不接（分屏只收文件）。effectAllowed 允许
+                // copy/move：树内落点取 move、分屏落点取 copy
+                e.dataTransfer.setData(PATH_MIME, node.path)
+                if (node.kind === 'dir') e.dataTransfer.setData(NOVA_DIR_MIME, '1')
+                e.dataTransfer.effectAllowed = 'copyMove'
               }}
               {...(onBlockDrop
                 ? {
@@ -810,6 +867,7 @@ export const FileTree = memo(function FileTree({
                 on ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-line-soft',
                 !on && (sel || revealed === node.path) && 'bg-accent-soft',
                 blockTarget === node.path && 'ring-1 ring-accent ring-inset',
+                dropTarget === node.path && 'ring-1 ring-accent ring-inset bg-accent-soft',
               )}
             >
               {renaming === node.path ? (

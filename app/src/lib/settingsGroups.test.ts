@@ -2,7 +2,7 @@
 // 设计波 2026-12-03：设置双栏（左分组目录 + 右内容）。目录清单是纯数据，这里锁定其完整性。
 // 打磨五波 2026-12-04 重组：AI 一个菜单（模型对接/MCP/技能三子节）、网页并入文件与链接、云同步并入账号。
 // T-116（2026-12-14）：「隐私」并入「关于」（遥测两开关随关于页「数据与隐私」小节），目录 9 项 → 8 项。
-// T-114（2026-12-14 最终裁定）：AI 区块更名「Agents」，Agents 配置为其内一节（模型配置下方）。
+// T-114 最终裁定 + T-118 设置收口（2026-12-15）：AI 区块更名「智能体」，智能体配置为其内一节（模型配置下方）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AI_TABS, SETTINGS_GROUPS } from './settingsGroups.ts'
@@ -17,8 +17,8 @@ test('设置目录：分组清单完整（隐私并入关于后 8 项）且 key 
   }
   assert.ok(!keys.includes('ui'), '「界面」组撤销：默认组织模式行删除（Ctrl+\\ 切换仍持久化）')
   assert.ok(!keys.includes('privacy'), '「隐私」组并入「关于」：遥测两开关随关于页「数据与隐私」小节（T-116）')
-  // T-114 最终裁定：AI 区块更名「Agents」（Agents 配置 = 区块内一节，模型配置下方；不与 AI 平级、不单独成区）
-  assert.equal(labels[keys.indexOf('ai')], 'Agents', 'AI 区块标签 = Agents')
+  // T-114 最终裁定 + T-118：AI 区块更名「智能体」（智能体配置 = 区块内一节，模型配置下方；不与 AI 平级、不单独成区）
+  assert.equal(labels[keys.indexOf('ai')], '智能体', 'AI 区块标签 = 智能体')
   assert.ok(!labels.includes('AI'), '旧「AI」标签清干净')
 })
 

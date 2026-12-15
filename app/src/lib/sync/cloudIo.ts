@@ -7,6 +7,7 @@
 import { backend, isTauri } from '../backend'
 import { cloudSyncDone, cloudSyncFailed, cloudSyncIdle, cloudSyncStarted } from '../cloudStatus'
 import { isSilentSyncError, normalizeLedger, runCloudSync, type CloudLedger, type CloudSyncIo, type CloudSummary } from './cloud.ts'
+import { scheduleWebdavAutoSync } from './webdavIo.ts'
 
 /** 编辑保存后延迟触发自动同步的防抖窗口 */
 const DEBOUNCE_MS = 10_000
@@ -24,6 +25,10 @@ function cloudSyncIo(root: string): CloudSyncIo {
     push: (revisions, idempotencyKey) => backend.cloudSyncPush(root, revisions, idempotencyKey),
     blobPut: (blobId, content) => backend.cloudBlobPut(root, blobId, content),
     blobGet: blobId => backend.cloudBlobGet(root, blobId),
+    listFiles: () => backend.cloudListFiles(root),
+    fileHash: path => backend.cloudFileHash(root, path),
+    blobPutFile: (path, blobId) => backend.cloudBlobPutFile(root, path, blobId),
+    blobGetToFile: (blobId, path) => backend.cloudBlobGetToFile(root, blobId, path),
     now: () => Math.floor(Date.now() / 1000),
   }
 }
@@ -31,9 +36,11 @@ function cloudSyncIo(root: string): CloudSyncIo {
 let queue: Promise<unknown> = Promise.resolve()
 let debounceTimer = 0
 
-/** 编辑保存后调用：防抖后自动同步一次（重复保存只保留最后一次）。未登录/断网静默（F3）；其余失败 console.warn 可见（S14 口径） */
+/** 编辑保存后调用：防抖后自动同步一次（重复保存只保留最后一次）。未登录/断网静默（F3）；其余失败 console.warn 可见（S14 口径）。
+ * 同时挂 WebDAV 自动同步（T-121 ①：与官方云同一落盘触发面、同一 10s 防抖；开关与配置检查在 webdavIo 内部自理） */
 export function scheduleCloudAutoSync(root: string): void {
   if (!isTauri) return
+  scheduleWebdavAutoSync(root)
   window.clearTimeout(debounceTimer)
   debounceTimer = window.setTimeout(() => {
     debounceTimer = 0

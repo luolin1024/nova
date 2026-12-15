@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { aiListModelsCoded, backend, isTauri, onAiModelEvent, type AiConnection, type AiModelEntry, type AiModelEvent, type AiStatus, type AppSettings } from '../lib/backend'
+import { aiListModelsCoded, backend, isTauri, onAiModelEvent, type AiConnection, type AiModelEntry, type AiModelEvent, type AiStatus, type AppSettings, type DetectedLocal } from '../lib/backend'
 import { aiConfigChanged, cls, installReadyUpdate, reindexAi, setUpdateReady, useStore } from '../lib/store'
 import { AI_TABS, SETTINGS_GROUPS, type AiTabKey, type GroupKey } from '../lib/settingsGroups'
 import { telemetry, type AiTestResult } from '../lib/telemetry'
@@ -7,7 +7,7 @@ import { PluginSettings } from './PluginSettings'
 import { McpSection } from './settings/MCPSection'
 import { SkillsSection } from './settings/SkillsSection'
 import { TrashSection } from './TrashSection'
-import { AiSection, RESEARCH_EMPTY, ResearchSearchSection, toPatch, type ModelDl, type ResearchDraft } from './settings/AiSection'
+import { AiSection, DETECTED_APP_LABELS, RESEARCH_EMPTY, ResearchSearchSection, toPatch, type ModelDl, type ResearchDraft } from './settings/AiSection'
 import { AgentsSection } from './settings/AgentsSection'
 import { VISIBLE_TYPE_LABELS } from '../lib/fileTypes'
 import { AccountSection } from './settings/AccountSection'
@@ -29,7 +29,7 @@ interface Props {
   root: string | null
 }
 
-type Draft = Pick<AppSettings, 'journal_folder' | 'pages_folder' | 'image_dir' | 'theme'>
+type Draft = Pick<AppSettings, 'journal_folder' | 'pages_folder' | 'journal_template' | 'templates_folder' | 'image_dir' | 'theme'>
 
 const THEMES: { key: AppSettings['theme']; text: string }[] = [
   { key: 'light', text: '浅色' },
@@ -40,9 +40,21 @@ const THEMES: { key: AppSettings['theme']; text: string }[] = [
 const pick = (s: AppSettings): Draft => ({
   journal_folder: s.journal_folder,
   pages_folder: s.pages_folder,
+  journal_template: s.journal_template ?? null,
+  templates_folder: s.templates_folder ?? 'templates',
   image_dir: s.image_dir,
   theme: s.theme,
 })
+
+/** 模板两行的库内相对路径校验（T-118⑥，与 folderError 同口径但允许留空 = 未配置/默认）：
+ *  kind=file 额外要求 .md 后缀（日志模板必须是文件），kind=dir 只查路径形状 */
+const templateError = (v: string, kind: 'file' | 'dir'): string | null => {
+  const t = v.trim()
+  if (t === '') return null
+  if (/[\\:]/.test(t)) return '不能包含反斜杠或盘符'
+  if (t.split('/').some(seg => seg === '..')) return '不能包含 ..'
+  return kind === 'file' && !/\.md$/i.test(t) ? '需指向库内 .md 文件' : null
+}
 
 /**
  * 设置（2026-12-10 Q4=A 曾为内容区全页覆盖层；2026-12-11 负责人反馈高分屏下行左右拉满太宽，改有界弹窗：max-w-5xl 居中 + bg-overlay 遮罩；Esc / 关闭钮返回原界面）。
@@ -69,7 +81,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
   const [openModel, setOpenModel] = useState<string | null>(null)
   /** 处于「再点一次确认清除 Key」态的连接 */
   const [clearArm, setClearArm] = useState<string | null>(null)
-  const [offline, setOffline] = useState(false)
   /** W1 研究搜索的草稿（Key 留空 = 保持钥匙串现值）；随 AI 状态一起读入 */
   const [research, setResearch] = useState<ResearchDraft>(RESEARCH_EMPTY)
   const [researchMsg, setResearchMsg] = useState<{ ok: boolean; text: string } | null>(null)
@@ -129,7 +140,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
         max_sub_questions: st.research.max_sub_questions,
         max_sources: st.research.max_sources,
       }))
-      setOffline(st.offline)
     })()
     void backend
       .aiLocalModelStatus()
@@ -300,12 +310,26 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
     if (openModel === id) setOpenModel(null)
   }
 
+  /** T-118⑤ 一键导入检测到的本机模型服务：建连接（loopback 免 Key）+ 每个模型一条对话条目，随「保存」落盘 */
+  const importDetected = (d: DetectedLocal) => {
+    const cid = `c${Date.now().toString(36)}`
+    const stamp = Date.now().toString(36)
+    setConnections(list => [...list, { id: cid, name: `本机 ${DETECTED_APP_LABELS[d.app] ?? d.app}`, base_url: d.base_url, api_protocol: 'openai' }])
+    const added = d.models.map((m, i) => ({ id: `m${stamp}${i}`, connection_id: cid, kind: 'chat' as const, model: m, thinking: 'off' as const, ctx_limit: 0 }))
+    setEntries(list => [...list, ...added])
+    if (added.length > 0 && !activeChatId) setActiveChatId(added[0].id) // 首个导入条目自动成为默认（与手动加模型同口径）
+    setOpenConn(cid)
+    setAiMsg({ ok: true, text: '已导入本机服务：点「保存」后生效' })
+  }
+
   const save = async () => {
     setSaving(true)
     try {
       await onSave({
         journal_folder: draft.journal_folder.trim().replace(/^\/+|\/+$/g, ''),
         pages_folder: draft.pages_folder.trim().replace(/^\/+|\/+$/g, ''),
+        journal_template: (draft.journal_template ?? '').trim().replace(/^\/+|\/+$/g, '') || null,
+        templates_folder: (draft.templates_folder ?? '').trim().replace(/^\/+|\/+$/g, ''),
         image_dir: draft.image_dir.trim().replace(/^\/+|\/+$/g, ''),
         theme: draft.theme,
         // 连接与条目随整对象落盘；Key 不在其中（见下，钥匙串按连接 alias 分存）
@@ -315,12 +339,12 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
         active_embed_model_id: activeEmbedId,
       })
       try {
-        // 非空的 Key 草稿按连接写钥匙串（留空 = 保持现值）；全局 offline 写 ai.json
+        // 非空的 Key 草稿按连接写钥匙串（留空 = 保持现值）；读回最新状态喂给各子区
         for (const [id, key] of Object.entries(keyDrafts)) {
           const k = key.trim()
           if (k) await backend.aiSetConfig({ connection_id: id, api_key: k })
         }
-        const st = await backend.aiSetConfig({ offline })
+        const st = await backend.aiStatus()
         setAiStatus(st)
         setKeyDrafts({})
         aiConfigChanged()
@@ -351,6 +375,8 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
   const journalError = folderError(draft.journal_folder)
   const pagesError = folderError(draft.pages_folder)
   const imgDirError = folderError(draft.image_dir)
+  const journalTplError = templateError(draft.journal_template ?? '', 'file')
+  const tplDirError = templateError(draft.templates_folder ?? '', 'dir')
 
   return (
     <>
@@ -436,7 +462,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
           {group === 'ai' && (
             <>
               {/* 六项打磨 2026-12-06：四子节改顶栏页签（内容组件原样挂载，零重写）；页签态不持久化 */}
-              <div role="tablist" aria-label="Agents 设置页签" className="mb-3 flex gap-1 border-b border-line-soft">
+              <div role="tablist" aria-label="智能体设置页签" className="mb-3 flex gap-1 border-b border-line-soft">
                 {AI_TABS.map(t => (
                   <button
                     key={t.key}
@@ -481,8 +507,8 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   onSetActiveChat={setActiveChatId}
                   onSetActiveEmbed={setActiveEmbedId}
                   onClearKey={id => void clearKey(id)}
-                  offline={offline}
-                  onOffline={setOffline}
+                  detectedLocal={aiStatus?.detected_local ?? null}
+                  onImportDetected={importDetected}
                   suggestions={models}
                   aiMsg={aiMsg}
                   modelDl={modelDl}
@@ -490,7 +516,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   onTest={id => void testConnection(id)}
                   onDownloadLocalModel={() => void downloadLocalModel()}
                 />
-                {/* T-114：Agents 小节（扫描/重扫/启停/默认运行时/pi-sdk 回落说明）——模型配置下方，不单独成区 */}
+                {/* T-114/T-118：智能体小节（扫描/重扫/启停/默认运行时/pi-sdk 回落说明）——模型配置下方，不单独成区 */}
                 <AgentsSection base={base} settings={settings} onSave={onSave} />
                 </>
               )}
@@ -566,6 +592,41 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                 {pagesError && (
                   <p id={`${base}-pages-error`} role="alert" className="mt-1 text-caption text-danger">
                     {pagesError}
+                  </p>
+                )}
+              </Row>
+              {/* T-118⑥：模板两行（T-120 消费 journal_template/templates_folder 落日志创建与模板插入） */}
+              <Row label="日志模板" labelledBy={`${base}-journaltpl`} hint="日志（YYYY-MM-DD.md）创建时套用的库内 Markdown 模板（相对路径，如 templates/daily.md）；留空 = 未配置">
+                <input
+                  id={`${base}-journaltpl`}
+                  aria-invalid={!!journalTplError}
+                  aria-describedby={journalTplError ? `${base}-journaltpl-error` : undefined}
+                  spellCheck={false}
+                  value={draft.journal_template ?? ''}
+                  onChange={e => setDraft(d => ({ ...d, journal_template: e.target.value }))}
+                  placeholder="templates/daily.md"
+                  className={cls(inputClass, journalTplError && 'border-danger')}
+                />
+                {journalTplError && (
+                  <p id={`${base}-journaltpl-error`} role="alert" className="mt-1 text-caption text-danger">
+                    {journalTplError}
+                  </p>
+                )}
+              </Row>
+              <Row label="模板文件夹" labelledBy={`${base}-tpldir`} hint="插入模板 / 新建笔记选模板读取的库内文件夹（相对路径）；清空保存 = 回到默认 templates">
+                <input
+                  id={`${base}-tpldir`}
+                  aria-invalid={!!tplDirError}
+                  aria-describedby={tplDirError ? `${base}-tpldir-error` : undefined}
+                  spellCheck={false}
+                  value={draft.templates_folder}
+                  onChange={e => setDraft(d => ({ ...d, templates_folder: e.target.value }))}
+                  placeholder="templates"
+                  className={cls(inputClass, tplDirError && 'border-danger')}
+                />
+                {tplDirError && (
+                  <p id={`${base}-tpldir-error`} role="alert" className="mt-1 text-caption text-danger">
+                    {tplDirError}
                   </p>
                 )}
               </Row>
@@ -667,11 +728,6 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                 />
               </Row>
               <TrashSection />
-              {/* 「网页与链接」并入本组（打磨五波 2026-12-04）：路线未到，先给展望占位 */}
-              <div className="mt-2 border-t border-line-soft pt-2">
-                <GroupTitle>网页</GroupTitle>
-                <Later>网页标签、外部链接打开方式与只读网页视图按路线在后续里程碑提供。</Later>
-              </div>
             </>
           )}
 
@@ -796,7 +852,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
         </button>
         <button
           type="button"
-          disabled={!!journalError || !!pagesError || !!imgDirError || saving}
+          disabled={!!journalError || !!pagesError || !!journalTplError || !!tplDirError || !!imgDirError || saving}
           aria-busy={saving}
           onClick={() => void save()}
           className="rounded-sm bg-accent-solid px-3.5 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45"

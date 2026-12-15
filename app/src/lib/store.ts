@@ -64,6 +64,15 @@ export interface Tab {
   index: number
 }
 
+/** 模板选择卡的会话态（T-120⑤）：items = templates_folder 下的 .md 备选；resolve(null) = 取消。
+ *  mode 仅作展示上下文（create = 新建落 dir；insert = 插当前光标），App 据此渲染同一张卡 */
+export interface TemplatePick {
+  mode: 'create' | 'insert'
+  dir: string
+  items: { path: string; name: string }[]
+  resolve(templatePath: string | null): void
+}
+
 /** 任务清单筛选三态（PRD §2 状态流转；store 会话态，跨模式切换保持） */
 export type TodosFilter = 'all' | 'open' | 'done'
 
@@ -136,6 +145,10 @@ export interface State {
   /** 关联信息版本号：保存 / 同步后 +1，驱动文档面板与目录树重新拉取 */
   infoTick: number
   toast: { id: number; text: string } | null
+  /** 模板选择卡（T-120⑤）：非空 = 卡开着；由 App 的 TemplatePicker 呈现 */
+  templatePick: TemplatePick | null
+  /** 库根日期日志的迁移提示（T-120④）：待移文件清单；null = 无或已忽略（会话级，不持久化） */
+  journalMigrate: string[] | null
   /** 内置向量模型的一键下载确认框（情境触发，永不自动，ADR-048） */
   embedPrompt: boolean
   /** 已安装插件清单（ADR-052） */
@@ -272,6 +285,8 @@ const initial: State = {
   infoTick: 0,
   vaultMenuOpen: false,
   toast: null,
+  templatePick: null,
+  journalMigrate: null,
   embedPrompt: false,
   plugins: [],
   pluginPanel: null,
@@ -1189,8 +1204,10 @@ export async function openVault(root: string, origin?: 'sample_library'): Promis
     toast('分屏里的这篇有未保存的更改，先在分屏里处理冲突')
     return
   }
-  // AI 显式引用是库内路径，与分屏同为会话态，随切库一并清空（D1 同口径）；会话流状态同库同清
-  set({ pendingCitations: [], aiSessions: {}, aiActiveId: null })
+  // AI 显式引用是库内路径，与分屏同为会话态，随切库一并清空（D1 同口径）；会话流状态同库同清。
+  // 库根日志迁移提示同为库域会话态：切库重置（每库各问一次，「忽略」只压当前库的这次会话）
+  journalMigrateIgnored = false
+  set({ pendingCitations: [], aiSessions: {}, aiActiveId: null, journalMigrate: null })
   window.clearTimeout(autosaveTimer)
   const seq = ++navSeq
   // 计时起点必须在 open_vault 之前：小库的后台索引可能在命令返回前就跑完
@@ -1295,6 +1312,7 @@ export async function sync(recheck = false): Promise<void> {
   for (const m of r.upserted) merged.set(m.path, m)
   const metas = [...merged.values()].sort((a, b) => b.updated_at - a.updated_at || (a.path < b.path ? -1 : 1))
   set({ metas, infoTick: state.infoTick + 1 })
+  refreshJournalMigrate(metas)
   void reindexAi()
   if (recheck) await recheckDoc()
 }
@@ -1357,8 +1375,101 @@ export function onFsChanged(p: VaultEventPayload): void {
 
 // ---------- 新建 / 重命名 / 删除 ----------
 
-/** 在 dir 下新建 `<name>.md`（重名自动追加序号），返回相对路径 */
-async function createUnder(dir: string, name: string): Promise<string | null> {
+// ---------- 模板（T-120⑤：Obsidian 核心 Templates 对齐 + 日志模板绑定） ----------
+
+const pad2 = (n: number) => String(n).padStart(2, '0')
+/** 本地日期 YYYY-MM-DD（③ 今日日志与模板 {{date}} 共用一个口径） */
+const localToday = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+}
+/** 本地时间 HH:mm（模板 {{time}}） */
+const localNowTime = () => {
+  const d = new Date()
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+}
+
+/** 模板变量替换（⑤c/d）：{{title}}/{{date}}/{{time}}；date = 本地 YYYY-MM-DD、time = HH:mm */
+function renderTemplate(tpl: string, title: string, date: string, time: string): string {
+  return tpl.replaceAll('{{title}}', title).replaceAll('{{date}}', date).replaceAll('{{time}}', time)
+}
+
+/** 读库内模板文件正文；不存在 / 读取失败 = null（回默认正文，不挡创建） */
+async function readTemplateFile(rel: string): Promise<string | null> {
+  try {
+    return (await backend.readNote(state.root!, rel)).content
+  } catch {
+    return null
+  }
+}
+
+/** templates_folder 下的 .md 清单（库内相对路径）；缺夹 / 空夹 = 空清单（新建保持现状直建）。
+ *  templates_folder 是可选设置键（T-118⑥ 契约）：缺省回 templates */
+async function listTemplates(): Promise<string[]> {
+  const s = state
+  if (!s.root) return []
+  try {
+    const nodes = await backend.getTree(s.root, s.settings.templates_folder || 'templates')
+    return nodes.filter(n => n.kind === 'file' && /\.md$/i.test(n.path)).map(n => n.path)
+  } catch {
+    return []
+  }
+}
+
+/** 模板选择卡（⑤b/c）：备选清单已由调用方拉好；resolve(null) = 取消（新建取消 = 不建） */
+function pickTemplate(mode: 'create' | 'insert', dir: string, items: string[]): Promise<string | null> {
+  // 执行器形态是必须的：resolver 要存进 templatePick 卡由 App 回调（ts-lib ES2022 无 withResolvers）
+  return new Promise(resolve => {
+    set({
+      templatePick: {
+        mode,
+        dir,
+        items: items.map(p => ({ path: p, name: p.split('/').pop() ?? p })),
+        resolve: chosen => {
+          set({ templatePick: null })
+          resolve(chosen)
+        },
+      },
+    })
+  })
+}
+
+/** 用渲染后的内容覆盖刚建好的笔记（首存前置：用户还没见过默认正文，无二次闪烁） */
+async function overwriteNewNote(path: string, content: string): Promise<void> {
+  const root = state.root!
+  const disk = await backend.readNote(root, path)
+  await backend.saveNote(root, path, content, disk.hash)
+}
+
+/**
+ * 确保某日日志存在并返回路径（③/⑤d 统一落点）：走 create_note kind=journal 同一条链
+ * （该日已存在 = 后端短路直接返回）。配置了 journal_template 且模板文件存在时，以模板内容
+ * （{{date}} = 该日志日期）覆盖默认正文——只在磁盘还是 create_note 默认稿时覆盖，绝不顶掉已写的正文。
+ */
+async function ensureJournal(date: string): Promise<string> {
+  const s = state
+  const path = joinPath(s.settings.journal_folder, `${date}.md`)
+  if (s.metas.some(m => m.path === path)) return path
+  const tplRel = s.settings.journal_template
+  const tpl = tplRel ? await readTemplateFile(tplRel) : null
+  await backend.createNote(s.root!, 'journal', date)
+  if (tpl) {
+    try {
+      const disk = await backend.readNote(s.root!, path)
+      if (disk.content === `# ${date}\n\n`) {
+        await backend.saveNote(s.root!, path, renderTemplate(tpl, date, date, localNowTime()), disk.hash)
+      }
+    } catch {
+      // 模板套用失败不挡建日志：默认正文照常打开
+    }
+  }
+  await sync()
+  return path
+}
+
+/** 在 dir 下新建 `<name>.md`（重名自动追加序号），返回相对路径；content 给定时以它为初始正文
+ *  （模板渲染后的结果，{{title}} 用最终文件名——重名后缀已在 file 里） */
+async function createUnder(dir: string, name: string, content?: string): Promise<string | null> {
   const s = state
   const safe = name.replace(/[\\/:*?"<>|]/g, '').trim()
   if (!s.root || !safe) return null
@@ -1366,17 +1477,31 @@ async function createUnder(dir: string, name: string): Promise<string | null> {
   let file = `${safe}.md`
   for (let n = 2; s.metas.some(m => m.path === joinPath(target, file)); n++) file = `${safe} ${n}.md`
   const path = joinPath(target, file)
-  await backend.saveNote(s.root, path, `# ${file.replace(/\.md$/, '')}\n\n`, '')
+  const title = file.replace(/\.md$/, '')
+  const body = content === undefined ? `# ${title}\n\n` : renderTemplate(content, title, localToday(), localNowTime())
+  await backend.saveNote(s.root, path, body, '')
   await sync()
   return path
 }
 
-/** 标签栏 + / 侧栏「新建」：日志流模式建今日日志，知识库模式建普通笔记 */
+/** 标签栏 + / 侧栏「新建」：日志流模式建今日日志，知识库模式建普通笔记
+ *  （模板夹非空时先出模板选择，⑤b；取消 = 不建） */
 export async function newNote(): Promise<void> {
   const s = state
   if (!s.root) return
   try {
-    const meta = await backend.createNote(s.root, s.settings.mode === 'journal' ? 'journal' : 'page')
+    if (s.settings.mode === 'journal') {
+      await openJournalDate(localToday())
+      return
+    }
+    const tpls = await listTemplates()
+    const tpl = tpls.length ? await pickTemplate('create', s.settings.pages_folder, tpls) : null
+    if (tpls.length && !tpl) return
+    const meta = await backend.createNote(s.root, 'page')
+    if (tpl) {
+      const body = await readTemplateFile(tpl)
+      if (body !== null) await overwriteNewNote(meta.path, renderTemplate(body, stem(meta.path), localToday(), localNowTime()))
+    }
     await sync()
     await openPath(meta.path, true)
   } catch {
@@ -1384,17 +1509,13 @@ export async function newNote(): Promise<void> {
   }
 }
 
-/** 右槽日期组件点日期（修订七）：该日日志已存在 = 直接打开；不存在 = 按该日新建（journal_date）再打开。
- *  打开语义沿 newNote 今日日志分支（sync → openPath 当前标签页） */
+/** 右槽日期组件 / Ctrl+Shift+J / 侧栏今日日志的同一落点（修订七 + ③）：该日日志已存在 = 直接打开；
+ *  不存在 = 按该日新建（journal_date，含日志模板绑定）再打开。打开语义 = sync → openPath */
 export async function openJournalDate(date: string): Promise<void> {
   const s = state
   if (!s.root) return
   try {
-    const path = joinPath(s.settings.journal_folder, `${date}.md`)
-    if (!s.metas.some(m => m.path === path)) {
-      await backend.createNote(s.root, 'journal', date)
-      await sync()
-    }
+    const path = await ensureJournal(date)
     await openPath(path, true)
   } catch {
     toast('打开日志失败')
@@ -1406,9 +1527,18 @@ export function setTodosFilter(f: TodosFilter): void {
   set({ todosFilter: f })
 }
 
-/** 目录树某一行上的「新建」：落到该行所在的目录 */
-export async function createIn(dir: string): Promise<string | null> {
-  const path = await createUnder(dir, '未命名')
+/** 目录树某一行上的「新建」：落到该行所在的目录；withTemplate（文件树入口，⑤b）且模板夹非空时
+ *  先出模板选择，取消 = 不建；快捷键新建不走模板（2 秒直达） */
+export async function createIn(dir: string, withTemplate = false): Promise<string | null> {
+  if (!state.root) return null
+  let content: string | undefined
+  if (withTemplate) {
+    const tpls = await listTemplates()
+    const tpl = tpls.length ? await pickTemplate('create', dir, tpls) : null
+    if (tpls.length && !tpl) return null
+    content = (tpl ? await readTemplateFile(tpl) : null) ?? undefined
+  }
+  const path = await createUnder(dir, '未命名', content)
   if (path) await openPath(path, true)
   return path
 }
@@ -1702,25 +1832,77 @@ export function expandCol1(): void {
   set({ col1Collapsed: false })
 }
 
-/** 今日笔记 = 库根 `YYYY-MM-DD.md`（PRD §7.4 日志态主区落点）：存在即打开，不存在即新建 */
+/** 今日笔记（③ 修复双份根因）：不再硬编码库根 `${date}.md`、不再绕过 vault::create 的已存在短路——
+ *  与右槽日期组件同一条 openJournalDate 链（create_note kind=journal，落 journal_folder 设置） */
 export async function openTodayNote(): Promise<void> {
+  await openJournalDate(localToday())
+}
+
+/** 「插入模板」（⑤c）：模板选择 → 变量替换（{{title}} = 当前笔记）→ 当前光标处插入 */
+export async function insertTemplateAtCursor(): Promise<void> {
   const s = state
   if (!s.root) return
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-  const path = `${date}.md`
-  if (s.metas.some(m => m.path === path)) {
-    await openPath(path, false)
+  const cur = activeTab(s)
+  if (!cur || isToolPath(cur.path)) {
+    toast('先打开一篇笔记再插入模板')
     return
   }
-  try {
-    await backend.saveNote(s.root, path, `# ${date}\n\n`, '')
-    await sync()
-    await openPath(path, true)
-  } catch (e) {
-    toast(`今日笔记创建失败：${e instanceof Error ? e.message : String(e)}`)
+  const tpls = await listTemplates()
+  if (!tpls.length) {
+    toast(`模板文件夹（${s.settings.templates_folder || 'templates'}/）还是空的`)
+    return
   }
+  const tpl = await pickTemplate('insert', '', tpls)
+  if (!tpl) return
+  try {
+    const body = await readTemplateFile(tpl)
+    if (body !== null) editor?.insertMarkdown?.(renderTemplate(body, stem(cur.path), localToday(), localNowTime()))
+  } catch (e) {
+    toast(`插入失败：${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+// ---------- 库根日期日志的一次性迁移提示（T-120④，会话级不持久化） ----------
+
+let journalMigrateIgnored = false
+
+/** 库根的 `YYYY-MM-DD.md` 清单（历史版本把日志落在库根）；无 → null（不提示） */
+function rootJournalFiles(metas: NoteMeta[]): string[] | null {
+  const folder = state.settings.journal_folder
+  if (journalMigrateIgnored || !folder) return null
+  const files = metas.filter(m => !m.path.includes('/') && /^\d{4}-\d{2}-\d{2}\.md$/.test(m.path)).map(m => m.path)
+  return files.length ? files : null
+}
+
+/** sync 后刷新迁移提示；已忽略后不再出现 */
+function refreshJournalMigrate(metas: NoteMeta[]): void {
+  if (state.journalMigrate === null) {
+    const files = rootJournalFiles(metas)
+    if (files) set({ journalMigrate: files })
+  }
+}
+
+/** [移入]：逐个 movePath 进日志文件夹（重名守卫在 movePath）；出错即停并保留剩余清单 */
+export async function migrateRootJournals(): Promise<void> {
+  const paths = state.journalMigrate
+  if (!paths?.length) return
+  const folder = state.settings.journal_folder
+  for (const [i, p] of paths.entries()) {
+    try {
+      await movePath(p, folder)
+    } catch (e) {
+      toast(`移入失败：${e instanceof Error ? e.message : String(e)}`)
+      set({ journalMigrate: paths.slice(i) })
+      return
+    }
+  }
+  set({ journalMigrate: null })
+}
+
+/** [忽略]：本会话不再提示（不持久化，重启应用下次开库还会问一次） */
+export function dismissJournalMigrate(): void {
+  journalMigrateIgnored = true
+  set({ journalMigrate: null })
 }
 
 export function setMode(mode: Mode): void {
@@ -2108,17 +2290,54 @@ export async function detachToMain(path: string): Promise<void> {
   if (state.splitPaths.includes(path)) await closeRightTab(path)
 }
 
+/** 双链目标的解析名（⑥）：剥 |别名 与 #锚点（Obsidian 语义 [[目标#节|别名]]），trim 后返回 */
+function wikiTargetName(raw: string): string {
+  return raw.split('|')[0].split('#')[0].trim()
+}
+
+/**
+ * 解析口径与 Rust resolve_target 一致（ADR-058：md 链接目标多为路径形）：
+ * 完整相对路径 → 文件名（=标题）→ 兜底 stem
+ */
+function findNoteByTarget(t: string): NoteMeta | undefined {
+  return state.metas.find(m => m.path === t || m.path === `${t}.md`) ?? state.metas.find(m => m.title === t) ?? state.metas.find(m => stem(m.path) === t)
+}
+
+/**
+ * 未解析双链的自动创建（⑥）：含 / 按库内相对路径建（父目录逐级补齐，已有目录不重复建）；
+ * 纯名沿新建笔记默认落点 pages_folder；正文 `# {名称}`，走 saveNote 的 create-only 索引链路。
+ */
+async function createForLink(target: string): Promise<string | null> {
+  const s = state
+  if (!s.root) return null
+  if (!target.includes('/')) return createUnder('', target)
+  const segs = target.split('/').filter(Boolean)
+  const name = (segs.pop() ?? '').replace(/\.md$/i, '').trim() || '未命名'
+  let dir = ''
+  for (const seg of segs) {
+    const kids = await backend.getTree(s.root, dir).catch(() => [])
+    if (!kids.some(k => k.kind === 'dir' && k.name === seg)) await backend.createDir(s.root, dir, seg)
+    dir = dir ? `${dir}/${seg}` : seg
+  }
+  const path = dir ? `${dir}/${name}.md` : `${name}.md`
+  await backend.saveNote(s.root, path, `# ${name}\n\n`, '')
+  await sync()
+  return path
+}
+
 /**
  * 双链跳转 = 在右列打开目标（A2 语义保留）：当前文档不动，源与目标并排。
- * 目标已在右列只提升显示；已在显示中则仅请求焦点（双链点击 = 用户要去那篇）；
- * 目标就是主区这篇时原地不动。
+ * 目标未解析 = 自动创建再并排打开（⑥）；已在右列只提升显示；已在显示中则仅请求焦点
+ * （双链点击 = 用户要去那篇）；目标就是主区这篇时原地不动。
  */
-export function openBesideByTitle(title: string): void {
-  const t = title.trim()
-  // 解析口径与 Rust resolve_target 一致（ADR-058：md 链接目标多为路径形）：完整相对路径 → 文件名（=标题）→ 兜底 stem
-  const meta = state.metas.find(m => m.path === t || m.path === `${t}.md`) ?? state.metas.find(m => m.title === t) ?? state.metas.find(m => stem(m.path) === t)
+export function openBesideByTitle(raw: string): void {
+  const t = wikiTargetName(raw)
+  if (!t) return
+  const meta = findNoteByTarget(t)
   if (!meta) {
-    toast(`没有找到「${t}」`)
+    void createForLink(t)
+      .then(path => path && openSplit(path))
+      .catch(() => toast(`创建「${t}」失败`))
     return
   }
   if (meta.path === activeTab(state)?.path) return // 目标就是主区这篇：源与目标已经并排
@@ -2129,12 +2348,18 @@ export function openBesideByTitle(title: string): void {
   openSplit(meta.path)
 }
 
-/** 旧的按标题打开（反链、命令面板等仍走主区导航） */
-export function openByTitle(title: string): void {
-  const t = title.trim()
-  const meta = state.metas.find(m => m.title === t) ?? state.metas.find(m => stem(m.path) === t)
-  if (meta) void openPath(meta.path, false)
-  else toast(`没有找到「${t}」`)
+/** 按标题打开主区导航（反链、命令面板等）：目标未解析 = 自动创建并打开（⑥） */
+export function openByTitle(raw: string): void {
+  const t = wikiTargetName(raw)
+  if (!t) return
+  const meta = findNoteByTarget(t)
+  if (meta) {
+    void openPath(meta.path, false)
+    return
+  }
+  void createForLink(t)
+    .then(path => (path ? openPath(path, false) : toast(`没有找到「${t}」`)))
+    .catch(() => toast(`创建「${t}」失败`))
 }
 
 // ---------- 重要版本标记（打磨轮 C8④） ----------

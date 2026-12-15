@@ -155,6 +155,10 @@ export interface AppSettings {
   theme: 'light' | 'dark' | 'system'
   journal_folder: string
   pages_folder: string
+  /** 日志模板（T-118⑥，T-120 消费）：日志创建时套用的库内 .md 模板相对路径；null = 未配置 */
+  journal_template?: string | null
+  /** 模板文件夹（T-118⑥，T-120 消费）：插入模板/新建选模板读取的库内相对目录；缺省 templates */
+  templates_folder?: string
   /** 各知识库上次打开的文档：root → path */
   last_doc: Record<string, string>
   sidebar_width: number
@@ -314,6 +318,14 @@ export interface AiConnectionStatus {
   has_key: boolean
 }
 
+/** 本机 OpenAI 兼容端点探测结果（T-118⑤）：base_url 已含 /v1，可直接作连接地址 */
+export interface DetectedLocal {
+  base_url: string
+  /** 端点表标注的应用名：ollama / lmstudio / openai-compatible */
+  app: 'ollama' | 'lmstudio' | 'openai-compatible'
+  models: string[]
+}
+
 /** 思考深度（档案字段与会话级覆盖共用；'default' = 跟随档案） */
 export type ThinkingKey = 'default' | 'off' | 'low' | 'mid' | 'high'
 
@@ -337,8 +349,8 @@ export interface AiStatus {
   /** 接口协议（设置页「接口协议」二选一；Pi Runtime 按它选 pi-ai 客户端）= 活跃档案的协议 */
   api_protocol: ApiProtocol
   key_set: boolean
-  /** 只允许本机的模型服务：对其它地址的请求在发出前拦下 */
-  offline: boolean
+  /** 检测到的本机模型服务（T-118⑤：端点表 11434=Ollama / 1234=LM Studio，GET /v1/models 探测，60s 缓存）；null = 没探测到 */
+  detected_local: DetectedLocal | null
   /** 向量功能就绪：配置了远端向量模型，或内置本地模型已下载 */
   embed_ready: boolean
   /** 内置向量模型是否已下载 */
@@ -355,7 +367,7 @@ export interface AiStatus {
   connections: AiConnectionStatus[]
 }
 
-/** 研究搜索配置状态（设置 → Agents → 研究搜索；Key 只在系统钥匙串，这里只有 set 布尔） */
+/** 研究搜索配置状态（设置 → 智能体 → 研究搜索；Key 只在系统钥匙串，这里只有 set 布尔） */
 export interface ResearchStatus {
   /** 启用引擎链（顺序 = 优先级；六项打磨 2026-12-06） */
   engines: string[]
@@ -438,11 +450,10 @@ export interface SourceHit {
   fetched?: boolean
 }
 
-/** AI 配置补丁（凭据/模型分离 T-109）：offline 写 ai.json 全局段；Key 三态按连接写钥匙串——
+/** AI 配置补丁（凭据/模型分离 T-109）：Key 三态按连接写钥匙串——
  *  connection_id 缺省 = 活跃对话条目所在连接；api_key 缺失/空白 = 保持现值；删除须显式 clear_api_key。
  *  连接与模型条目随 settings.json 整对象保存，不走这里 */
 export interface AiConfig {
-  offline?: boolean
   connection_id?: string
   /** 只在用户真的输入了 Key 时携带；缺失或空白都保持钥匙串现值。密钥存系统钥匙串，不进配置与日志 */
   api_key?: string
@@ -1068,6 +1079,8 @@ export interface AgentTaskView {
   tokens_out: number
   created_at: number
   ended_at: number | null
+  /** 本轮 CLI 会话恢复锚（T-119，done 态）：Rust 已落库 ai_conversations.agent_session_id，前端不落盘 */
+  agent_session_id: string | null
 }
 
 /** `agent-task` 通知行载荷：spawn（T-54 运行坞建卡：带任务文本/库根/起始时刻）→ step（带
@@ -1086,6 +1099,8 @@ export interface AgentTaskEvent {
   state?: string
   output?: string
   error?: string
+  /** done 专属（T-119）：本轮提取的 CLI 会话恢复锚（Rust 已对已存在会话落库；新建会话由前端补写） */
+  agent_session_id?: string | null
 }
 
 // ---------- 命令封装 ----------
@@ -1504,7 +1519,7 @@ export const backend = {
 
   aiStatus(): Promise<AiStatus> {
     if (!isTauri) {
-      return Promise.resolve({ configured: false, base_url: '', chat_model: '', embed_model: '', api_protocol: 'openai', key_set: false, offline: false, embed_ready: false, local_model_downloaded: false, local_model_bytes: 0, research: { engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, brave_key_set: false, max_sub_questions: 5, max_sources: 10 }, profiles: [], active_profile_id: '', connections: [] })
+      return Promise.resolve({ configured: false, base_url: '', chat_model: '', embed_model: '', api_protocol: 'openai', key_set: false, detected_local: null, embed_ready: false, local_model_downloaded: false, local_model_bytes: 0, research: { engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, brave_key_set: false, max_sub_questions: 5, max_sources: 10 }, profiles: [], active_profile_id: '', connections: [] })
     }
     return invoke<AiStatus>('ai_status')
   },
@@ -1689,7 +1704,7 @@ export const backend = {
     if (!isTauri) return Promise.resolve({ engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, brave_key_set: false, max_sub_questions: 5, max_sources: 10 })
     return invoke<ResearchStatus>('research_set_config', { patch })
   },
-  /** 测试连接（设置 → Agents → 研究搜索）；失败 reject 的是已归类的中文文案 */
+  /** 测试连接（设置 → 智能体 → 研究搜索）；失败 reject 的是已归类的中文文案 */
   researchTestConnection(provider: string): Promise<number> {
     if (!isTauri) return Promise.reject(new Error('研究功能需要桌面版'))
     return invoke<number>('research_test_connection', { provider })
@@ -2007,6 +2022,16 @@ export const backend = {
     if (!isTauri) return Promise.resolve()
     return invoke<void>('plugin_open_repo', { url })
   },
+  /** 随应用分发的可安装包清单（resources/plugins-available；installed = 同 id 已装） */
+  pluginAvailableList(): Promise<PluginAvailable[]> {
+    if (!isTauri) return Promise.resolve([])
+    return invoke<PluginAvailable[]>('plugin_available_list')
+  },
+  /** 从随包资源安装（复用 install_from_dir 校验链；装后默认停用，启用走授权 UI） */
+  pluginInstallFromResources(id: string): Promise<PluginManifest> {
+    if (!isTauri) return Promise.reject(new Error('插件安装需要桌面版'))
+    return invoke<PluginManifest>('plugin_install_from_resources', { id })
+  },
 
   // ---------- 账号（W3a / ADR-049）：全部 HTTP 在 Rust 侧执行，WebView 不发跨域请求 ----------
 
@@ -2089,6 +2114,19 @@ export const backend = {
     return invoke<WebdavResult>('webdav_exec', { config, op })
   },
 
+  // ---- 沙箱插件受控网络桥（ADR-062）：宿主 Rust 代执行，插件零直连（CSP connect-src 'none' 保持） ----
+
+  /** 信息中心抓取（hub_exec：https 限定 + 内网拒绝 + 10MiB/30s 帽） */
+  hubExec(url: string): Promise<{ status: number; body: string }> {
+    if (!isTauri) return Promise.reject(new Error('信息中心拉取需要桌面版'))
+    return invoke('hub_exec', { url })
+  },
+  /** PicGo 受控桥（picgo_exec：仅本机 127.0.0.1；heartbeat / upload） */
+  picgoExec(config: { server: string }, op: { op: 'heartbeat' } | { op: 'upload'; data_url: string }): Promise<{ status: number; body: string }> {
+    if (!isTauri) return Promise.reject(new Error('PicGo 上传需要桌面版'))
+    return invoke('picgo_exec', { config, op })
+  },
+
   // ---------- 官方云同步（W3c / ADR-050）：HTTP 全在 Rust 侧（authed_call 复用），未登录报需登录 ----------
 
   /** 批量推送（≤100/批）；200 与 409 都返回逐项结果（409 = 批内含 CAS 冲突） */
@@ -2120,6 +2158,28 @@ export const backend = {
   cloudLedgerSet(root: string, value: unknown): Promise<void> {
     if (!isTauri) return Promise.resolve()
     return invoke<void>('cloud_ledger_set', { root, value })
+  },
+  // ---- 整库同步的文件面（T-121）：非 md 附件经 Rust 直读/直写，不经 JS 文本 IPC ----
+
+  /** 非 md 清单：库根递归 stat（点段/SKIP_DIRS/符号链接外全部文件；.md 由引擎忽略走文本路径） */
+  cloudListFiles(root: string): Promise<{ path: string; mtime: number; size: number }[]> {
+    if (!isTauri) return Promise.resolve([])
+    return invoke('cloud_list_files', { root })
+  },
+  /** 非 md 内容哈希（Rust blake3 直读文件）+ 字节数 */
+  cloudFileHash(root: string, path: string): Promise<{ hash: string; size: number }> {
+    if (!isTauri) return Promise.reject(new Error('云同步需要桌面版'))
+    return invoke('cloud_file_hash', { root, path })
+  },
+  /** 非 md 上传：Rust 直读文件字节 PUT（>100MiB 预检拒绝在 Rust 侧兜底） */
+  cloudBlobPutFile(root: string, path: string, blobId: string): Promise<unknown> {
+    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
+    return invoke('cloud_blob_put_file', { root, path, blobId })
+  },
+  /** 非 md 下载：字节直落目标文件（LWW 覆盖语义；原子写） */
+  cloudBlobGetToFile(root: string, blobId: string, path: string): Promise<void> {
+    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
+    return invoke('cloud_blob_get_to_file', { root, blobId, path })
   },
 
   // ---------- 分享链接（W4 / ADR-051）：HTTP 全在 Rust 侧，未登录报需登录 ----------
@@ -2273,10 +2333,11 @@ export const backend = {
 
   /** 发起任务：登记 running 立即返回快照；步骤/终态走 `agent-task` 通知行（onAgentTask）。
    *  runtime 缺省 claude（T-56：codex 未安装由 agent_detect 先行置灰）。超时缺省 Rust 侧 600 看门狗。
-   *  origin：task = 派活卡（缺省）；chat = T-114 对话级轮次（事件只进 transcript） */
-  agentSpawn(root: string, task: string, timeoutSecs?: number, runtime = 'claude', origin: 'task' | 'chat' = 'task'): Promise<AgentTaskView> {
+   *  origin：task = 派活卡（缺省）；chat = T-114 对话级轮次（事件只进 transcript）。
+   *  conversationId（T-119，chat 轮）：会话 id——外部运行时由 Rust 据此读写恢复锚（连续会话） */
+  agentSpawn(root: string, task: string, timeoutSecs?: number, runtime = 'claude', origin: 'task' | 'chat' = 'task', conversationId?: number | null): Promise<AgentTaskView> {
     if (!isTauri) return Promise.reject(new Error('派活功能需要桌面版'))
-    return invoke<AgentTaskView>('agent_spawn', { root, task, timeoutSecs: timeoutSecs ?? null, runtime, origin })
+    return invoke<AgentTaskView>('agent_spawn', { root, task, timeoutSecs: timeoutSecs ?? null, runtime, origin, conversationId: conversationId ?? null })
   },
   /** 适配器可用性探测（CLI --version 退出码）：派活卡据此把未安装的适配器置灰并提示 */
   async agentDetect(runtime: string): Promise<{ runtime: string; ok: boolean; message: string }> {
@@ -2293,6 +2354,12 @@ export const backend = {
   aiConversationRuntime(root: string, conversationId: number, runtime: string | null): Promise<void> {
     if (!isTauri) return Promise.resolve()
     return invoke('ai_conversation_runtime_authed', { root, conversationId, runtime })
+  },
+  /** 会话的外部 agent 恢复锚（T-119）：agentSessionId 在场 = 回写；缺省 = 查询现值。
+   *  首轮新会话（spawn 时 id 未落库）由前端在 aiChatSave 建会话后补写本轮锚 */
+  aiConversationAgentSession(root: string, conversationId: number, agentSessionId?: string | null): Promise<string | null> {
+    if (!isTauri) return Promise.resolve(null)
+    return invoke<string | null>('ai_conversation_agent_session', { root, conversationId, agentSessionId: agentSessionId ?? null })
   },
 
   // ---------- 消息通道（T-107 A1）：渠道档案与凭据面；凭据永不回显 ----------
@@ -2609,9 +2676,11 @@ export function aiListModelsCoded(params?: { connection_id?: string; base_url?: 
   if (!isTauri) return Promise.resolve({ ok: false, models: [], error: '浏览器预览不可用', code: null })
   return invoke('ai_list_models', { ...params })
 }
-/** T-27 Information Hub：受控网络取数（壳命令 hub_fetch，desktop main 进程 net.fetch）；
- *  浏览器演示回退无网络面，直接拒绝 */
-export function hubFetch(url: string): Promise<{ status: number; body: string }> {
-  if (!isTauri) return Promise.reject(new Error('信息中心拉取需要桌面版'))
-  return invoke<{ status: number; body: string }>('hub_fetch', { url })
+/** 沙箱可安装包（T-121 ④d：resources/plugins-available 里的一份，装后从清单消失） */
+export interface PluginAvailable {
+  id: string
+  name: string
+  version: string
+  description: string
+  installed: boolean
 }

@@ -24,11 +24,9 @@ test('配置清洗：缺省回落、裸 host:port 补协议、去尾斜杠、坏
   assert.equal(normalizePicgoConfig({ server: '' }).server, PICGO_DEFAULT_SERVER)
 })
 
-test('粘贴路由（T-48 禁用态回归）：local 恒本地；picgo 未启用 = 仅提示不落盘不上传；就绪才上传', () => {
+test('粘贴路由（T-121 ④e 回落口径）：local 恒本地；picgo 未装/未启用 = 回落本地目录（不再提示阻断）；就绪才上传', () => {
   assert.deepEqual(pasteImageRoute('local', 'off'), { kind: 'local' }, '策略本地时插件状态无关')
-  const off = pasteImageRoute('picgo', 'off')
-  assert.equal(off.kind, 'notice', '禁用态 = 提示路由，与历史行为一致（无上传无落盘）')
-  if (off.kind === 'notice') assert.match(off.message, /设置 → 插件/)
+  assert.deepEqual(pasteImageRoute('picgo', 'off'), { kind: 'local' }, '插件缺席回落本地——图床缺席不阻断粘贴')
   assert.deepEqual(pasteImageRoute('picgo', 'ready'), { kind: 'picgo' })
 })
 

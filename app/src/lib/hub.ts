@@ -1,8 +1,9 @@
 // T-27 Information Hub 连接器（RSS/GitHub）纯函数核心：
 // feed/repo 解析、条目哈希与去重、文件命名与笔记体。运行：node --test src/lib/hub.test.ts
-// 编排（网络取数 / 写盘 / 定时）在 plugins/official.hub/HubView.tsx；网络通道是壳命令 hub_fetch（desktop main net.fetch）。
+// T-121 ④ 迁沙箱包后：编排 = 宿主桥 hub.pull（PluginPanel deps：hub_exec 抓取 + 本模块 pullSource 落盘），
+// 源配置存 plugin_storage（`hub`:`sources`）。
 
-/** 一个订阅源（plugin_storage `official.hub`:`sources` 的落盘形状） */
+/** 一个订阅源（plugin_storage `hub`:`sources` 的落盘形状） */
 export interface HubSource {
   id: string
   kind: 'rss' | 'github'
@@ -187,6 +188,52 @@ export function noteBody(source: Pick<HubSource, 'kind' | 'name'>, item: HubItem
   const body = text.length > 4000 ? `${text.slice(0, 4000)}\n\n（正文超长已截断）` : text
   const tail = item.link ? ['', `[查看原文](${item.link})`, ''] : ['']
   return [...head, body, ...tail].join('\n')
+}
+
+/**
+ * 一源的完整拉取编排（T-121 ④b）：网络/磁盘经 io 注入（生产 = hub_exec 受控桥 + 目录树清单 + saveNote），
+ * 解析去重命名全是本模块纯函数——官方 Hub 视图迁沙箱包后，宿主侧桥实现继续复用同一份逻辑（node 可测）。
+ */
+export interface HubPullIo {
+  fetch(url: string): Promise<{ status: number; body: string }>
+  /** 目标目录现有文件名清单（去重键 = 文件名前缀哈希） */
+  listNames(dir: string): Promise<string[]>
+  saveNote(path: string, content: string): Promise<void>
+}
+
+async function fetchParsed(io: HubPullIo, url: string): Promise<{ status: number; body: string; json: unknown }> {
+  const res = await io.fetch(url)
+  let json: unknown = null
+  try {
+    json = JSON.parse(res.body)
+  } catch {
+    // 非 JSON（RSS XML）保持 null
+  }
+  return { status: res.status, body: res.body, json }
+}
+
+/** 一源的取数与解析：RSS 取 feed；GitHub 并取 releases + issues（非 200 的通道按空处理） */
+async function fetchItems(io: HubPullIo, source: HubSource): Promise<HubItem[]> {
+  if (source.kind === 'rss') {
+    const r = await fetchParsed(io, source.url)
+    if (r.status !== 200) throw new Error(`HTTP ${r.status}`)
+    return parseFeed(r.body)
+  }
+  const eps = githubEndpoints(source.url)
+  if (!eps) throw new Error('仓库格式应为 owner/repo')
+  const [rel, iss] = await Promise.all([fetchParsed(io, eps.releases), fetchParsed(io, eps.issues)])
+  return [...(rel.status === 200 ? parseGithubReleases(rel.json) : []), ...(iss.status === 200 ? parseGithubIssues(iss.json) : [])]
+}
+
+/** 拉一源：目录清单取已见哈希 → 去重 → 逐条新建落盘；返回新增条数 */
+export async function pullSource(source: HubSource, io: HubPullIo): Promise<number> {
+  const dir = sourceDir(source)
+  const known = knownHashes(await io.listNames(dir))
+  const fresh = dedupe(await fetchItems(io, source), known)
+  for (const item of fresh) {
+    await io.saveNote(`${dir}/${fileNameFor(item)}`, noteBody(source, item))
+  }
+  return fresh.length
 }
 
 /** plugin_storage 读回的形状 → 合法源清单（非法条目丢弃、字段一律修正，不抛） */

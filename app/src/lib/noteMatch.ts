@@ -42,6 +42,35 @@ export function rankNotes(notes: NoteRef[], q: string, limit: number): { title: 
     .map(({ n }) => pick(n))
 }
 
+// ---------- 目录模糊匹配（「移动到」输入卡，T-120②） ----------
+
+/**
+ * 目录相对路径的模糊排序：与 rankNotes 同五级口径——精确 > 前缀 > 包含 > 路径段 > 跳字，
+ * 大小写不敏感、中文直接子串；精确/前缀/包含先看末段目录名，再看整条相对路径。
+ * 同级按路径字典序；空查询 = 全部按字典序（浏览模式）。limit 截断。
+ */
+export function rankDirs(paths: string[], q: string, limit: number): string[] {
+  if (q === '') return [...paths].sort((a, b) => a.localeCompare(b)).slice(0, limit)
+  const ql = q.toLowerCase()
+  const scored: { p: string; s: number }[] = []
+  for (const p of paths) {
+    const pl = p.toLowerCase()
+    const nl = (p.split('/').pop() ?? p).toLowerCase()
+    const s =
+      nl === ql || pl === ql ? 0
+      : nl.startsWith(ql) || pl.startsWith(ql) ? 1
+      : nl.includes(ql) ? 2
+      : pl.includes(ql) ? 3
+      : isSubsequence(ql, nl) || isSubsequence(ql, pl) ? 4
+      : -1
+    if (s >= 0) scored.push({ p, s })
+  }
+  return scored
+    .sort((a, b) => a.s - b.s || a.p.localeCompare(b.p))
+    .slice(0, limit)
+    .map(({ p }) => p)
+}
+
 // ---------- AI 面板的 @ 引用解析（N3b） ----------
 
 /** 输入框里待补全的 `@token`：start = '@' 的下标，caret = 光标位置（token 一直延伸到 caret） */

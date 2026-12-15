@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { isPathUnder, normalizeOsPath, openPathsFromArgv, parentDirOf } from './openPaths.ts'
 
 // 仓库只在 Windows 上跑壳与安装链：路径字面量 win 风格，真实盘面用临时目录
@@ -26,8 +27,8 @@ test('openPathsFromArgv: 开关参数、exe 自身（大小写不敏感）、dev
   )
 })
 test('openPathsFromArgv: file:// URI（Linux %u）解成裸路径再分类', () => {
-  const r = openPathsFromArgv(['file:///D:/navo-target-t115-nsis-1214/qa/loose-note.md'], EXE)
-  assert.deepEqual(r, { dirs: [], files: ['D:\\navo-target-t115-nsis-1214\\qa\\loose-note.md'] })
+  const r = openPathsFromArgv([pathToFileURL(file).href], EXE)
+  assert.deepEqual(r, { dirs: [], files: [file] })
 })
 
 test('openPathsFromArgv: 入口脚本（dev/e2e `electron.exe <entry.js>` 的 argv[1]）不是用户开路径，挡掉', () => {

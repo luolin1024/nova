@@ -17,6 +17,7 @@ const DEFAULT_MODE: &str = "journal";
 const DEFAULT_THEME: &str = "system";
 const DEFAULT_JOURNAL_FOLDER: &str = "journal";
 const DEFAULT_PAGES_FOLDER: &str = "pages";
+const DEFAULT_TEMPLATES_FOLDER: &str = "templates";
 const MAX_RECENT: usize = 10;
 
 /// 读写共用一把锁：`set_settings` 的整对象保存与 `remember_vault` 的读改写不会互相覆盖
@@ -35,6 +36,12 @@ pub struct AppSettings {
     pub theme: String,
     pub journal_folder: String,
     pub pages_folder: String,
+    /// 日志模板（T-118⑥，T-120 消费）：日志笔记（YYYY-MM-DD.md）创建时套用的库内 .md 模板，
+    /// 值为库内相对路径；默认 None，sanitize 空 / 非法值归 None（未配置）
+    pub journal_template: Option<String>,
+    /// 模板文件夹（T-118⑥，T-120 消费）：插入模板 / 新建笔记选模板扫描的库内相对目录；
+    /// 默认 "templates"，sanitize 空 / 非法值回填
+    pub templates_folder: String,
     /// 各知识库上次打开的文档：root → path
     pub last_doc: HashMap<String, String>,
     pub sidebar_width: f64,
@@ -282,6 +289,8 @@ impl Default for AppSettings {
             theme: DEFAULT_THEME.to_string(),
             journal_folder: DEFAULT_JOURNAL_FOLDER.to_string(),
             pages_folder: DEFAULT_PAGES_FOLDER.to_string(),
+            journal_template: None,
+            templates_folder: DEFAULT_TEMPLATES_FOLDER.to_string(),
             last_doc: HashMap::new(),
             sidebar_width: 272.0,
             panel_width: 304.0,
@@ -389,6 +398,10 @@ impl AppSettings {
         }
         self.journal_folder = sanitize_folder(&self.journal_folder, DEFAULT_JOURNAL_FOLDER);
         self.pages_folder = sanitize_folder(&self.pages_folder, DEFAULT_PAGES_FOLDER);
+        // 模板两键（T-118⑥）：严格库内相对路径口径——templates_folder 空 / 非法回填默认；
+        // journal_template 空 / 非法 = None（未配置）
+        self.templates_folder = sanitize_rel_path(&self.templates_folder).unwrap_or_else(|| DEFAULT_TEMPLATES_FOLDER.to_string());
+        self.journal_template = self.journal_template.as_deref().and_then(sanitize_rel_path);
         // 图片存储目录（波 C）：仅接受库内相对路径——绝对路径（/ 或盘符开头）或含 .. 段一律回落，
         // 不走 journal_folder 的宽松口径（老存量 \日志\ 写法不受影响，只收紧 image_dir）
         {
@@ -573,6 +586,20 @@ impl AiConnection {
     }
 }
 
+/// 库内相对路径的严格校验（模板两键 T-118⑥）：绝对路径（/ 或盘符开头）或含 .. 段一律 None——
+/// 不走 sanitize_folder 对开头斜杠的宽松剥除；空值也归 None
+fn sanitize_rel_path(value: &str) -> Option<String> {
+    let raw = value.trim().replace('\\', "/");
+    let bytes = raw.as_bytes();
+    let absolute = raw.starts_with('/') || (bytes.len() >= 2 && bytes[1] == b':');
+    let escapes = raw.split('/').any(|seg| seg == "..");
+    if absolute || escapes {
+        return None;
+    }
+    let s = sanitize_folder(&raw, "");
+    (!s.is_empty()).then_some(s)
+}
+
 /// 文件夹设置只接受库内相对路径；不合法时回落默认值
 fn sanitize_folder(value: &str, default: &str) -> String {
     let v = value.trim().replace('\\', "/");
@@ -622,7 +649,7 @@ fn read_file(path: &Path) -> Res<AppSettings> {
 
 /// 旧单配置迁移（多模型档案制 2026-12-09）：settings.json 还没有档案清单时，读同目录 ai.json
 /// 的 base_url/chat_model/embed_model/api_protocol 构造首个档案（id `default`）。ai.json 本体
-/// 保留（offline 与 research 段仍由 `ai::*` 命令读写），模型三件套自此以档案为准
+/// 保留（research 段仍由 `ai::*` 命令读写），模型三件套自此以档案为准
 fn migrate_ai_profiles(settings: &mut AppSettings, settings_path: &Path) {
     if !settings.ai_profiles.is_empty() {
         return;
@@ -1089,6 +1116,24 @@ mod tests {
         assert_eq!((s.link_format.as_str(), s.paste_image_policy.as_str()), ("wiki", "local"), "枚举外回落默认");
         let text = serde_json::to_string(&AppSettings::default()).unwrap();
         assert!(text.contains("\"link_format\":\"wiki\"") && text.contains("\"paste_image_policy\":\"local\""));
+    }
+
+    /// T-118⑥ 模板两键：templates_folder 缺省/非法回填 templates；journal_template 缺省 None、
+    /// 只收库内相对路径（绝对路径 / .. 段 / 空值都归未配置）
+    #[test]
+    fn template_keys_default_and_fall_back() {
+        assert_eq!(parse(serde_json::json!({})).templates_folder, "templates", "缺省 templates");
+        assert_eq!(parse(serde_json::json!({ "templates_folder": " my/tpl " })).templates_folder, "my/tpl", "合法目录修剪保留");
+        assert_eq!(parse(serde_json::json!({ "templates_folder": "/abs" })).templates_folder, "templates", "绝对路径回落");
+        assert_eq!(parse(serde_json::json!({ "templates_folder": "..\\逃逸" })).templates_folder, "templates", "越界写法回落");
+        assert_eq!(parse(serde_json::json!({})).journal_template, None, "缺省未配置");
+        let s = parse(serde_json::json!({ "journal_template": " templates/daily.md " }));
+        assert_eq!(s.journal_template.as_deref(), Some("templates/daily.md"), "库内相对路径修剪保留");
+        for bad in ["", "  ", "/abs.md", "C:\\tpl.md", "..\\x.md"] {
+            assert_eq!(parse(serde_json::json!({ "journal_template": bad })).journal_template, None, "非法值 = 未配置：{bad}");
+        }
+        let text = serde_json::to_string(&AppSettings::default()).unwrap();
+        assert!(text.contains("\"templates_folder\":\"templates\"") && text.contains("\"journal_template\":null"), "随整对象读写序列化");
     }
 
     /// 波 C：图片存储目录（库内相对路径，非法回落 attachments）与自动更新开关（默认开）

@@ -757,3 +757,11 @@
 .crepe-wrap .milkdown .ProseMirror .nova-toc-para {
   min-height: 1.4em;
 }
+/* 块手柄分层命中（T-120 DEFECT-D1 兜底）：窄窗 gutter 不足以放下手柄时，包裹层不得截胡行内
+   交互（双链胶囊/文本点击穿透），仅图标本体（旋钮/加号按钮）可命中 */
+.milkdown-block-handle {
+  pointer-events: none;
+}
+.milkdown-block-handle > * {
+  pointer-events: auto;
+}

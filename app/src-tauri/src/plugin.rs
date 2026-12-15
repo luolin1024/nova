@@ -7,6 +7,7 @@
 //! 决策（按插件划分协议主机/子域或改走宿主代理读文件），官方插件先行不放宽。
 
 use std::fs;
+use std::sync::OnceLock;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -18,8 +19,18 @@ use crate::settings;
 use crate::state;
 use crate::util::{lock, Res};
 
-/// 权限清单 v0（ADR-052）：白名单外的桥调用一律拒绝。与 `lib/plugins/manifest.ts` 保持一致。
-pub const PERMISSIONS: [&str; 6] = ["commands", "sidebar", "note.read", "note.write", "settings.storage", "sync.webdav"];
+/// 权限清单 v0.1（ADR-052 + ADR-062）：白名单外的桥调用一律拒绝。与 `lib/plugins/manifest.ts` 保持一致。
+/// v0.1 新增 net.hub / net.picgo（T-121 沙箱包：信息中心抓取 / PicGo 本机上传，均宿主代执行）。
+pub const PERMISSIONS: [&str; 8] = [
+    "commands",
+    "sidebar",
+    "note.read",
+    "note.write",
+    "settings.storage",
+    "sync.webdav",
+    "net.hub",
+    "net.picgo",
+];
 
 /// 官方插件（随包分发，验证权限模型）；不可卸载，只能停用
 pub const OFFICIAL_ID: &str = "webdav";
@@ -132,6 +143,66 @@ fn install_manifest(manifest: Manifest, src: &Path, plugins: &Path) -> Res<(Stri
     }
     copy_dir_all(src, &dst).map_err(|e| format!("复制插件文件失败：{e}"))?;
     Ok((id, manifest))
+}
+
+// ---------- 可安装包（T-121 ④d，resources/plugins-available）：随应用分发、未装列出、装走 install_from_dir 校验链 ----------
+
+/// 可安装包资源根（`__bootstrap` 装配；缺资源时两命令按「不可用」报错）
+static AVAILABLE_SRC: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn set_available_src(path: PathBuf) {
+    let _ = AVAILABLE_SRC.set(path);
+}
+
+/// 可安装包清单项（`backend.ts` 的 `PluginAvailable`）
+#[derive(Clone, Debug, Serialize)]
+pub struct AvailableEntry {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub installed: bool,
+}
+
+/// 随包可安装清单：resources/plugins-available 下带合法 manifest.json 的目录；installed = 同 id 已装
+pub fn available_list(home: &Path) -> Res<Vec<AvailableEntry>> {
+    let src = AVAILABLE_SRC.get().ok_or("可安装清单不可用（资源未装配）")?;
+    let plugins = home.join("plugins");
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(src) else { return Ok(out) };
+    for entry in rd.flatten() {
+        if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let Ok(raw) = fs::read(entry.path().join("manifest.json")) else { continue };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&raw) else { continue };
+        let Ok(m) = parse_manifest(&v) else { continue };
+        let id = slug_of(&m.name);
+        out.push(AvailableEntry {
+            installed: plugins.join(&id).join("manifest.json").exists(),
+            id,
+            name: m.name,
+            version: m.version,
+            description: v.get("description").and_then(|d| d.as_str()).unwrap_or("").to_string(),
+        });
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(out)
+}
+
+/// 从随包资源安装（复用 install_from_dir 校验链；id 限单段安全名，防拼接穿越）
+pub fn install_from_resources(id: &str, home: &Path) -> Res<(String, Manifest)> {
+    if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") || id.starts_with('.') {
+        return Err("插件 id 不合法".into());
+    }
+    let src = AVAILABLE_SRC
+        .get()
+        .ok_or("可安装清单不可用（资源未装配）")?
+        .join(id);
+    if !src.is_dir() {
+        return Err(format!("可安装包不存在：{id}"));
+    }
+    install_from_dir(&src, &home.join("plugins"))
 }
 
 /// zip 导入：manifest.json 在压缩包根目录或唯一一级目录里；解压防 zip-slip
@@ -667,6 +738,43 @@ mod tests {
         assert_eq!(slug_of("My_Plugin-2"), "my_plugin-2");
         assert_eq!(slug_of("纯中文"), "plugin");
         assert_eq!(slug_of("--"), "plugin");
+    }
+
+    #[test]
+    fn available_list_and_install_from_resources_roundtrip() {
+        let dir = test_dir("avail-resources");
+        let src = dir.join("res").join("hub");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            src.join("manifest.json"),
+            r#"{"name":"Hub","version":"1.0.0","description":"信息中心","permissions":["sidebar","settings.storage","net.hub"],"entry":"entry.js"}"#,
+        )
+        .unwrap();
+        fs::write(src.join("entry.js"), ";").unwrap();
+        let home = dir.join("home");
+        fs::create_dir_all(&home).unwrap();
+        set_available_src(dir.join("res"));
+        let list = available_list(&home).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "hub");
+        assert!(!list[0].installed);
+        assert_eq!(list[0].description, "信息中心");
+        let (id, m) = install_from_resources("hub", &home).unwrap();
+        assert_eq!(id, "hub");
+        assert_eq!(m.name, "Hub");
+        assert!(home.join("plugins").join("hub").join("entry.js").exists(), "整目录复制进位");
+        let list2 = available_list(&home).unwrap();
+        assert!(list2[0].installed, "装后清单标已装");
+        assert!(install_from_resources("hub", &home).is_err(), "重复安装拒");
+        assert!(install_from_resources("../escape", &home).is_err(), "id 穿越拒");
+    }
+
+    #[test]
+    fn net_permissions_whitelisted_others_rejected() {
+        let ok = serde_json::json!({"name":"Hub","version":"1.0.0","permissions":["net.hub"],"entry":"entry.js"});
+        assert!(parse_manifest(&ok).is_ok(), "net.hub 在 v0.1 白名单");
+        let bad = serde_json::json!({"name":"Hub","version":"1.0.0","permissions":["net.any"],"entry":"entry.js"});
+        assert!(parse_manifest(&bad).is_err(), "未知权限仍拒");
     }
 
     #[test]

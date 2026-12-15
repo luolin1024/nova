@@ -74,7 +74,8 @@ export function recordsToHistory(records: ChatRecord[], max = 20): { role: 'user
 
 /** 系统 agent 轮：整轮交 CLI（T-114 语义），事件进 transcript 的步骤行不落卡（origin=chat）；轮末同管线落库 */
 async function agentTurn(p: MsgInboundEvent, runtime: string): Promise<string> {
-  const tv = await backend.agentSpawn(p.root, p.text, undefined, gatewayIdOf(runtime), 'chat')
+  // conversationId（T-119）：Rust 据此读/写会话恢复锚，外部智能体连续会话
+  const tv = await backend.agentSpawn(p.root, p.text, undefined, gatewayIdOf(runtime), 'chat', p.conversation_id)
   // app 的 lib 是 ES2022（无 Promise.withResolvers）：终态回调收口只能走 executor 形态
   let resolve!: (answer: string) => void
   let reject!: (e: Error) => void

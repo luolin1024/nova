@@ -12,7 +12,7 @@ interface Props {
 }
 
 /**
- * T-114 Agents 小节（设置-AI 更名「Agents」区块内的一节，排在模型配置下方）：
+ * T-114/T-118 智能体小节（设置-AI 更名「智能体」区块内的一节，排在模型配置下方）：
  * 本机扫描列表（名称/版本/可用态）、重新扫描、各 agent 启停、默认运行时、内置 pi-sdk 回落说明。
  * 扫描时机：首启一次（store.boot，settings 无扫描结果时）+ 这里手动重扫；结果与启停/默认落 settings。
  */
@@ -29,14 +29,14 @@ export function AgentsSection({ base, settings, onSave }: Props) {
       .agentScan()
       .then(r =>
         onSave({ agents_found: r.found, agents_enabled: r.enabled, agent_default_runtime: r.default }).then(() =>
-          setMsg(r.found.length > 0 ? `扫描完成：检测到 ${r.found.length} 个 agent` : '扫描完成：未检测到系统 agent，对话回落内置 pi'),
+          setMsg(r.found.length > 0 ? `扫描完成：检测到 ${r.found.length} 个 agent` : '扫描完成：未检测到系统 agent，对话回落 nova-pi'),
         ),
       )
       .catch(e => setMsg(e instanceof Error ? e.message : String(e)))
       .finally(() => setScanning(false))
   }
 
-  /** 启停：停用当前默认运行时则默认回落内置 pi（后端 sanitize 同口径） */
+  /** 启停：停用当前默认运行时则默认回落 nova-pi（后端 sanitize 同口径） */
   const toggle = (id: string, on: boolean) => {
     const next = on ? [...enabled, id] : enabled.filter(e => e !== id)
     const keepDefault = settings.agent_default_runtime ? next.includes(settings.agent_default_runtime) : true
@@ -45,7 +45,7 @@ export function AgentsSection({ base, settings, onSave }: Props) {
 
   return (
     <div className="mt-2 border-t border-line-soft pt-2">
-      <GroupTitle>Agents</GroupTitle>
+      <GroupTitle>智能体</GroupTitle>
       <p id={`${base}-agents-list`} className="sr-only">
         本机检测到的系统 agent 清单
       </p>
@@ -71,7 +71,10 @@ export function AgentsSection({ base, settings, onSave }: Props) {
                 {/* UIUX-C2 建议5：tooltip 给全路径（行内只显裸文件名+版本） */}
                 {a.path.split(/[\\/]/).pop()} · {a.version}
               </span>
-              <span className="flex-none rounded-full border border-line bg-paper-deep px-1.5 py-0.5 text-caption text-accent-ink">可用</span>
+              <span className="flex-none rounded-full border border-line bg-paper-deep px-1.5 py-0.5 text-caption text-accent-ink">
+                {/* omp 适配器仅探测在位（执行待接入），对话头部同口径标「待接入」；其余扫描命中即可用 */}
+                {a.id === 'omp' ? '待接入' : '可用'}
+              </span>
             </li>
           ))}
         </ul>
@@ -90,7 +93,7 @@ export function AgentsSection({ base, settings, onSave }: Props) {
           className={cls(inputClass, 'h-7 max-w-44 text-caption')}
           title="新会话缺省的运行时（会话级可再切换）"
         >
-          <option value="">内置 Pi（本地模型 / BYOK）</option>
+          <option value="">nova-pi（本地模型 / BYOK）</option>
           {enabled.map(id => (
             <option key={id} value={id}>
               {(settings.agents_found ?? []).find(a => a.id === id)?.name ?? id}
@@ -104,7 +107,7 @@ export function AgentsSection({ base, settings, onSave }: Props) {
         </p>
       )}
       <p className="mt-2 text-caption leading-relaxed text-faint">
-        会话头部可逐会话切换运行时（不重置历史）。系统没有任何 agent 时自动回落内置 pi-sdk，AI 能力始终可用；
+        会话头部可逐会话切换运行时（不重置历史）。系统没有任何 agent 时自动回落 nova-pi（本地模型 / BYOK），AI 能力始终可用；
         agent 只读工作（产文本），写盘一律经 Diff 确认。
       </p>
     </div>

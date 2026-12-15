@@ -91,13 +91,105 @@ pub fn do_state(t: &dyn Transport, base: &str) -> Result<Value, AccountError> {
     account::parse_body(&account::expect_ok(resp)?)
 }
 
-/// PUT /v1/sync/blobs/{blob_id}（内容上传；同账号去重幂等）
+/// 单文件上传上限（T-121 客户端预检，契约 §4 遗留6；与服务端 sync_blob_max_bytes 默认一致。分片上传上线前 >100MiB 不同步）
+pub const SYNC_BLOB_MAX_BYTES: i64 = 104_857_600;
+
+fn blob_too_large() -> AccountError {
+    AccountError::new("SYNC_BLOB_TOO_LARGE", "文件超过 100MiB 上限，暂不支持同步（分片上传上线后支持）。")
+}
+
+/// 客户端预检（契约 §4 遗留6）：字节长超上限即拒，不发请求
+fn check_blob_size(len: i64) -> Result<(), AccountError> {
+    if len > SYNC_BLOB_MAX_BYTES {
+        Err(blob_too_large())
+    } else {
+        Ok(())
+    }
+}
+
+/// PUT /v1/sync/blobs/{blob_id}（内容上传；同账号去重幂等）。>100MiB 客户端预检拒绝（不发请求）
 pub fn do_blob_put(t: &dyn Transport, base: &str, blob_id: &str, content: &str) -> Result<Value, AccountError> {
     if !blob_id_ok(blob_id) {
         return Err(AccountError::new("INVALID_ARGUMENT", "blob_id 需为 8..=128 位字母数字及 . _ : -，且不含连续点。"));
     }
+    check_blob_size(content.len() as i64)?;
     let resp = account::authed_call(t, base, "PUT", &format!("/v1/sync/blobs/{blob_id}"), Vec::new(), Some(content.to_string()))?;
     account::parse_body(&account::expect_ok(resp)?)
+}
+
+/// 库内相对路径 → 绝对路径（B4 授权已在命令层过 root；这里再走 safe_join 防穿越）
+fn vault_path(root: &str, path: &str) -> Res<PathBuf> {
+    let dir = Path::new(root);
+    if !dir.is_dir() {
+        return Err("知识库文件夹不存在".into());
+    }
+    crate::util::safe_join(dir, path)
+}
+
+/// 非 md 文件哈希（T-121）：blake3 hex + 字节数。Rust 直读文件，二进制不经 JS 文本 IPC
+pub fn file_hash(root: &str, path: &str) -> Res<Value> {
+    let abs = vault_path(root, path)?;
+    let bytes = std::fs::read(&abs).map_err(|e| format!("无法读取文件：{e}"))?;
+    Ok(serde_json::json!({ "hash": crate::util::blake3_hex(&bytes), "size": bytes.len() }))
+}
+
+/// 非 md 上传（T-121）：Rust 直读文件字节 PUT（>100MiB 预检拒绝，复用既有鉴权与 blob_id 校验）
+pub fn do_blob_put_file(t: &dyn Transport, base: &str, root: &str, path: &str, blob_id: &str) -> Result<Value, AccountError> {
+    if !blob_id_ok(blob_id) {
+        return Err(AccountError::new("INVALID_ARGUMENT", "blob_id 需为 8..=128 位字母数字及 . _ : -，且不含连续点。"));
+    }
+    let abs = vault_path(root, path).map_err(|e| AccountError::new("INVALID_ARGUMENT", e))?;
+    let meta = std::fs::metadata(&abs).map_err(|_| AccountError::new("INVALID_ARGUMENT", "本地文件不存在，无法上传"))?;
+    check_blob_size(meta.len() as i64)?;
+    let bytes = std::fs::read(&abs).map_err(|e| AccountError::new("IO", format!("无法读取文件：{e}")))?;
+    let resp = account::authed_call_bytes(t, base, "PUT", &format!("/v1/sync/blobs/{blob_id}"), Some(bytes))?;
+    account::parse_body_bytes(&account::expect_ok_bytes(resp)?)
+}
+
+/// 非 md 下载（T-121）：字节直落目标文件（原子写；LWW 覆盖语义在引擎层）
+pub fn do_blob_get_to_file(t: &dyn Transport, base: &str, root: &str, blob_id: &str, path: &str) -> Result<Value, AccountError> {
+    if !blob_id_ok(blob_id) {
+        return Err(AccountError::new("INVALID_ARGUMENT", "blob_id 需为 8..=128 位字母数字及 . _ : -，且不含连续点。"));
+    }
+    let abs = vault_path(root, path).map_err(|e| AccountError::new("INVALID_ARGUMENT", e))?;
+    let resp = account::authed_call_bytes(t, base, "GET", &format!("/v1/sync/blobs/{blob_id}"), None)?;
+    let resp = account::expect_ok_bytes(resp)?;
+    notes::write_atomic(&abs, &resp.body).map_err(|e| AccountError::new("IO", format!("写入文件失败：{e}")))?;
+    Ok(serde_json::json!({ "size": resp.body.len(), "status": "written" }))
+}
+
+/// 非 md 同步清单（T-121）：库根递归 stat。过滤语义与 index::scan 同款（点段/`index::skip_dir`/符号链接），
+/// 含 .md（引擎侧按扩展名分流到文本路径）。mtime 秒（与 listNotes 口径一致）。
+pub fn list_files(root: &str) -> Res<Vec<Value>> {
+    let dir = Path::new(root);
+    if !dir.is_dir() {
+        return Err("知识库文件夹不存在".into());
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for entry in rd.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let prefix = d.strip_prefix(dir).unwrap_or(Path::new("")).to_string_lossy().replace('\\', "/");
+            let rel = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+            if ft.is_dir() {
+                if !crate::index::skip_dir(&name) {
+                    stack.push(entry.path());
+                }
+            } else if ft.is_file() && !name.starts_with('.') {
+                if let Ok(md) = entry.metadata() {
+                    let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+                    out.push(serde_json::json!({ "path": rel, "mtime": mtime, "size": md.len() }));
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// GET /v1/sync/blobs/{blob_id}（内容下载；本期 .md 文本，直接回正文）
@@ -290,6 +382,45 @@ mod tests {
             }
             s.remove(0)
         }
+    }
+
+    #[test]
+    fn blob_put_prechecks_oversize_client_side() {
+        assert!(check_blob_size(0).is_ok());
+        assert!(check_blob_size(SYNC_BLOB_MAX_BYTES).is_ok(), "恰好上限放行");
+        let err = check_blob_size(SYNC_BLOB_MAX_BYTES + 1).unwrap_err();
+        assert_eq!(err.code, "SYNC_BLOB_TOO_LARGE", "契约 §4 遗留6：客户端预检拒绝");
+    }
+
+    #[test]
+    fn file_hash_and_list_files_walk_with_skip_dirs() {
+        let dir = test_dir("cloud-files");
+        let root = dir.to_string_lossy().into_owned();
+        std::fs::write(dir.join("note.md"), "# md").unwrap();
+        std::fs::write(dir.join("pic.png"), [1u8, 2, 3]).unwrap();
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join(".git").join("config"), "x").unwrap();
+        std::fs::create_dir_all(dir.join("node_modules")).unwrap();
+        std::fs::write(dir.join("node_modules").join("junk.bin"), "x").unwrap();
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("assets").join("logo.svg"), "<svg/>").unwrap();
+
+        let h = file_hash(&root, "pic.png").unwrap();
+        assert_eq!(h["size"], 3);
+        assert_eq!(h["hash"].as_str().unwrap().len(), 64, "blake3 hex");
+        assert!(file_hash(&root, "../outside.png").is_err(), "safe_join 拒穿越");
+        assert!(file_hash(&root, ".git/config").is_err(), "点段拒读");
+
+        let files = list_files(&root).unwrap();
+        let paths: Vec<&str> = files.iter().map(|f| f["path"].as_str().unwrap()).collect();
+        assert!(paths.contains(&"note.md"), "含 .md（引擎分流）");
+        assert!(paths.contains(&"pic.png"));
+        assert!(paths.contains(&"assets/logo.svg"));
+        assert!(!paths.iter().any(|p| p.contains(".git")), "SKIP_DIRS 排除");
+        assert!(!paths.iter().any(|p| p.contains("node_modules")), "SKIP_DIRS 排除");
+        let pic = files.iter().find(|f| f["path"] == "pic.png").unwrap();
+        assert_eq!(pic["size"], 3);
+        assert!(pic["mtime"].as_u64().unwrap() > 0);
     }
 
     fn put_item(path: &str, base: i64) -> PushRevision {

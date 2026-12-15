@@ -3,8 +3,8 @@
  * 安装时 Rust 侧同样校验（`plugin.rs` 的 `parse_manifest`）；这里是启动/展示侧的同一份口径。
  */
 
-/** 权限清单 v0（ADR-052）：白名单外的桥调用一律拒绝 */
-export const PERMISSIONS = ['commands', 'sidebar', 'note.read', 'note.write', 'settings.storage', 'sync.webdav'] as const
+/** 权限清单 v0.1（ADR-052 + ADR-062）：白名单外的桥调用一律拒绝。v0.1 新增 net.hub / net.picgo（T-121 沙箱包） */
+export const PERMISSIONS = ['commands', 'sidebar', 'note.read', 'note.write', 'settings.storage', 'sync.webdav', 'net.hub', 'net.picgo'] as const
 export type Permission = (typeof PERMISSIONS)[number]
 
 /** 官方档顶级视图权限（33 规范 §3 v1 新增；仅官方插件可声明，展示层共用一份标签表） */
@@ -32,6 +32,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'note.write': '写入当前文档',
   'settings.storage': '独立的设置存储',
   'sync.webdav': 'WebDAV 同步（宿主代执行网络请求）',
+  'net.hub': '信息中心抓取（宿主代执行 RSS/GitHub 请求）',
+  'net.picgo': 'PicGo 上传（宿主代执行本机 127.0.0.1 请求）',
 }
 
 /** 校验清单：字段齐全、入口是目录内相对路径、权限全在白名单。失败抛中文错误 */

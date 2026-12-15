@@ -39,13 +39,6 @@ const CONTRIBUTION_ICONS: Record<string, ReactNode> = {
       <path d="M6 5V4a1.5 1.5 0 0 1 1.5-1.5h1A1.5 1.5 0 0 1 10 4v1" />
     </svg>
   ),
-  hub: (
-    <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.5 9.5V12A1.5 1.5 0 0 0 4 13.5h8a1.5 1.5 0 0 0 1.5-1.5V9.5" />
-      <path d="M2.5 9.5h3l1 2h3l1-2h3" />
-      <path d="M8 2.5V8m0 0L6 6m2 2 2-2" />
-    </svg>
-  ),
   messaging: (
     <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
       <path d="M3 3.5h10A1.5 1.5 0 0 1 14.5 5v5a1.5 1.5 0 0 1-1.5 1.5H8L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V5A1.5 1.5 0 0 1 3 3.5Z" />

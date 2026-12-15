@@ -39,6 +39,7 @@ import {
   deleteAiConversation,
   deletePermanent,
   detachToMain,
+  dismissJournalMigrate,
   dismissToast,
   ensureEmbedReady,
   expandCol1,
@@ -51,8 +52,10 @@ import {
   go,
   handoffToKnowledge,
   insertFileLink,
+  insertTemplateAtCursor,
   lastNotePath,
   loadSampleLibrary,
+  migrateRootJournals,
   movePath,
   moveTabToRight,
   newNote,
@@ -112,6 +115,7 @@ import {
   useStore,
   vaultName,
   versionStarKey,
+  type TemplatePick,
 } from './lib/store'
 import { appendBlock } from './lib/blockDnd'
 import { localDateStr } from './lib/homeWidgets'
@@ -144,7 +148,9 @@ import { VersionsDialog } from './components/VersionsDialog'
 import { EmptyState } from './components/EmptyState'
 import { GraphView } from './components/GraphView'
 import { HomeView } from './components/HomeView'
+import { FloatCard } from './components/FloatCard'
 import { LeftSidebar } from './components/LeftSidebar'
+import { NOVA_DIR_MIME } from './components/FileTree'
 import { MarkdownEditor, queueSearchGoto, setAssetRoot, type AiWriteKind } from './components/MarkdownEditor'
 import { Ribbon } from './components/Ribbon'
 import { SearchDialog } from './components/SearchDialog'
@@ -303,6 +309,61 @@ function LinksFooter({ info, onOpen, onRecreate }: { info: NoteInfo; onOpen(path
       {group('反向链接', info.backlinks)}
       {group('本篇外链', info.forward)}
     </section>
+  )
+}
+
+/**
+ * 模板选择卡（T-120⑤）：新建带模板与「插入模板」共用的选择器；Esc / 点卡片外 = 取消（FloatCard 原语）。
+ * 备选清单由 store 在开卡前拉好（templates_folder 下的 .md）；模板设置 UI 归设置批，这里只做选择。
+ */
+function TemplatePicker({ pick }: { pick: TemplatePick }) {
+  const [idx, setIdx] = useState(0)
+  const pickIt = (i: number) => pick.items[i] && pick.resolve(pick.items[i].path)
+  return (
+    <FloatCard labelledBy="nova-tpl-title" onClose={() => pick.resolve(null)}>
+      <div
+        role="dialog"
+        aria-label="选择模板"
+        tabIndex={-1}
+        onKeyDown={e => {
+          e.stopPropagation()
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            setIdx(i => Math.min(i + 1, pick.items.length - 1))
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault()
+            setIdx(i => Math.max(i - 1, 0))
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            pickIt(idx)
+          }
+        }}
+        className="flex max-h-full w-full max-w-90 flex-col rounded-lg border border-line bg-panel shadow-overlay"
+      >
+        <div className="flex flex-none items-center justify-between border-b border-line-soft px-5 py-3">
+          <h2 id="nova-tpl-title" className="text-title font-semibold text-ink">
+            {pick.mode === 'insert' ? '插入模板' : '从模板新建'}
+          </h2>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2" role="listbox" aria-label="模板清单">
+          {pick.items.map((t, i) => (
+            <button
+              key={t.path}
+              type="button"
+              role="option"
+              aria-selected={i === idx}
+              onMouseEnter={() => setIdx(i)}
+              onClick={() => pickIt(i)}
+              className={cls('flex w-full items-center rounded-md px-2 py-1.5 text-left text-body text-ink', i === idx ? 'bg-accent-soft' : 'hover:bg-line-soft')}
+            >
+              <span className="min-w-0 flex-1 truncate">{t.name}</span>
+              <span className="ml-2 flex-none text-caption text-faint">{t.path}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </FloatCard>
   )
 }
 
@@ -829,6 +890,8 @@ function Shell() {
       ...(officialViews.some(p => p.view === 'projects')
         ? [{ id: 'project-new', label: '新建项目', run: () => openToolTab('projects') }]
         : []),
+      // 插入模板（T-120⑤c）：模板夹非空出选择器，变量替换后插当前光标处（编辑器 + 菜单同一实现）
+      { id: 'insert-template', label: '插入模板', run: () => void insertTemplateAtCursor() },
       { id: 'format', label: '格式化当前文档', run: () => void formatDoc() },
       // 双链格式批量互转（T-60）：方向明示在文案里，面板搜索按文字匹配
       { id: 'links-doc-w2m', label: '双链互转：本篇 wiki → md 链接', run: () => void convertLinksDoc('md') },
@@ -864,8 +927,10 @@ function Shell() {
     dropHintRef.current = v
     setDropRight(v)
   }
+  // 目录拖拽（T-120①：树内移动）带 NOVA_DIR_MIME 标记：编辑区分屏只收文件/标签，目录拖到编辑区不接
   const isNovaDrag = (e: ReactDragEvent) =>
-    e.dataTransfer.types.includes('application/x-nova-path') || e.dataTransfer.types.includes('application/x-nova-tab')
+    !e.dataTransfer.types.includes(NOVA_DIR_MIME) &&
+    (e.dataTransfer.types.includes('application/x-nova-path') || e.dataTransfer.types.includes('application/x-nova-tab'))
   const onEditorDragOver = (e: ReactDragEvent) => {
     if (!isNovaDrag(e)) return // 外部文件拖拽不接，走浏览器默认
     e.preventDefault()
@@ -960,7 +1025,7 @@ function Shell() {
           .catch(e => {
             failed = true
             // T-43：invoke 拒绝（网关断连/后端未就绪等）不能静默吞成空串——显式 toast 后仍按失败口径返回
-            toast(`AI 生成失败：${e instanceof Error ? e.message : String(e)}。稍后重试；若连续失败，到 设置 → Agents 检查连接`)
+            toast(`AI 生成失败：${e instanceof Error ? e.message : String(e)}。稍后重试；若连续失败，到 设置 → 智能体 检查连接`)
             resolve('')
           })
       })
@@ -1109,7 +1174,8 @@ function Shell() {
             onCollapse={toggleCol1}
             onTodayNote={() => void openTodayNote()}
             onOpen={open}
-            onCreateIn={createIn}
+            // 文件树入口的新建带模板选择（T-120⑤b）；快捷键 quickNewNote 仍直达（withTemplate=false）
+            onCreateIn={dir => createIn(dir, true)}
             onCreateDir={() => {
               void createDirIn('')
               void sync()
@@ -1223,6 +1289,7 @@ function Shell() {
               onRemoveCitation={removeCitation}
               metas={s.metas}
               onOpenConversation={id => root && openConversation(root, id)}
+              onOpenSettings={() => openSettings('ai')}
             />
           ) : tool ? (
             /* 其余贡献视图（projects…）：官方插件视图注册表挂载；停用插件 = 标签随之摘除（store.setPluginEnabled） */
@@ -1244,6 +1311,16 @@ function Shell() {
               onBack={() => void go(-1)}
               onForward={() => void go(1)}
               onFocus={() => toggle('focus')}
+            />
+          )}
+          {/* T-120④：库根历史日期日志的一次性迁移提示（会话级；「忽略」本会话不再问） */}
+          {s.journalMigrate && (
+            <Banner
+              text={`检测到 ${s.journalMigrate.length} 篇日志位于库根，移入日志文件夹 ${s.settings.journal_folder}/？`}
+              actions={[
+                { label: '移入', onClick: () => void migrateRootJournals() },
+                { label: '忽略', onClick: dismissJournalMigrate },
+              ]}
             />
           )}
           {path && s.saveState === 'conflict' && (
@@ -1284,7 +1361,7 @@ function Shell() {
                   <span className="rounded-sm bg-panel px-3 py-1.5 text-body font-medium text-accent-ink">松开，在旁边窗格打开</span>
                 </div>
               )}
-              <div className="relative min-h-0 h-full overflow-y-auto">
+              <div className="relative min-h-0 h-full overflow-y-auto" data-nova-content-col>
               {path && isWebPath(path) ? (
                 /* 网页伪标签（阶段 1）：DOM 只留占位块，真页面在主进程 WebContentsView（bounds 随占位块） */
                 <div ref={webHostRef} aria-label="网页视图" className="h-full w-full" />
@@ -1554,6 +1631,7 @@ function Shell() {
                       onRemoveCitation={removeCitation}
                       metas={s.metas}
                       onOpenConversation={id => openConversation(root, id)}
+                      onOpenSettings={() => openSettings('ai')}
                     />
                   </div>
                 </div>
@@ -1717,6 +1795,7 @@ function Shell() {
             onRemoveCitation={removeCitation}
             metas={s.metas}
             onOpenConversation={id => root && openConversation(root, id)}
+            onOpenSettings={() => openSettings('ai')}
           />
         </div>
       )}
@@ -1793,6 +1872,8 @@ function Shell() {
         }}
       />
 
+      {/* 模板选择卡（T-120⑤）：store.templatePick 非空即开（新建带模板 / 插入模板共用） */}
+      {s.templatePick && <TemplatePicker pick={s.templatePick} />}
       {/* 内置向量模型的一次性下载确认（情境触发，永不自动，ADR-048） */}
       {s.embedPrompt && <EmbedPrompt />}
 

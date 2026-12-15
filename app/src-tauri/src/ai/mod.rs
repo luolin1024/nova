@@ -30,8 +30,8 @@ fn str_err(e: rusqlite::Error) -> String {
     e.to_string()
 }
 
-/// 运行时投影：活跃对话/向量条目及其所在连接（settings.json，凭据/模型分离 T-109）+ 全局段
-/// （ai.json 的 offline/research）。embed 与 chat 可分属不同连接（负责人裁定语义）；
+/// 运行时投影：活跃对话/向量条目及其所在连接（settings.json，凭据/模型分离 T-109）+ 研究配置
+/// （ai.json 的 research 段）。embed 与 chat 可分属不同连接（负责人裁定语义）；
 /// 字段形状不变，检索/索引/对话的调用面零迁移。不含密钥：Key 按连接 id 在系统钥匙串
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -41,30 +41,28 @@ pub struct Config {
     pub embed_model: String,
     /// 模型服务的接口协议：openai（默认）| anthropic（`/v1/messages`，Claude 同款网关）
     pub api_protocol: provider::ApiProtocol,
-    /// 只允许本机的模型服务（离线模式）
-    pub offline: bool,
     /// W1 Research：研究搜索的配置段（PRD research.*；Key 只进钥匙串）
     pub research: research::ResearchSettings,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { base_url: String::new(), chat_model: String::new(), embed_model: String::new(), api_protocol: provider::ApiProtocol::Openai, offline: false, research: research::ResearchSettings::default() }
+        Self { base_url: String::new(), chat_model: String::new(), embed_model: String::new(), api_protocol: provider::ApiProtocol::Openai, research: research::ResearchSettings::default() }
     }
 }
 
-/// ai.json 的全局段（多模型档案制后仅剩 offline 与 research；端点/模型在 settings.json 的档案清单）。
-/// 旧单配置时代的三件套字段仍在存量文件里：serde 缺省忽略未知键，读到即弃
+/// ai.json 的全局段（多模型档案制后仅剩 research；端点/模型在 settings.json 的连接清单）。
+/// 旧单配置时代的三件套与离线开关键仍在存量文件里：serde 缺省忽略未知键，读到即弃
+/// （离线开关已删：配置好的远程连接直接可用）
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GlobalAi {
-    pub offline: bool,
     pub research: research::ResearchSettings,
 }
 
 impl Default for GlobalAi {
     fn default() -> Self {
-        Self { offline: false, research: research::ResearchSettings::default() }
+        Self { research: research::ResearchSettings::default() }
     }
 }
 
@@ -84,25 +82,23 @@ impl GlobalAi {
 
 impl Config {
     /// 读配置：对话 = 活跃对话条目及其连接，向量 = 活跃向量条目及其连接（同一条 read_file/迁移
-    /// 管线；旧档案在迁移里落成连接与条目），offline 与 research 来自 ai.json。地址不合法回落默认地址
+    /// 管线；旧档案在迁移里落成连接与条目），research 来自 ai.json。地址不合法回落默认地址
     pub fn load(dir: &Path) -> Config {
         let settings = crate::settings::load_dir(dir);
         let chat = settings.active_chat();
-        let global = GlobalAi::load(dir);
         let mut config = Config {
             base_url: chat.map(|(c, _)| c.base_url.clone()).unwrap_or_default(),
             chat_model: chat.map(|(_, m)| m.model.clone()).unwrap_or_default(),
             embed_model: settings.active_embed().map(|(_, m)| m.model.clone()).unwrap_or_default(),
             api_protocol: chat.map_or(provider::ApiProtocol::Openai, |(c, _)| c.protocol()),
-            offline: global.offline,
-            research: global.research,
+            research: GlobalAi::load(dir).research,
         };
         config.base_url = provider::normalize_base_url(&config.base_url).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
         config
     }
 
     pub fn provider(&self, key: Option<String>) -> Result<provider::Provider, String> {
-        let mut provider = provider::Provider::new(&self.base_url, key.filter(|k| !k.trim().is_empty()), self.offline)?;
+        let mut provider = provider::Provider::new(&self.base_url, key.filter(|k| !k.trim().is_empty()))?;
         provider.protocol = self.api_protocol;
         Ok(provider)
     }
@@ -805,7 +801,9 @@ pub struct AiStatus {
     /// 接口协议（设置页「接口协议」二选一；前端按它选 pi-ai 客户端）
     pub api_protocol: provider::ApiProtocol,
     pub key_set: bool,
-    pub offline: bool,
+    /// 检测到的本机模型服务（T-118⑤：端点表 11434=Ollama / 1234=LM Studio，GET /v1/models 探测，
+    /// 结果缓存 60s）；None = 没探测到，探测失败不阻塞其余字段
+    pub detected_local: Option<DetectedLocal>,
     /// 向量功能就绪：配置了远端向量模型，或内置本地模型已下载（界面据此免确认直接检索）
     pub embed_ready: bool,
     /// 内置向量模型是否已下载
@@ -839,13 +837,12 @@ pub struct ModelList {
     pub code: Option<&'static str>,
 }
 
-/// 界面提交的 AI 配置补丁（凭据/模型分离 T-109）：`offline` 写 ai.json 全局段；Key 三态按连接写
-/// 钥匙串——`connection_id` 缺省 = 活跃对话条目所在连接；`api_key` 缺失/空白 = 保持现值，非空才
-/// 写入；删除须显式 `clear_api_key: true`。连接/模型条目随 settings.json 整对象保存，不走这里
+/// 界面提交的 AI 配置补丁（凭据/模型分离 T-109）：Key 三态按连接写钥匙串——`connection_id`
+/// 缺省 = 活跃对话条目所在连接；`api_key` 缺失/空白 = 保持现值，非空才写入；删除须显式
+/// `clear_api_key: true`。连接/模型条目随 settings.json 整对象保存，不走这里
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub struct AiConfig {
-    pub offline: Option<bool>,
     pub connection_id: Option<String>,
     pub api_key: Option<String>,
     pub clear_api_key: Option<bool>,
@@ -911,15 +908,10 @@ impl KeyStore for OsKeyStore {
     }
 }
 
-/// 保存补丁：`offline` 写 ai.json 全局段（落盘成功才动钥匙串——设置没保存成，Key 也不动）；
-/// Key 三态写目标连接的钥匙串账户。旧「Key 绑定地址主机」校验（S17④）随档案制退役：
-/// Key 与端点不再原子同存，换端点后的连通性由「测试连接」验证（HANDOFF 登记替代口径）
+/// 保存补丁：Key 三态写目标连接的钥匙串账户（落盘设置与钥匙串的写入顺序由调用方安排）。
+/// 旧「Key 绑定地址主机」校验（S17④）随档案制退役：Key 与端点不再原子同存，换端点后的
+/// 连通性由「测试连接」验证（HANDOFF 登记替代口径）
 fn apply_config(dir: &Path, config: &AiConfig, store: &dyn KeyStore) -> Res<()> {
-    if let Some(off) = config.offline {
-        let mut global = GlobalAi::load(dir);
-        global.offline = off;
-        global.save(dir)?;
-    }
     let target = match config.connection_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(id) => id.to_string(),
         None => crate::settings::load_dir(dir).active_chat().map(|(c, _)| c.id.clone()).unwrap_or_default(),
@@ -933,6 +925,52 @@ fn apply_config(dir: &Path, config: &AiConfig, store: &dyn KeyStore) -> Res<()> 
         KeyAction::Clear => store.clear_for(&target),
     }
     Ok(())
+}
+
+/// 本机模型服务探测（T-118⑤）：设置页横幅 + 一键导入用。只按端口标应用名，泛化不特判产品
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DetectedLocal {
+    /// 已含 /v1 的 OpenAI 兼容端点，可直接作连接地址
+    pub base_url: String,
+    /// 端点表标注：ollama / lmstudio / openai-compatible
+    pub app: &'static str,
+    /// GET /v1/models 返回的模型 id 清单
+    pub models: Vec<String>,
+}
+
+/// 端点表：127.0.0.1 端口 → 应用名（命中即返回；新增本机服务就扩这张表）
+const LOCAL_ENDPOINTS: &[(u16, &str)] = &[(11434, "ollama"), (1234, "lmstudio")];
+
+/// GET {base}/v1/models（600ms 超时）：2xx 且响应是 OpenAI 形状才算命中，拿出 data[].id
+fn probe_local_models(base: &str) -> Option<Vec<String>> {
+    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_millis(600)).build();
+    let resp = agent.get(&format!("{base}/v1/models")).call().ok()?;
+    if !(200..300).contains(&resp.status()) {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(&resp.into_string().ok()?).ok()?;
+    Some(value["data"].as_array()?.iter().filter_map(|m| m["id"].as_str().map(str::to_string)).collect())
+}
+
+/// 探测本机模型服务：两端口并发（总时长 ≈ 单端口超时），按端点表序取首个命中；结果缓存 60s
+fn detect_local() -> Option<DetectedLocal> {
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Option<DetectedLocal>)>> = std::sync::Mutex::new(None);
+    let Ok(mut cache) = CACHE.lock() else { return None };
+    if let Some((at, hit)) = cache.as_ref() {
+        if at.elapsed() < std::time::Duration::from_secs(60) {
+            return hit.clone();
+        }
+    }
+    let probes: Vec<_> = LOCAL_ENDPOINTS
+        .iter()
+        .map(|&(port, app)| std::thread::spawn(move || (port, app, probe_local_models(&format!("http://127.0.0.1:{port}")))))
+        .collect();
+    let hit = probes
+        .into_iter()
+        .filter_map(|p| p.join().ok())
+        .find_map(|(port, app, models)| models.map(|models| DetectedLocal { base_url: format!("http://127.0.0.1:{port}/v1"), app, models }));
+    *cache = Some((std::time::Instant::now(), hit.clone()));
+    hit
 }
 
 /// dir 形态的状态投影（nova-core sidecar）：models 与 research 都按目录解析，与 [`ready`] 同源
@@ -979,7 +1017,7 @@ pub fn status_dir(dir: &std::path::Path) -> Res<AiStatus> {
         embed_model: config.embed_model,
         api_protocol: config.api_protocol,
         key_set: key.is_some_and(|k| !k.is_empty()),
-        offline: config.offline,
+        detected_local: detect_local(),
         embed_ready,
         local_model_downloaded: local::downloaded(&models),
         local_model_bytes: local::total_bytes(),
@@ -1047,7 +1085,6 @@ pub fn embed_remote_provider(dir: &Path) -> Option<provider::Provider> {
     let mut provider = provider::Provider::new(
         &provider::normalize_base_url(&conn.base_url).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string()),
         key_for_profile(&conn.id).filter(|k| !k.trim().is_empty()),
-        GlobalAi::load(dir).offline,
     )
     .ok()?;
     provider.protocol = conn.protocol();
@@ -1398,7 +1435,7 @@ pub fn list_models_dir(
 ) -> Res<ModelList> {
     let settings = crate::settings::load_dir(dir);
     let (url, model, protocol, key) = test_target(&settings, connection_id, base_url, chat_model, api_protocol, api_key)?;
-    let provider = provider::Provider::new(&url, key, GlobalAi::load(dir).offline)?;
+    let provider = provider::Provider::new(&url, key)?;
     Ok(model_list(&model, protocol, &provider))
 }
 
@@ -1698,33 +1735,33 @@ mod tests {
     fn config_defaults_and_falls_back_on_a_broken_file() {
         let dir = test_dir("ai-config");
         let fresh = Config::load(&dir);
-        assert_eq!((fresh.base_url.as_str(), fresh.offline), ("http://localhost:11434/v1", false), "默认指向本机 Ollama 的地址");
+        assert_eq!(fresh.base_url, "http://localhost:11434/v1", "默认指向本机 Ollama 的地址");
         assert!(!fresh.usable(None), "没填模型就不能用");
 
         fs::write(dir.join("ai.json"), "{ not json").unwrap();
         assert_eq!(Config::load(&dir), fresh, "全局段损坏时回落默认值");
 
-        // 条目制（T-109）：模型三件套来自 settings.json 的活跃条目及其连接；ai.json 只剩 offline/research
+        // 条目制（T-109）：模型三件套来自 settings.json 的活跃条目及其连接；ai.json 只剩 research，
+        // 存量离线开关键读到即弃（离线开关已删，配置好的远程连接直接可用）
         seed_models(&dir, "http://localhost:1234/v1", "qwen", "openai");
         fs::write(dir.join("ai.json"), r#"{"offline":true,"base_url":"ignored","chat_model":"also-ignored"}"#).unwrap();
         let saved = Config::load(&dir);
         assert_eq!(saved.base_url, "http://localhost:1234/v1", "地址按原样使用（ADR-055 不自动补 /v1）");
         assert_eq!(saved.chat_model, "qwen");
-        assert!(saved.offline, "offline 仍走 ai.json 全局段，旧字段忽略");
 
         seed_models(&dir, "nonsense", "qwen", "openai");
         assert_eq!(Config::load(&dir).base_url, "http://localhost:11434/v1", "不合法的地址回落默认值");
     }
 
-    /// ai.json 全局段落盘：只写 offline/research，永不含密钥；旧三件套字段读到即弃、不回写
+    /// ai.json 全局段落盘：只写 research，永不含密钥；旧三件套与离线开关键读到即弃、不回写
     #[test]
     fn global_ai_saves_without_the_key_and_ignores_legacy_fields() {
         let dir = test_dir("ai-config-save");
         fs::write(dir.join("ai.json"), r#"{"base_url":"https://legacy.example","chat_model":"old-model","offline":false}"#).unwrap();
-        let global = GlobalAi { offline: true, research: research::ResearchSettings::default() };
+        let global = GlobalAi { research: research::ResearchSettings::default() };
         global.save(&dir).unwrap();
         let text = fs::read_to_string(dir.join("ai.json")).unwrap();
-        assert!(!text.contains("sk-") && !text.contains("legacy"), "落盘不回写旧字段：{text}");
+        assert!(!text.contains("sk-") && !text.contains("legacy") && !text.contains("offline"), "落盘不回写旧字段：{text}");
         assert_eq!(GlobalAi::load(&dir), global);
     }
 
@@ -1740,16 +1777,28 @@ mod tests {
         assert_eq!(s.ai_connections[1].api_protocol, "openai", "sanitize 改写落盘值");
     }
 
-    /// 保存补丁：offline 写 ai.json 全局段（带值才更新，缺省保持）
+    /// T-118⑤ 本机服务探测：OpenAI 形状的 /v1/models 解析出模型清单；404 / 非 JSON / 连不上都算没探测到
     #[test]
-    fn apply_config_merges_offline_into_the_global_section() {
-        let dir = test_dir("ai-apply-offline");
-        apply_config(&dir, &AiConfig { offline: Some(true), ..AiConfig::default() }, &FakeKeyStore::default()).unwrap();
-        assert!(GlobalAi::load(&dir).offline);
-        apply_config(&dir, &AiConfig::default(), &FakeKeyStore::default()).unwrap();
-        assert!(GlobalAi::load(&dir).offline, "不带字段保持现值");
-        apply_config(&dir, &AiConfig { offline: Some(false), ..AiConfig::default() }, &FakeKeyStore::default()).unwrap();
-        assert!(!GlobalAi::load(&dir).offline);
+    fn local_probe_parses_openai_model_lists_only() {
+        let serve = |body: &'static str, status: u16| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            std::thread::spawn(move || {
+                if let Ok((mut s, _)) = l.accept() {
+                    use std::io::{Read, Write};
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf);
+                    let _ = write!(s, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                }
+            });
+            port
+        };
+        let ok = serve(r#"{"data":[{"id":"qwen2.5:7b"},{"id":"bge-m3"}]}"#, 200);
+        assert_eq!(probe_local_models(&format!("http://127.0.0.1:{ok}")).unwrap(), ["qwen2.5:7b", "bge-m3"]);
+        let bad = serve("not json", 404);
+        assert!(probe_local_models(&format!("http://127.0.0.1:{bad}")).is_none(), "404 / 非 JSON 不算命中");
+        let dead = { std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port() };
+        assert!(probe_local_models(&format!("http://127.0.0.1:{dead}")).is_none(), "连不上不算命中（600ms 超时兜住）");
     }
 
     /// Anthropic 协议的「测试连接」：没有列表接口，直接回配置的对话模型单元素（不打必 404 的 /models）
@@ -1764,7 +1813,7 @@ mod tests {
 
     #[test]
     fn a_local_service_needs_no_key_but_a_cloud_one_does() {
-        let config = Config { base_url: "http://localhost:11434/v1".into(), chat_model: "qwen".into(), embed_model: "bge".into(), offline: false, api_protocol: provider::ApiProtocol::Openai, research: research::ResearchSettings::default() };
+        let config = Config { base_url: "http://localhost:11434/v1".into(), chat_model: "qwen".into(), embed_model: "bge".into(), api_protocol: provider::ApiProtocol::Openai, research: research::ResearchSettings::default() };
         assert!(config.usable(None));
         assert!(config.usable(Some("")));
         let cloud = Config { base_url: "https://api.openai.com/v1".into(), ..config.clone() };
@@ -1772,15 +1821,13 @@ mod tests {
         assert!(!cloud.usable(Some("  ")));
         assert!(cloud.usable(Some("sk-1")));
         assert!(Config { embed_model: String::new(), ..config }.usable(Some("sk-1")), "向量模型可选：只填对话模型也能对话（PRD 验收 1）");
-        let offline = Config { offline: true, ..cloud };
-        assert!(offline.usable(Some("sk-1")), "离线开关不影响能不能用，只是会拦下请求");
     }
 
     /// 向量来源的选择：配置的远端向量模型优先，其次内置本地模型（已下载），都没有则无向量功能
     #[test]
     fn embed_source_prefers_remote_then_local_then_none() {
         let dir = test_dir("ai-embed-source");
-        let config = Config { base_url: "http://localhost:11434/v1".into(), chat_model: "qwen".into(), embed_model: "bge".into(), offline: false, api_protocol: provider::ApiProtocol::Openai, research: research::ResearchSettings::default() };
+        let config = Config { base_url: "http://localhost:11434/v1".into(), chat_model: "qwen".into(), embed_model: "bge".into(), api_protocol: provider::ApiProtocol::Openai, research: research::ResearchSettings::default() };
         assert!(matches!(embed_source(&config, &dir), EmbedSource::Remote(_)), "配置了远端向量模型：优先远端");
         let no_embed = Config { embed_model: String::new(), ..config };
         assert!(matches!(embed_source(&no_embed, &dir), EmbedSource::None), "没配向量模型且本地未下载：无向量功能");
@@ -1792,10 +1839,10 @@ mod tests {
     }
 
     #[test]
-    fn provider_carries_the_key_and_the_offline_switch() {
-        let config = Config { base_url: "http://localhost:11434".into(), chat_model: "m".into(), embed_model: "e".into(), api_protocol: provider::ApiProtocol::Openai, offline: true, research: research::ResearchSettings::default() };
+    fn provider_carries_the_key() {
+        let config = Config { base_url: "http://localhost:11434".into(), chat_model: "m".into(), embed_model: "e".into(), api_protocol: provider::ApiProtocol::Openai, research: research::ResearchSettings::default() };
         let p = config.provider(Some("sk-9".into())).unwrap();
-        assert_eq!((p.base_url.as_str(), p.api_key.as_deref(), p.offline), ("http://localhost:11434", Some("sk-9"), true));
+        assert_eq!((p.base_url.as_str(), p.api_key.as_deref()), ("http://localhost:11434", Some("sk-9")));
         assert!(config.provider(None).unwrap().api_key.is_none());
     }
 
@@ -2139,10 +2186,9 @@ mod tests {
             store.0.lock().unwrap().clone()
         };
 
-        // 没带 api_key（只改了别的设置）：钥匙串不动；offline 照常写
-        let ops = apply(&AiConfig { offline: Some(false), ..AiConfig::default() });
+        // 没带 api_key（只改了别的设置）：钥匙串不动
+        let ops = apply(&AiConfig::default());
         assert!(ops.is_empty(), "没带 api_key 不得动钥匙串：{ops:?}");
-        assert!(!GlobalAi::load(&dir).offline);
 
         // 空白 Key 等于「留空保持不变」：同样不动
         let ops = apply(&AiConfig { api_key: Some("   ".into()), ..AiConfig::default() });

@@ -17,6 +17,8 @@ export function capabilityFor(method: string): string {
   if (method === 'note.write') return 'note.write'
   if (method.startsWith('storage.')) return 'settings.storage'
   if (method.startsWith('webdav.')) return 'sync.webdav'
+  if (method === 'hub.pull') return 'net.hub'
+  if (method.startsWith('picgo.')) return 'net.picgo'
   return method
 }
 
@@ -62,6 +64,10 @@ export interface PluginDeps {
   webdavSetConfig(config: { base_url: string; username: string }): Promise<void>
   webdavSetPassword(password: string): Promise<void>
   webdavSync(onProgress: (p: Progress) => void): Promise<WebdavSummary>
+  /** 信息中心拉一源入库（宿主代执行抓取+解析+写盘；net.hub 权限域，ADR-062） */
+  hubPull(source: unknown): Promise<number>
+  /** PicGo 受控桥（宿主代执行本机 127.0.0.1 探活/上传；net.picgo 权限域，ADR-062） */
+  picgoExec(params: { op?: string; data_url?: string }): Promise<unknown>
   /** 权限拒绝时的界面提示（toast） */
   onDenied(text: string): void
   /** 命令面板登记 */
@@ -134,6 +140,15 @@ export async function handleRequest(session: PluginSession, method: string, para
     }
     case 'webdav.sync':
       return deps.webdavSync(p => session.post({ nova: 'event', event: 'webdav-progress', ...p }))
+    case 'hub.pull': {
+      if (!params?.source || typeof params.source !== 'object') throw new Error('hub.pull 需要 source 对象')
+      return deps.hubPull(params.source)
+    }
+    case 'picgo.exec': {
+      const op = params?.op === 'upload' ? 'upload' : 'heartbeat'
+      if (op === 'upload' && (typeof params?.data_url !== 'string' || !params.data_url)) throw new Error('上传需要图片数据（data_url）')
+      return deps.picgoExec({ op, data_url: params?.data_url })
+    }
     default:
       throw new Error(`未知的桥方法：${method}`)
   }

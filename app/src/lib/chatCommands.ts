@@ -2,6 +2,7 @@
 // 本文件是纯逻辑（注册表、解析优先级、上下文装配、批注反馈指令），UI 在 AIPanel / DiffView / RunPanel。
 
 import { resolveSlash, type SkillView } from './skills'
+import { PI_SDK } from './agentTasks'
 
 export type BuiltinCommandId = 'fork' | 'compact' | 'btw'
 
@@ -20,6 +21,12 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'compact', kind: 'builtin', description: '压缩上下文：摘要替代此前消息的上下文，原消息保留可回看', hint: '/compact（无需参数）' },
   { name: 'btw', kind: 'builtin', description: '旁注快问：浮层里临时提问，默认不落库，可收进会话', hint: '/btw 问题' },
 ]
+
+/** 当前会话可用的内置命令（T-119）：外部智能体自管上下文，/compact 不注册（Nova 无 CLI 侧摘要通道）；
+ *  /fork 保留——外部会话分叉 = 新外部会话。nova-pi 全量 */
+export function slashCommandsFor(runtime: string): SlashCommand[] {
+  return runtime === PI_SDK ? SLASH_COMMANDS : SLASH_COMMANDS.filter(c => c.name !== 'compact')
+}
 
 /** 会话流里的一条消息（store.aiMessages；role='summary' 是 /compact 的压缩摘要卡，
  *  role='cli' 是历史库遗留的降级展示轮【CLI 转交已撤，PRD §8.3】，两者都落库为独立角色） */
@@ -110,12 +117,13 @@ export type SlashResolution =
 /**
  * 发送时的前导 `/` 解析（PRD §4.4 / AC s15.8）：先查内置命令注册表再落 resolveSlash 技能解析——
  * 同名技能与命令冲突时命令赢。`/fork 剩余` 的 rest 一并带出（btw 的问题文本用）。
+ * runtime（T-119）：外部智能体会话不注册 /compact（键入也不命中内置，落技能解析按未知 /名称 走）
  */
-export function resolveSlashCommand(skills: SkillView[], value: string): SlashResolution {
+export function resolveSlashCommand(skills: SkillView[], value: string, runtime = PI_SDK): SlashResolution {
   if (!value.startsWith('/')) return null
   const m = /^\/(\S*)(?:\s([\s\S]*))?$/.exec(value)
   if (!m || m[1] === '') return null
-  const hit = SLASH_COMMANDS.find(c => c.name === m[1])
+  const hit = slashCommandsFor(runtime).find(c => c.name === m[1])
   if (hit) return { builtin: hit.name, rest: (m[2] ?? '').trim() }
   return resolveSlash(skills, value)
 }

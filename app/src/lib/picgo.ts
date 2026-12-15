@@ -1,11 +1,11 @@
 /**
- * PicGo 图床上传内核（T-48，official.picgo 插件的纯逻辑层，无组件/无 store 依赖）：
+ * PicGo 图床上传内核（T-48；T-121 ④ 迁沙箱包后仍是无组件/无 store 依赖的纯逻辑层）：
  * 只对本机 PicGo HTTP API（PicGo 应用内建服务 / `picgo server`，缺省 127.0.0.1:36677）说话，
  * 床端与上传参数在 PicGo 侧配置，nova 只投递图片字节并取回链接。fetch 可注入（单测替身）。
  */
 
-/** 官方插件 id（official.<slug> 命名空间，settings.official_plugins 启停键） */
-export const PICGO_PLUGIN_ID = 'official.picgo'
+/** 沙箱插件 id（slug_of('PicGo')，plugins-available 包安装后的目录名） */
+export const PICGO_PLUGIN_ID = 'picgo'
 
 /** 缺省服务地址（PicGo 应用内建服务的出厂端口） */
 export const PICGO_DEFAULT_SERVER = 'http://127.0.0.1:36677'
@@ -101,13 +101,15 @@ export async function picgoHeartbeat(cfg: PicgoConfig, doFetch: typeof fetch = f
   }
 }
 
-/** 粘贴路由（T-48 禁用位口径）：策略不是 picgo = 走本地目录；picgo 但插件未启用 = 提示（不落盘不上传，行为与历史一致）；就绪 = 上传 */
+/**
+ * 粘贴路由（T-48 口径 + T-121 ④e 修订）：策略不是 picgo = 本地目录；就绪 = 上传；
+ * 策略 picgo 但插件未装/未启用 = **回落本地目录**（装配层单点裁决，粘贴永不被插件缺失阻断——
+ * 原提示阻断口径废止：图床缺席不该让一张图贴不进笔记）。
+ */
 export type PicgoState = 'off' | 'ready'
-export type PasteRoute = { kind: 'local' } | { kind: 'picgo' } | { kind: 'notice'; message: string }
+export type PasteRoute = { kind: 'local' } | { kind: 'picgo' }
 export function pasteImageRoute(policy: 'local' | 'picgo', picgo: PicgoState): PasteRoute {
-  if (policy !== 'picgo') return { kind: 'local' }
-  if (picgo === 'ready') return { kind: 'picgo' }
-  return { kind: 'notice', message: 'PicGo 图床由官方插件提供，当前未启用：在 设置 → 插件 打开 PicGo 后可上传图床。' }
+  return policy === 'picgo' && picgo === 'ready' ? { kind: 'picgo' } : { kind: 'local' }
 }
 
 /** 回链 markdown：URL 含空格/圆括号时用 `![](<url>)` 角括号形（CommonMark），防止链接被截断 */
@@ -115,7 +117,7 @@ export function imageUrlMarkdown(url: string): string {
   return /[\s()]/.test(url) ? `![](<${url}>)` : `![](${url})`
 }
 
-// ---------- 粘贴上传器注册槽（宿主不反向依赖插件目录）：official.picgo 装配时注册，编辑器只认本槽 ----------
+// ---------- 粘贴上传器注册槽（宿主不反向依赖插件目录）：装配层（plugins/index.tsx）注册，编辑器只认本槽 ----------
 
 export type PicgoPasteUploader = (file: File) => Promise<string>
 

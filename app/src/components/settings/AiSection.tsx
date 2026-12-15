@@ -1,4 +1,4 @@
-import { backend, type ApiProtocol, type AiConnection, type AiModelEntry, type ResearchConfigPatch, type ResearchStatus } from '../../lib/backend'
+import { backend, type ApiProtocol, type AiConnection, type AiModelEntry, type DetectedLocal, type ResearchConfigPatch, type ResearchStatus } from '../../lib/backend'
 import { cls } from '../../lib/store'
 import { useState } from 'react'
 import { Later, Row, inputClass } from './shared'
@@ -13,6 +13,15 @@ const THINKING_OPTIONS: { key: AiModelEntry['thinking']; text: string }[] = [
 
 /** 条目行收起态的摘要（思考深度 + 上下文上限） */
 const THINKING_TEXT: Record<AiModelEntry['thinking'], string> = { off: '思考关', low: '思考低', mid: '思考中', high: '思考高' }
+
+/** 本机探测到的服务显示名（T-118⑤；只按端点表标注的 app 名显示，泛化不特判产品） */
+export const DETECTED_APP_LABELS: Record<string, string> = { ollama: 'Ollama', lmstudio: 'LM Studio', 'openai-compatible': 'OpenAI 兼容' }
+
+/** 端点等价（host:port 比较，忽略 scheme / 结尾 /v1 与 localhost 写法）：探测地址与连接地址写法可能不同 */
+const sameEndpoint = (a: string, b: string) => {
+  const norm = (u: string) => u.trim().replace(/^https?:\/\//i, '').replace(/^localhost/i, '127.0.0.1').replace(/\/+$/, '').replace(/\/v1$/i, '').toLowerCase()
+  return norm(a) === norm(b)
+}
 
 /** 内置向量模型下载进度（ADR-048；只响应用户点按钮，永不自动） */
 export interface ModelDl {
@@ -60,8 +69,10 @@ interface Props {
   onSetActiveChat(id: string): void
   onSetActiveEmbed(id: string | null): void
   onClearKey(connectionId: string): void
-  offline: boolean
-  onOffline(v: boolean): void
+  /** ai_status 探测到的本机模型服务（T-118⑤）；null = 没探测到 */
+  detectedLocal: DetectedLocal | null
+  /** 一键导入：建连接（loopback 免 Key）+ 每个模型一条对话条目，随「保存」落盘 */
+  onImportDetected(d: DetectedLocal): void
   /** 最近一次「测试连接」拿到的模型清单（datalist 建议） */
   suggestions: string[]
   aiMsg: { ok: boolean; text: string } | null
@@ -71,9 +82,9 @@ interface Props {
   onDownloadLocalModel(): void
 }
 
-/** Agents 分组 · AI 模型对接（凭据/模型分离 T-109）：上区「对话模型」= 连接列表（凭据层）跨连接聚合
+/** 智能体分组 · AI 模型对接（凭据/模型分离 T-109）：上区「对话模型」= 连接列表（凭据层）跨连接聚合
  *  模型条目；下区「向量模型」= 内置本地卡 + 远端向量条目。Key 按连接 id 分存钥匙串 */
-export function AiSection({ base, connections, entries, activeChatId, activeEmbedId, hasKey, keyDrafts, setKeyDraft, openConn, setOpenConn, credConn, setCredConn, openModel, setOpenModel, clearArm, onPatchConnection, onPatchEntry, onAddConnection, onAddModel, onAddEmbed, onDeleteConnection, onDeleteEntry, onSetActiveChat, onSetActiveEmbed, onClearKey, offline, onOffline, suggestions, aiMsg, modelDl, localModel, onTest, onDownloadLocalModel }: Props) {
+export function AiSection({ base, connections, entries, activeChatId, activeEmbedId, hasKey, keyDrafts, setKeyDraft, openConn, setOpenConn, credConn, setCredConn, openModel, setOpenModel, clearArm, onPatchConnection, onPatchEntry, onAddConnection, onAddModel, onAddEmbed, onDeleteConnection, onDeleteEntry, onSetActiveChat, onSetActiveEmbed, onClearKey, detectedLocal, onImportDetected, suggestions, aiMsg, modelDl, localModel, onTest, onDownloadLocalModel }: Props) {
   const chatEntries = entries.filter(e => e.kind === 'chat')
   const embedEntries = entries.filter(e => e.kind === 'embed')
   const localDownloadHint =
@@ -81,6 +92,21 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
     (localModel?.downloaded ? '已就绪，语义检索自动使用本地推理' : '本地中文小模型（约 24 MB），按需下载，不随安装包分发')
   return (
     <>
+      {/* T-118⑤：本机模型服务探测横幅——还没有同端点连接时才出现；一键导入建连接+拉模型条目 */}
+      {detectedLocal && !connections.some(c => sameEndpoint(c.base_url, detectedLocal.base_url)) && (
+        <div role="status" className="mb-3 flex items-center gap-3 rounded-sm border border-line bg-paper-deep px-2.5 py-2 text-small">
+          <span className="min-w-0 flex-1 truncate text-muted">
+            检测到本机模型服务（{DETECTED_APP_LABELS[detectedLocal.app] ?? detectedLocal.app}）：{detectedLocal.models.length} 个模型
+          </span>
+          <button
+            type="button"
+            onClick={() => onImportDetected(detectedLocal)}
+            className="flex-none rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          >
+            一键导入
+          </button>
+        </div>
+      )}
       <p className="text-label font-semibold text-faint">对话模型</p>
       <div aria-label="模型连接" className="mt-1 flex flex-col gap-1.5">
         {connections.length === 0 && (
@@ -383,9 +409,6 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
           </button>
         )}
       </div>
-      <Row label="只用本机模型" labelledBy={`${base}-ai-offline`} hint="开启后拦截对非本机地址的模型请求（127.0.0.1 除外）；对所有连接生效">
-        <input id={`${base}-ai-offline`} type="checkbox" checked={offline} onChange={e => onOffline(e.target.checked)} className="accent-(--nova-color-accent-default)" />
-      </Row>
       <Later>测试连接按连接的草稿直测（草稿 Key 只用于这一次请求，不落盘）。向量条目可与对话不同连接；Anthropic 连接没有向量接口。</Later>
       <datalist id={`${base}-ai-models`}>
         {suggestions.map(m => (

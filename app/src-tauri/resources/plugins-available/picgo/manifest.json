@@ -1,0 +1,7 @@
+{
+  "name": "PicGo",
+  "version": "1.0.0",
+  "description": "PicGo 图床：粘贴图片经本机 PicGo 上传图床并回链（宿主仅访问 127.0.0.1；需本机运行 PicGo 应用或 picgo server）",
+  "permissions": ["sidebar", "settings.storage", "net.picgo"],
+  "entry": "entry.js"
+}

@@ -4,8 +4,7 @@
 //! 安全边界（红线）：
 //! - 命令入参只有 `{profile, path, body}`——前端永不提供 host/URL/密钥头，URL 只由 profile 决定，
 //!   WebView 即使被注入也只能打到用户自己配置的那个模型服务上，无法借中继外传；
-//! - Key 只在 Rust：TS 侧 pi-ai 拿到的是占位符（见 piRuntime.ts），真实 Authorization 在这里拼；
-//! - 离线开关（`ai.json` 的 `offline`）沿用 [`provider::Provider::guard`] 在发出前拦截。
+//! - Key 只在 Rust：TS 侧 pi-ai 拿到的是占位符（见 piRuntime.ts），真实 Authorization 在这里拼。
 //!
 //! profile：`chat`（对话 provider）、`tavily` / `brave`（W1 Research 搜索源，见
 //! `docs/prd/2026-12-04-AI-Research-MVP-PRD.md` 的 research.provider）；Research 的网页抓取
@@ -114,7 +113,6 @@ fn profile_target(config_dir: &std::path::Path, profile: &str) -> Result<provide
         chat_model: entry.model.clone(),
         embed_model: String::new(),
         api_protocol: conn.protocol(),
-        offline: crate::ai::GlobalAi::load(config_dir).offline,
         research: crate::ai::research::ResearchSettings::default(),
     };
     if !config.usable(key.as_deref()) {
@@ -127,9 +125,8 @@ fn profile_target(config_dir: &std::path::Path, profile: &str) -> Result<provide
 const ERROR_BODY_CAP: usize = 8 * 1024;
 
 /// 中继一次 POST。非 2xx 也走 Ok（状态码与已分类文案在 Status 事件里，交给 WebView 侧
-/// 的 OpenAI SDK 归类，pi 据此保留自己的重试语义）；只有离线拦截、连不上与取消走 Err
+/// 的 OpenAI SDK 归类，pi 据此保留自己的重试语义）；只有连不上与取消走 Err
 fn relay_post(target: &provider::Provider, path: &str, body: &str, send: &dyn Fn(RelayEvent), cancelled: &dyn Fn() -> bool) -> Result<(), AiError> {
-    target.guard()?;
     if cancelled() {
         return Err(AiError::Cancelled);
     }
@@ -737,7 +734,7 @@ mod tests {
     }
 
     fn target(port: u16) -> provider::Provider {
-        provider::Provider::new(&format!("http://127.0.0.1:{port}"), Some("sk-relay-test".into()), false).unwrap()
+        provider::Provider::new(&format!("http://127.0.0.1:{port}"), Some("sk-relay-test".into())).unwrap()
     }
 
     const SSE: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"你\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\ndata: [DONE]\n\n";
@@ -775,17 +772,6 @@ mod tests {
         assert!(relay_body("[]").is_err());
         assert!(relay_body(r#"{"model":"qwen"}"#).is_ok());
         assert_eq!(m.requests.lock().unwrap().len(), 1, "校验不通过时零额外请求");
-    }
-
-    #[test]
-    fn offline_mode_blocks_the_request_before_it_leaves() {
-        let m = mock(200, SSE);
-        // nip.io 解析回 127.0.0.1，但主机名不是本机——离线开关按主机名拦
-        let t = provider::Provider::new(&format!("http://127.0.0.1.nip.io:{}/v1", m.port), None, true).unwrap();
-        let err = relay_post(&t, "/chat/completions", "{}", &|_| {}, &|| false).unwrap_err();
-        assert!(matches!(err, AiError::Blocked(_)), "{err:?}");
-        assert!(err.message().contains("离线模式"), "{}", err.message());
-        assert!(m.requests.lock().unwrap().is_empty(), "请求没有发出去");
     }
 
     #[test]

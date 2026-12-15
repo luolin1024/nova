@@ -60,6 +60,7 @@ export function reduceAgentEvent(tasks: AgentTaskView[], e: AgentTaskEvent): Age
       tokens_out: 0,
       created_at: e.created_at ?? Math.floor(Date.now() / 1000),
       ended_at: null,
+      agent_session_id: null,
     }
     return [...tasks, card]
   }

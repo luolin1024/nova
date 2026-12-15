@@ -12,6 +12,7 @@ import {
   knownHashes,
   noteBody,
   parseFeed,
+  pullSource,
   parseGithubIssues,
   parseGithubReleases,
   parseSources,
@@ -179,4 +180,51 @@ test('parseSources：合法条目修正字段，非法丢弃，缺省补齐', ()
   )
   assert.equal(parseSources('不是数组').length, 0)
   assert.equal(parseSources([{ kind: 'rss', url: '' }]).length, 0, '空 url 丢弃')
+})
+
+// ---------- T-121 ④b：pullSource 编排（io 注入：fetch/listNames/saveNote 全替身） ----------
+
+test('pullSource：取数 → 去重（文件名前缀哈希）→ 逐条落盘；已有条目不重复入库', async () => {
+  const xml = '<?xml version="1.0"?><rss><channel>' +
+    '<item><guid>g1</guid><title>第一篇</title><link>https://e.com/1</link><description>正文一</description></item>' +
+    '<item><guid>g2</guid><title>第二篇</title><link>https://e.com/2</link><description>正文二</description></item>' +
+    '</channel></rss>'
+  const saved: string[] = []
+  const io = {
+    fetch: async (url: string) => {
+      if (url !== 'https://e.com/feed.xml') throw new Error('意外地址：' + url)
+      return { status: 200, body: xml }
+    },
+    listNames: async () => {
+      // 生产契约 = 目标目录的文件名清单（去重键是文件名前缀哈希）
+      const item = { guid: 'g1', link: 'https://e.com/1', title: '第一篇' }
+      return [fileNameFor(item)]
+    },
+    saveNote: async (path: string) => {
+      saved.push(path)
+    },
+  }
+  const added = await pullSource({ id: 's1', kind: 'rss', url: 'https://e.com/feed.xml', name: '示例源', folder: '收集箱', minutes: 30, enabled: true }, io)
+  assert.equal(added, 1, 'g1 已在库（去重），只收 g2')
+  assert.equal(saved.length, 1)
+  assert.match(saved[0], /^收集箱\/RSS\/示例源\//, '落进源目录')
+  assert.match(saved[0], /第二篇\.md$/)
+})
+
+test('pullSource：GitHub 源并取 releases+issues，非 200 通道按空处理', async () => {
+  const saved: string[] = []
+  const eps = githubEndpoints('octocat/Hello-World')!
+  const io = {
+    fetch: async (url: string) =>
+      url === eps.releases
+        ? { status: 200, body: JSON.stringify([{ tag_name: 'v1.0', name: '首发', html_url: 'https://github.com/o/h/releases/v1', published_at: '2026-12-01T00:00:00Z', body: '说明' }]) }
+        : { status: 500, body: 'boom' },
+    listNames: async () => [] as string[],
+    saveNote: async (path: string) => {
+      saved.push(path)
+    },
+  }
+  const added = await pullSource({ id: 's2', kind: 'github', url: 'octocat/Hello-World', name: 'hello', folder: '收集箱', minutes: 30, enabled: true }, io)
+  assert.equal(added, 1, 'issues 500 按空处理，只收 release')
+  assert.match(saved[0], /^收集箱\/GitHub\//)
 })

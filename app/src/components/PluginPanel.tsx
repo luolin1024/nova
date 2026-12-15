@@ -4,6 +4,8 @@ import { attachSession, type PluginDeps } from '../lib/plugins/bridge'
 import type { PluginInfo } from '../lib/plugins/manifest'
 import { officialEnabled } from '../lib/pluginRegistry'
 import { OFFICIAL_PLUGIN_VIEWS } from '../plugins'
+import { parseSources, pullSource } from '../lib/hub'
+import { normalizePicgoConfig } from '../lib/picgo'
 import { webdavSync as runWebdavSync } from '../lib/sync/prodIo'
 import { clearPluginCommands, closePluginPanel, cls, getState, pluginReadNote, pluginWriteNote, registerPluginCommand, toast, useStore } from '../lib/store'
 
@@ -131,6 +133,29 @@ function makeDeps(plugin: PluginInfo): PluginDeps {
       const root = getState().root
       if (!root) return Promise.reject(new Error('请先打开一个知识库'))
       return runWebdavSync({ pluginId: plugin.id, root, onProgress })
+    },
+    // 信息中心（沙箱包，ADR-062）：宿主代执行抓取+解析+入库，插件 iframe 只管配置与触发
+    hubPull: async source => {
+      const root = getState().root
+      if (!root) throw new Error('请先打开一个知识库')
+      const [src] = parseSources([source])
+      if (!src) throw new Error('订阅源格式不对：检查地址后重试')
+      return pullSource(src, {
+        fetch: url => backend.hubExec(url),
+        listNames: async dir => {
+          const tree = await backend.getTree(root, dir).catch(() => [])
+          return tree.filter(n => n.kind === 'file').map(n => n.name)
+        },
+        saveNote: async (path, content) => {
+          await backend.saveNote(root, path, content, '')
+        },
+      })
+    },
+    // PicGo（沙箱包，ADR-062）：配置只从本插件存储读取（插件不可指定任意主机），网络在 Rust 侧仅 127.0.0.1
+    picgoExec: async params => {
+      const cfg = normalizePicgoConfig(await storageGet('config'))
+      if (params?.op === 'upload') return backend.picgoExec(cfg, { op: 'upload', data_url: String(params.data_url) })
+      return backend.picgoExec(cfg, { op: 'heartbeat' })
     },
     onDenied: toast,
     registerCommand: command => registerPluginCommand(plugin.id, plugin.name, command),
