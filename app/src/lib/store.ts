@@ -2,10 +2,12 @@ import { useSyncExternalStore } from 'react'
 import {
   backend,
   isTauri,
+  MIN_LIBRARY_NOTES,
   type AppSettings,
   type ThinkingKey,
   type Cite,
   type ChunkHit,
+  type LocationSuggest,
   type NoteMeta,
   type ReadResult,
   type SyncResult,
@@ -39,7 +41,7 @@ import { parseSteps } from './aiPanel'
 import { scheduleCloudAutoSync } from './sync/cloudIo'
 import { WEB_PREFIX, annotationsMarkdown, isWebPath, pageFileName, pageMarkdown, webLabel, webUrl, type WebAnnoItem, type WebAnnoList, type WebTabState } from './web'
 import { previewKind, relativeMarkdownLink } from './fileTypes'
-import { rememberRecentOpen } from './recentOpens'
+import { loadRecentOpens, pushRecentOpen, rememberRecentOpen } from './recentOpens'
 import { appendBlock as appendBlockMd } from './blockDnd'
 
 /**
@@ -73,8 +75,18 @@ export interface TemplatePick {
   resolve(templatePath: string | null): void
 }
 
+/** AI 推荐位置建议卡的会话态（W4Rec）：suggest = 首轮建议（卡只在有建议时开）；resolve(null) = 原落点继续。
+ *  params 与 backend.recommendLocation 同参面（root 由 pickLocation 从会话态补上） */
+export interface LocationPick {
+  params: { root: string; title?: string; contentHint?: string }
+  suggest: LocationSuggest
+  resolve(dir: string | null): void
+}
+
 /** 任务清单筛选三态（PRD §2 状态流转；store 会话态，跨模式切换保持） */
 export type TodosFilter = 'all' | 'open' | 'done'
+/** 任务清单视图三态（T-130③：清单 / 四象限 / 时间；store 会话态，跨模式切换保持） */
+export type TodosViewMode = 'list' | 'quad' | 'time'
 
 /** 一个会话的会话流状态（按会话隔离，键 = 会话句柄 id）：坞与 AI 会话模式同源呈现当前活跃会话；
  *  流式中切换模式不停轮（PRD §0.3/§0.5）。role='summary' 是 /compact 的压缩摘要卡（落库同角色） */
@@ -147,6 +159,8 @@ export interface State {
   toast: { id: number; text: string } | null
   /** 模板选择卡（T-120⑤）：非空 = 卡开着；由 App 的 TemplatePicker 呈现 */
   templatePick: TemplatePick | null
+  /** AI 推荐位置建议卡（W4Rec）：非空 = 卡开着；由 App 的 LocationPickCard 呈现 */
+  locationPick: LocationPick | null
   /** 库根日期日志的迁移提示（T-120④）：待移文件清单；null = 无或已忽略（会话级，不持久化） */
   journalMigrate: string[] | null
   /** 内置向量模型的一键下载确认框（情境触发，永不自动，ADR-048） */
@@ -196,6 +210,8 @@ export interface State {
   aiConvs: AiConversationInfo[]
   /** 任务清单筛选（s23.1 断言补齐：原先 useState 随模式切换重挂载重置——提升进 store 会话态，跨模式保持，不持久化） */
   todosFilter: TodosFilter
+  /** 任务清单视图（T-130③，同 todosFilter 口径：会话态跨模式保持，不持久化） */
+  todosViewMode: TodosViewMode
   /** 已检查到的可用更新（启动静默检查 / 设置「关于」手动检查写入；chrome 下载钮与关于节共用）；null = 无 */
   updateReady: { rid: number; version: string } | null
   /** 更新下载安装进行中（两处入口共用同一在途态，防双击重复触发） */
@@ -222,7 +238,9 @@ export interface AiChatMsg {
 export const SIDEBAR = { min: 200, max: 420, def: 272 } as const
 export const PANEL = { min: 240, max: 560, def: 304 } as const
 const AUTOSAVE_IDLE_MS = 500
-const HISTORY_MAX = 50
+const RECENT_MAX = 50
+/** 最近激活的文档路径（会话内存；插入链接回退「最近访问的 md」用，跨重启交给 recentOpens） */
+let recentDocPaths: string[] = []
 const THEME_MIRROR = 'nova-theme'
 
 const NO_SETTINGS: AppSettings = {
@@ -286,6 +304,7 @@ const initial: State = {
   vaultMenuOpen: false,
   toast: null,
   templatePick: null,
+  locationPick: null,
   journalMigrate: null,
   embedPrompt: false,
   plugins: [],
@@ -307,6 +326,7 @@ const initial: State = {
   aiActiveId: null,
   aiConvs: [],
   todosFilter: 'all',
+  todosViewMode: 'list',
   updateReady: null,
   updateInstalling: false,
   webTabs: {},
@@ -457,6 +477,10 @@ export function lastNotePath(): string | null {
   const isMd = (p: string) => !!p && !previewKind(p, state.settings.visible_types)
   const tab = state.tabs.find(t => t.id === state.activeId)
   if (tab && isMd(tab.path)) return tab.path
+  const opened = new Set(state.tabs.map(t => t.path))
+  for (const source of [recentDocPaths, loadRecentOpens()]) {
+    for (const p of source) if (isMd(p) && opened.has(p)) return p
+  }
   for (const t of tab ? [tab, ...state.tabs] : state.tabs) {
     for (let i = t.index; i >= 0; i--) {
       const p = t.history[i]
@@ -821,6 +845,7 @@ async function load(tab: Tab, focus = true): Promise<void> {
   const seq = ++navSeq
   const r = await readIn(root, tab.path)
   if (seq !== navSeq || !r) return
+  recentDocPaths = pushRecentOpen(recentDocPaths, tab.path, RECENT_MAX)
   settle(tab, r, { focusEditor: focus })
 }
 
@@ -994,6 +1019,14 @@ export function onWebState(s: WebTabState): void {
     webTabs: { ...cur.webTabs, [id]: s },
     tabs: cur.tabs.map(t => (t.id === id && t.path !== next ? { ...t, path: next } : t)),
   }))
+}
+
+/** 主进程自开的 web 标签（_blank/window.open）：显式采纳——建签 + 建 webTabs 条目，
+ *  后续 web://state 常规镜像（视图主进程已建，不走 backend.webOpen）；_blank=真浏览器新标签语义 */
+export async function onWebAdopt(a: { key: string; url: string }): Promise<void> {
+  const tab: Tab = { id: ++idSeq, path: WEB_PREFIX + a.url, history: [WEB_PREFIX + a.url], index: 0 }
+  set(cur => ({ webTabs: { ...cur.webTabs, [tab.id]: { key: a.key, url: a.url, loading: true, title: webLabel(a.url), canBack: false, canForward: false, annotOn: false } } }))
+  await load(tab)
 }
 
 /** 浏览器工具栏动作：back / forward / reload / stop（作用于当前激活网页标签） */
@@ -1470,6 +1503,39 @@ async function ensureJournal(date: string): Promise<string> {
 
 /** 在 dir 下新建 `<name>.md`（重名自动追加序号），返回相对路径；content 给定时以它为初始正文
  *  （模板渲染后的结果，{{title}} 用最终文件名——重名后缀已在 file 里） */
+// ---------- AI 推荐存放位置（W4Rec：本地向量检索 → 目录聚合；AI 只产建议不落盘） ----------
+
+/** 一轮建议：库 <10 篇或无信号返回 null，调用方直接走原流程；失败按无信号处置（只读建议，无数据风险） */
+async function suggestLocation(title?: string, contentHint?: string): Promise<LocationSuggest | null> {
+  const root = state.root
+  if (!root || state.metas.length < MIN_LIBRARY_NOTES) return null
+  try {
+    return await backend.recommendLocation(root, title, contentHint)
+  } catch (e) {
+    console.warn('recommend_location 失败', e)
+    return null
+  }
+}
+
+/** 建议卡会话态（App 的 LocationPickCard 呈现，同 TemplatePick 形态）：resolve(null) = 原落点继续 */
+function pickLocation(params: { title?: string; contentHint?: string }, suggest: LocationSuggest): Promise<string | null> {
+  return new Promise(resolve => {
+    set({
+      locationPick: {
+        params: { root: state.root!, ...params },
+        suggest,
+        resolve: dir => {
+          set({ locationPick: null })
+          resolve(dir)
+        },
+      },
+    })
+  })
+}
+
+/** 活跃笔记正文摘录（新建流程的 content_hint 信号）：去 frontmatter 取前 300 字（后端 HINT_CAP 同口径） */
+const contentExcerpt = (content: string) => content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim().slice(0, 300)
+
 async function createUnder(dir: string, name: string, content?: string): Promise<string | null> {
   const s = state
   const safe = name.replace(/[\\/:*?"<>|]/g, '').trim()
@@ -1494,6 +1560,20 @@ export async function newNote(): Promise<void> {
     if (s.settings.mode === 'journal') {
       await openJournalDate(localToday())
       return
+    }
+    // W4Rec：库够大且 AI 有信号 → 先出建议卡；[存这里] 建到推荐目录（模板流程照走），取消 = 原落点。
+    // 正文空（侧栏新建时编辑器常无内容）→ 回退活跃文档签文件名词干作 title 信号（W4Fix5）；
+    // 工具签 / 网页签 / 无签不回退——无信号维持静默原落点
+    const hint = contentExcerpt(state.content)
+    const tab = activeTab(s)
+    const title = hint || !tab || isToolPath(tab.path) || isWebPath(tab.path) ? undefined : stem(tab.path)
+    const sug = await suggestLocation(title, hint)
+    if (sug) {
+      const dir = await pickLocation({ title, contentHint: hint }, sug)
+      if (dir) {
+        await createIn(dir, true)
+        return
+      }
     }
     const tpls = await listTemplates()
     const tpl = tpls.length ? await pickTemplate('create', s.settings.pages_folder, tpls) : null
@@ -1528,6 +1608,11 @@ export function setTodosFilter(f: TodosFilter): void {
   set({ todosFilter: f })
 }
 
+/** 任务清单视图切换（store 会话态，T-130③ 跨模式保持） */
+export function setTodosViewMode(v: TodosViewMode): void {
+  set({ todosViewMode: v })
+}
+
 /** 目录树某一行上的「新建」：落到该行所在的目录；withTemplate（文件树入口，⑤b）且模板夹非空时
  *  先出模板选择，取消 = 不建；快捷键新建不走模板（2 秒直达） */
 export async function createIn(dir: string, withTemplate = false): Promise<string | null> {
@@ -1556,10 +1641,17 @@ export function revealActiveNote(): void {
   window.dispatchEvent(new CustomEvent('nova:reveal-path'))
 }
 
-/** 编辑器 [[ 补全里选「新建」：在当前笔记同级目录建笔记并返回路径，由编辑器自己打开 */
+/** 编辑器 [[ 补全 / 命令面板按标题新建：AI 推荐位置同卡（W4Rec）——有建议出卡确认，[存这里] 建到推荐目录；
+ *  库太小 / 无信号 / 取消 = 原落点（活跃笔记同级目录）直建。路径返回后由调用方打开 */
 export async function createByTitle(title: string): Promise<string | null> {
   const cur = activeTab(state)
-  return createUnder(cur ? dirname(cur.path) : '', title)
+  const fallback = cur ? dirname(cur.path) : ''
+  const sug = await suggestLocation(title)
+  if (sug) {
+    const dir = await pickLocation({ title }, sug)
+    if (dir) return createUnder(dir, title)
+  }
+  return createUnder(fallback, title)
 }
 
 /** 目录树右键「新建子文件夹」：建在 dir 下（重名后端追加序号）；目录树不走索引，sync 拉一次即见 */
@@ -1724,12 +1816,15 @@ export async function revealPath(rel: string): Promise<void> {
   }
 }
 
-/** 悬空链接一键重建（F4）：按目标文本新建同名笔记并打开它 */
+/** 悬空链接一键重建（F4）：按目标文本新建同名笔记并打开它。
+ *  落点与双链点击自动创建一致（T-120⑤：pages_folder 默认落点；带路径的按路径）——
+ *  裸名直传会在库根落文件，与另一建缺失笔记面行为分裂（FuncTest AC3c 实证） */
 export async function recreateNote(target: string): Promise<void> {
   const s = state
   if (!s.root) return
   try {
-    const path = await backend.recreateNote(s.root, target)
+    const rel = target.includes('/') ? target : `${s.settings.pages_folder.replace(/\/+$/, '')}/${target}`
+    const path = await backend.recreateNote(s.root, rel)
     await sync()
     await openPath(path, true)
   } catch (e) {

@@ -25,6 +25,9 @@ interface Props {
   onSave(patch: Partial<AppSettings>): Promise<void>
   /** 打开时先落在哪个分组（B12 状态栏「同步失败」角标直达云同步区）；缺省 = 外观 */
   initialGroup?: GroupKey
+  /** AI 组打开时的初始页签（T-128 深链：AI 面板失败卡 [去配置] 直达智能体配置/研究搜索，key 不变）；
+   *  仅初始指定，页签态不持久化（settingsGroups 口径不变）；缺省 = 第一签 */
+  initialAiTab?: AiTabKey
   /** 当前库根（skills 交互重做：技能节的库级 .pi/.agent 目录发现需要它） */
   root: string | null
 }
@@ -60,11 +63,11 @@ const templateError = (v: string, kind: 'file' | 'dir'): string | null => {
  * 设置（2026-12-10 Q4=A 曾为内容区全页覆盖层；2026-12-11 负责人反馈高分屏下行左右拉满太宽，改有界弹窗：max-w-5xl 居中 + bg-overlay 遮罩；Esc / 关闭钮返回原界面）。
  * 内部沿用设计波 2026-12-03 双栏（打磨五波 2026-12-04 重组）：左列分组目录（窄列、选中高亮）+ 右列内容滚动，类 VSCode。
  * 目录清单 = lib/settingsGroups（单测锁定完整性）；内容沿用 `settings/` 子组件：
- * Agents（原 AI，T-114 更名）= AiSection + AgentsSection（扫描/启停/默认运行时，模型配置下方）+ McpSection + SkillsSection、
+ * 智能体 = AiSection（nova-pi 配置 → AgentsSection 小节 → 向量模型，T-129② 换序）+ McpSection + SkillsSection（顶栏四页签）、
  * 账号=AccountSection + CloudSyncSection（登录门在组内给引导）、插件=PluginSettings、
  * 编辑器=EditorSection、快捷键=ShortcutsSection、回收站=TrashSection（文件与链接内，网页展望一并在此）。
  */
-export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, root }: Props) {
+export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, initialAiTab, root }: Props) {
   const [group, setGroup] = useState<GroupKey>('appearance')
   const account = useStore().account // 云同步目录项按登录态给引导（登录态经 store 动作实时更新）
   const [draft, setDraft] = useState<Draft>(() => pick(settings))
@@ -107,7 +110,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
     setWasOpen(true)
     setDraft(pick(settings))
     setGroup(initialGroup ?? 'appearance')
-    setAiTab('models')
+    setAiTab(initialAiTab ?? 'models')
     setAiMsg(null)
     setModelDl({ phase: 'idle', received: 0, total: 0, message: null })
     // AI 草稿取当前设置（连接/条目/活跃条目）；默认展开活跃对话条目所在的连接
@@ -175,6 +178,18 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
       void reindexAi()
     } catch (e) {
       setModelDl(d => ({ ...d, phase: 'error', message: e instanceof Error ? e.message : String(e) }))
+    }
+  }
+
+  /** T-129②：删除已下载的内置向量模型（⋯菜单两步确认后）：删两文件 + 状态复位（下载按钮恢复）；向量切片保留，缺模型时按既有引导重下 */
+  const deleteLocalModel = async () => {
+    try {
+      const s = await backend.aiLocalModelDelete()
+      setLocalModel({ downloaded: s.downloaded, bytes: s.total_bytes })
+      setModelDl({ phase: 'idle', received: 0, total: 0, message: null })
+      aiConfigChanged()
+    } catch (e) {
+      setModelDl({ phase: 'error', received: 0, total: 0, message: e instanceof Error ? e.message : String(e) })
     }
   }
 
@@ -347,6 +362,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
         setKeyDrafts({})
         aiConfigChanged()
         telemetry.aiConfigSaved(st.base_url) // V2 漏斗：保存成功（provider 按保存后的地址归出）
+        window.dispatchEvent(new Event('nova:ai-config-changed')) // AIPanel 即时刷新连接态（引导条/发送门）
       } catch (e) {
         setAiMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
         return // AI 配置没保存成功，别关窗，让人看见错误
@@ -513,9 +529,10 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   localModel={localModel}
                   onTest={id => void testConnection(id)}
                   onDownloadLocalModel={() => void downloadLocalModel()}
+                  onDeleteLocalModel={() => void deleteLocalModel()}
+                  /* T-129②：智能体小节（扫描/重扫/启停/默认运行时/pi-sdk 回落说明）——nova-pi 配置之后、向量模型之前 */
+                  between={<AgentsSection base={base} settings={settings} onSave={onSave} />}
                 />
-                {/* T-114/T-118：智能体小节（扫描/重扫/启停/默认运行时/pi-sdk 回落说明）——模型配置下方，不单独成区 */}
-                <AgentsSection base={base} settings={settings} onSave={onSave} />
                 </>
               )}
               {aiTab === 'research' && (

@@ -3,7 +3,7 @@
 // 断言苏格拉底提示词真的进了本轮 system）→ 记下来沉淀（确认门）→ 测验 → 掌握度落库 → 项目关联。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, attachOnFailure, startMockAI, typeInDock } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, attachOnFailure, startMockAI, typeInDock } from './helpers'
 
 const PORT = 9414
 const AI_PORT = 18614
@@ -71,7 +71,7 @@ test('learning 全链路：导入→目录→计划确认→讲解→沉淀→�
   fs.mkdirSync(`${VAULT}/docs`, { recursive: true })
   fs.writeFileSync(`${VAULT}/docs/${BOOK}`, buildPdfWithOutline())
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv, log } = await startMockAI(AI_PORT, { chatAnswer: '我先问你一个问题：这一章的开头例子说明了什么？说说你的理解。' })
   const app = await launchApp(PORT, home, userdata)

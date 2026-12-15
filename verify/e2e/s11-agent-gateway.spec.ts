@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, clickButton, attachOnFailure, shot, startMockAI, ROOT } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, clickButton, attachOnFailure, shot, startMockAI, ROOT } from './helpers'
 
 const PORT = 9411
 const PORT_REAL = 9412
@@ -207,7 +207,7 @@ test('假 claude 全链路：repo 关联→runtime=claude→流式步骤→仓�
   // 种子笔记（沿 s10：编辑器要有一篇打开的文档，ProseMirror 才挂载）
   fs.writeFileSync(`${VAULT}/pages/${DOC_TITLE}.md`, `# ${DOC_TITLE}\n\n网关联调的种子笔记。\n`)
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
   // 假 claude：PATH 前插的 claude.cmd 替身（转调测试夹具脚本；网关按 claude/claude.cmd 解析，必须同名字拦截）
   const bin = `${dir}/bin`
   fs.mkdirSync(bin, { recursive: true })
@@ -264,7 +264,7 @@ test('真 CLI 冒烟：本机 claude 在测试仓库创建 hello.md，走完八�
   fs.mkdirSync(REPO, { recursive: true })
   fs.writeFileSync(`${VAULT}/pages/冒烟种子.md`, `# 冒烟种子\n\n真 CLI 冒烟的种子笔记。\n`)
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT_REAL}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT_REAL}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv } = await startMockAI(AI_PORT_REAL, { chatAnswer: '## 执行完成\n\n假端点回答。' })
   const app = await launchApp(PORT_REAL, home, userdata)

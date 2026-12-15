@@ -42,6 +42,9 @@ nsis:
 mac:
   target:
     - dmg
+  # T-128 图标管线（scripts/generate-icons.mjs，源 icon-source.png）：512px png 入参，
+  # electron-builder 自转 icns——此前无 icon 配置，dmg 用的是 Electron 默认图标
+  icon: build/icons/icon.png
   extendInfo:
     CFBundleDocumentTypes:
       - CFBundleTypeName: Markdown
@@ -63,6 +66,8 @@ linux:
   target:
     - AppImage
     - deb
+  # 同 mac：T-128 管线产物
+  icon: build/icons/icon.png
   # deb 强制 maintainer 带 email（package.json author 纯名无 email 会让 electron-builder
   # 打 deb 时退出 1）；category 供 .desktop 有效值
   maintainer: luolin1024 <luolin1024@users.noreply.github.com>

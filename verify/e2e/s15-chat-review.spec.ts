@@ -4,7 +4,7 @@
 // ③坞+浮层共享会话流（分叉修复断言）+ role='cli' 历史消息降级展示（PRD §8.3）。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, clickButton, typeInDock, openDock, attachOnFailure, shot, startMockAI, killPid } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, clickButton, typeInDock, openDock, attachOnFailure, shot, startMockAI, killPid } from './helpers'
 
 const PORT = 9415
 const PORT_B = 9416
@@ -28,7 +28,7 @@ test('s15a 推理折叠：默认只显摘要行，steps 落库，重启后历史
   fs.mkdirSync(`${VAULT}/pages`, { recursive: true })
   fs.writeFileSync(`${VAULT}/pages/增量索引原理.md`, '# 增量索引原理\n\n增量索引只重算变化的文件，其余沿用已有向量。\n')
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv, log } = await startMockAI(AI_PORT)
   const app = await launchApp(PORT, home, userdata)
@@ -119,7 +119,7 @@ test('s15b 三命令语义：/fork（同名技能冲突走内置）、/compact �
   fs.mkdirSync(`${VAULT}/.pi/skills/fork`, { recursive: true })
   fs.writeFileSync(`${VAULT}/.pi/skills/fork/SKILL.md`, '---\nname: Fork\ndescription: 分叉技能演示（不应被 /fork 命中）\ntriggers:\n  - 分叉\n---\n\n【FORK_SKILL】不应注入')
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT_B}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT_B}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv, log } = await startMockAI(AI_PORT_B, { chatAnswer: '这是默认回答。'.repeat(80) })
   const app = await launchApp(PORT, home, userdata)
@@ -251,7 +251,7 @@ test('s15c 坞+浮层共享会话流（分叉修复）+ role=cli 历史消息降
   fs.mkdirSync(`${VAULT}/pages`, { recursive: true })
   fs.writeFileSync(`${VAULT}/pages/增量索引原理.md`, '# 增量索引原理\n\n增量索引只重算变化的文件。\n')
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT_C}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT_C}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
   const { server: aiSrv } = await startMockAI(AI_PORT_C, { chatAnswer: '浮层共享检查的回答正文，两侧应当同见。' })
   const app = await launchApp(PORT_C, home, userdata)
   const page = app.page

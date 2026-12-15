@@ -91,10 +91,11 @@ fn relay_body(body: &str) -> Result<(), String> {
     }
 }
 
-/// 中继 profile → 目标（凭据/模型分离 T-109）：`chat` = 活跃对话条目；`chat:<id>` = 指定对话条目
-/// （会话内快速切换器覆盖时由前端带上条目 id，URL 与 Key 仍全由 Rust 决定，前端永不提供）。
-/// 端点/协议/Key 按条目所在连接取；未配置好的报错与 [`crate::ai::ready`] 同口径
-fn profile_target(config_dir: &std::path::Path, profile: &str) -> Result<provider::Provider, String> {
+/// 中继 profile → 目标与所在连接名（凭据/模型分离 T-109）：`chat` = 活跃对话条目；`chat:<id>` =
+/// 指定对话条目（会话内快速切换器覆盖时由前端带上条目 id，URL 与 Key 仍全由 Rust 决定，前端永不提供）。
+/// 端点/协议/Key 按条目所在连接取；未配置好的报错与 [`crate::ai::ready`] 同口径。
+/// 连接名供失败归因（[`model_failure`]，T-128 Q12）
+fn profile_target(config_dir: &std::path::Path, profile: &str) -> Result<(provider::Provider, String), String> {
     let settings = crate::settings::load_dir(config_dir);
     let not_ready = || "还没有配置好模型服务：请在 AI 面板里填写对话模型（本机的模型服务不用填 Key）；向量模型可选，留空时用内置本地模型".to_string();
     let (conn, entry) = match profile.strip_prefix("chat:") {
@@ -118,7 +119,12 @@ fn profile_target(config_dir: &std::path::Path, profile: &str) -> Result<provide
     if !config.usable(key.as_deref()) {
         return Err(not_ready());
     }
-    config.provider(key)
+    Ok((config.provider(key)?, conn.name.clone()))
+}
+
+/// 模型调用失败的统一归因（T-128 Q12）：「模型调用失败：<连接名>：」+ 已分类详情（含服务端原文）
+fn model_failure(conn: &str, detail: &str) -> String {
+    format!("模型调用失败：{conn}：{detail}")
 }
 
 /// 错误响应体只回传这么多（给 pi 的错误归类与界面摘要足够，不必转发整页 HTML）
@@ -211,12 +217,23 @@ pub fn relay_dir(
 ) -> Result<(), String> {
     let path = relay_path(path)?;
     relay_body(body)?;
-    let target = profile_target(dir, profile)?;
+    let (target, conn) = profile_target(dir, profile)?;
     let flag = register_cancel(stream_key);
     let cancelled = || flag.load(Ordering::Relaxed);
-    let result = relay_post(&target, &path, body, &send, &cancelled);
+    // 失败归因（T-128 Q12）：对话与研究拆解/报告共用这条中继，模型服务的失败统一报
+    // 「模型调用失败：<连接名>：详情」——前端不再自行猜归因；取消不是失败，保持「已停止」
+    let attributed = |event: RelayEvent| match event {
+        RelayEvent::Status { status, content_type, error: Some(e) } => {
+            send(RelayEvent::Status { status, content_type, error: Some(model_failure(&conn, &e)) })
+        }
+        other => send(other),
+    };
+    let result = relay_post(&target, &path, body, &attributed, &cancelled);
     drop_cancel(stream_key);
-    result.map_err(|e| e.message())
+    result.map_err(|e| match &e {
+        AiError::Cancelled => e.message(),
+        other => model_failure(&conn, &other.message()),
+    })
 }
 
 /// dir 形态的中继取消（nova-core sidecar）：与 [`ai_relay_cancel`] 同语义
@@ -270,7 +287,7 @@ fn keyed_url_guard(base_url: &str) -> Result<(), String> {
 /// profile → 搜索目标。Key 没配时按 PRD 报错文案表给出可行动的指引（含直达设置的路径）
 /// 无 Key 时的 PRD 文案（纯函数：测试直验文案，不触碰真实钥匙串——用户级凭据不随 NOVA_HOME 隔离）
 fn research_key_required_err(display: &str) -> String {
-    format!("研究功能需要搜索密钥：请在 设置 → AI → 研究搜索 中填入 {display} API Key（免费层可用）。")
+    format!("研究功能需要搜索密钥：请在 设置 → 智能体 → 研究搜索 中填入 {display} API Key（免费层可用）。")
 }
 
 pub fn search_target(config_dir: &std::path::Path, provider: &str) -> Result<SearchTarget, String> {
@@ -758,8 +775,9 @@ mod tests {
             let (line, headers, sent_body) = &sent[0];
             assert_eq!(line, "POST /chat/completions HTTP/1.1", "路径按 base 原样挂接（ADR-055）：{line}");
             assert_eq!(sent_body, body, "body 原样透传给模型服务");
-            // 回环地址不带鉴权头（S17③，与 provider::auth 同一条规则）：Key 不发给本机服务
-            assert!(!headers.to_ascii_lowercase().contains("authorization"), "本机地址无鉴权头：{headers}");
+            // 回环地址有 Key 照发鉴权头（T-128 Q12 根因修复，与 provider::auth 同一条规则）：
+            // 本机网关 cc-router 等也要求 Bearer
+            assert!(headers.to_ascii_lowercase().contains("authorization: bearer sk-relay-test"), "本机地址带 Key 照发 Bearer：{headers}");
             assert_eq!(chunks.join(""), SSE, "SSE 原样回传，不在中继里解析");
         }
 
@@ -792,6 +810,35 @@ mod tests {
             other => panic!("第二个事件是 Chunk：{other:?}"),
         }
         assert_eq!(events[2], RelayEvent::End);
+    }
+
+    /// 失败归因（T-128 Q12）：relay_dir 把模型服务的失败统一归因到连接——Status 错误文案带
+    /// 「模型调用失败：<连接名>：」+ 服务端原文。真实钥匙串不进测试（用户级凭据不随 NOVA_HOME
+    /// 隔离）：连接无 Key 也能走通（loopback 免 Key 可用），401 的分类归因照常
+    #[test]
+    fn relay_failures_are_attributed_to_the_connection() {
+        let m = mock(401, r#"{"error":{"message":"missing or invalid cc-router token"}}"#);
+        let dir = std::env::temp_dir().join(format!("nova-relay-attr-{}-{}", std::process::id(), m.port));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("settings.json"),
+            format!(
+                r#"{{"ai_connections":[{{"id":"c1","name":"本地网关","base_url":"http://127.0.0.1:{}","api_protocol":"openai"}}],"ai_models":[{{"id":"m1","connection_id":"c1","kind":"chat","model":"qwen","thinking":"off","ctx_limit":0}}],"active_chat_model_id":"m1"}}"#,
+                m.port
+            ),
+        )
+        .unwrap();
+        let events = std::cell::RefCell::new(Vec::new());
+        relay_dir(&dir, "chat", "/chat/completions", "{}", 424242, |e| events.borrow_mut().push(e)).unwrap();
+        let events = events.into_inner();
+        match &events[0] {
+            RelayEvent::Status { status: 401, error: Some(e), .. } => {
+                assert!(e.starts_with("模型调用失败：本地网关："), "归因带连接名：{e}");
+                assert!(e.contains("missing or invalid cc-router token"), "服务端原文照带：{e}");
+            }
+            other => panic!("第一个事件是带归因的 Status：{other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -984,7 +1031,7 @@ mod research_tests {
         // 文案走纯函数直验（不依赖机器钥匙串状态——真环境可能存有用户 Key 或狗粮残留）
         assert_eq!(
             research_key_required_err("Tavily"),
-            "研究功能需要搜索密钥：请在 设置 → AI → 研究搜索 中填入 Tavily API Key（免费层可用）。"
+            "研究功能需要搜索密钥：请在 设置 → 智能体 → 研究搜索 中填入 Tavily API Key（免费层可用）。"
         );
         assert!(research_key_required_err("Brave").contains("Brave API Key"));
         assert!(search_target(std::path::Path::new("nonexistent-dir-research-target"), "serper")

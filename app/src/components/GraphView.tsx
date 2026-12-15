@@ -530,9 +530,11 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
                   type="button"
                   title={n.dangling ? `${n.path} · 悬空链接 · 点击重建` : n.path}
                   onClick={() => {
+                    // 只上报不关签（T-128① 同画布口径）：同步 onClose 会在图谱签为激活签时
+                    // 递增 navSeq，把在途的笔记装载按代次守卫丢掉——签没了、笔记没开（FuncTest AC3 实证）。
+                    // 图谱签由 App 层 openPath/recreateNote 完成后的 .then(closeGraphTab) 收口
                     if (n.dangling) onRecreate(n.path)
                     else onOpen(n.path)
-                    onClose()
                   }}
                   className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover"
                 >

@@ -3,7 +3,7 @@
 // AI 拆解（未确认任务数为 0，确认后落任务）→ AI 周报另存（知识库出现 md 且自动关联）→ 我的任务聚合。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, clickButton, attachOnFailure, shot, startMockAI } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, clickButton, attachOnFailure, shot, startMockAI } from './helpers'
 
 const PORT = 9409
 const AI_PORT = 18609
@@ -64,11 +64,10 @@ test('projects 全流程：建项目→任务→看板拖拽→日历→时间�
   fs.mkdirSync(`${VAULT}/pages`, { recursive: true })
   fs.writeFileSync(`${VAULT}/pages/${DOC_TITLE}.md`, `# ${DOC_TITLE}\n\n增量索引只重算变化的文件。\n`)
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, {
+  seedAi(home, {
     base_url: `http://127.0.0.1:${AI_PORT}/v1`,
     chat_model: 'mock-chat',
     embed_model: 'mock-embed',
-    offline: false,
   })
 
   const { server: aiSrv, log } = await startMockAI(AI_PORT, {

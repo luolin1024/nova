@@ -2,7 +2,7 @@
 // 恢复上次打开的文档 → AI 会话历史还在 → research 任务被清扫 failed(interrupted) 且「重新执行」可点。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, clickButton, typeInDock, openDock, attachOnFailure, shot, startMockAI, startSearchMock, killPid } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, clickButton, typeInDock, openDock, attachOnFailure, shot, startMockAI, startSearchMock, killPid } from './helpers'
 
 const PORT_A = 9409
 const PORT_B = 9410
@@ -20,11 +20,10 @@ test('强杀后重启：文档/会话历史恢复，research 清扫可重执行'
   await sleep(1300)
   fs.writeFileSync(`${VAULT}/pages/重启后应打开.md`, '# 重启后应打开\n\n强杀重启之后，打开库应当回到这篇文档。\n')
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, {
+  seedAi(home, {
     base_url: `http://127.0.0.1:${AI_PORT}/v1`,
     chat_model: 'mock-chat',
     embed_model: 'mock-embed',
-    offline: false,
     research: { provider: 'tavily', max_sub_questions: 5, max_sources: 10, tavily_base_url: `http://127.0.0.1:${SEARCH_PORT}`, brave_base_url: '' },
   })
 

@@ -104,13 +104,15 @@ export function RunPanel({ root, project, tasks, taskId, onTaskIdChange, onChang
         return
       }
       const st = await backend.aiStatus()
-      const relay: RelayRuntime = relayRuntime(st.chat_model, st.base_url, st.api_protocol, { error: null })
+      const relayState = { error: null as string | null }
+      const relay: RelayRuntime = relayRuntime(st.chat_model, st.base_url, st.api_protocol, relayState)
       const output = await executeRun({
         root,
         run: approved,
         turn: runChatTurn,
         model: relay.model,
         streamFn: relay.streamFn,
+        state: relayState,
         prepare: (r, question): Promise<ChatPrepare> =>
           invoke('ai_chat_prepare_authed', { root: r, question, citeContext: null, skillId: null, citeTitles: [] }),
         invokeTool: (server, tool, args) =>

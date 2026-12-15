@@ -5,7 +5,7 @@
 // ③缺失双链 → 沿既有「可创建提示」不回归。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, clickButton, typeInChat, chatSend, paneVisible, attachOnFailure, shot, startMockAI } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, clickButton, typeInChat, chatSend, paneVisible, attachOnFailure, shot, startMockAI } from './helpers'
 
 const PORT = 9428
 const AI_PORT = 18628
@@ -30,7 +30,7 @@ test('s21 链接落点：双链 pill 开当前窗格笔记 tab；网页链接走
   // 最后写入 = 启动默认打开这篇：保证「索引原理」初始不在标签条里，双链 pill 才是新开 tab
   fs.writeFileSync(`${VAULT}/pages/主页.md`, '# 主页\n\n启动默认打开的笔记。\n')
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv } = await startMockAI(AI_PORT, { chatAnswers: [ANSWER] })
   const app = await launchApp(PORT, home, userdata)

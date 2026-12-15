@@ -8,14 +8,14 @@
  * Ctrl+\ 切换知识库仍可持久化（settings.mode 字段保留，只是不再有设置行）。
  */
 export const SETTINGS_GROUPS = [
-  { key: 'appearance', label: '外观' },
-  // T-114 最终裁定 + T-118 设置收口（2026-12-15）：AI 区块更名「智能体」——模型对接/研究搜索/MCP/技能 + 区块内智能体小节
-  { key: 'ai', label: '智能体' },
+  // T-129①（2026-12-15 负责人指定顺序）：账号、智能体、快捷键、文件与链接、外观、编辑器、插件、关于——纯数组重排，组 key 不变
   { key: 'account', label: '账号' },
-  { key: 'plugins', label: '插件' },
-  { key: 'editor', label: '编辑器' },
-  { key: 'files', label: '文件与链接' },
+  { key: 'ai', label: '智能体' },
   { key: 'shortcuts', label: '快捷键' },
+  { key: 'files', label: '文件与链接' },
+  { key: 'appearance', label: '外观' },
+  { key: 'editor', label: '编辑器' },
+  { key: 'plugins', label: '插件' },
   { key: 'about', label: '关于' },
 ] as const
 
@@ -23,7 +23,8 @@ export type GroupKey = (typeof SETTINGS_GROUPS)[number]['key']
 
 /** AI 组的顶栏页签（六项打磨 2026-12-06）：四子节原样挂载，页签态不持久化（每次打开默认第一签） */
 export const AI_TABS = [
-  { key: 'models', label: '模型对接' },
+  // T-129②：显示名「模型对接」→「智能体配置」；key 'models' 与深链契约不变（openSettings('ai','models')）
+  { key: 'models', label: '智能体配置' },
   { key: 'research', label: '研究搜索' },
   { key: 'mcp', label: 'MCP' },
   { key: 'skills', label: '技能' },

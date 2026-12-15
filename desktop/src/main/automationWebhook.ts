@@ -12,6 +12,13 @@ export function readLastVault(novaHome: string): string {
     return ''
   }
 }
+/** T-115 多窗口：nova-asset 回源根按请求窗解析——loopback 的 webRequest 打窗标 __nova_w=<webContentsId>，
+ * serve() 据标取该窗 nova:vault-root 上报的库根；找不到窗（无标记 / 窗已关 / 非法标记）回落
+ * last_vault，单窗行为与 Tauri 协议期不变。Rust 授权形状不变（root 仍必在授权名单内）。 */
+export function assetVaultRoot(roots: Map<number, string>, marker: string | null, novaHome: string): string {
+  const wcId = Number(marker)
+  return (wcId > 0 && roots.get(wcId)) || readLastVault(novaHome)
+}
 /**
  * T-58 Webhook 外部事件源（沿剪藏 T-74 的 loopback+token 口径）：
  * 仅绑 127.0.0.1 + 随机端口（不跨机暴露）；token 只查存在性，常量时间比对在 Rust

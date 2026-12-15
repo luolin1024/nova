@@ -3,7 +3,7 @@
 // 运行：cd app && node node_modules/playwright/cli.js test --config ../verify/e2e/playwright.config.ts probe-s11-close
 import fs from 'node:fs'
 import { test } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, clickButton, sleep } from '../e2e/helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, clickButton, sleep } from '../e2e/helpers'
 
 const PORT = 9414
 
@@ -14,7 +14,7 @@ test('probe s11 view close instant', async ({}, testInfo) => {
   fs.mkdirSync(`${VAULT}/pages`, { recursive: true })
   fs.writeFileSync(`${VAULT}/pages/网关联调种子.md`, '# 网关联调种子\n\n网关联调的种子笔记。\n')
   writeHomeConfig(home, VAULT)
-  fs.writeFileSync(`${home}/ai.json`, JSON.stringify({ base_url: 'http://127.0.0.1:18698/v1', chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false }))
+  seedAi(home, { base_url: 'http://127.0.0.1:18698/v1', chat_model: 'mock-chat', embed_model: 'mock-embed' })
   const app = await launchApp(PORT, home, userdata)
   const page = app.page
   try {

@@ -670,13 +670,13 @@ export const FileTree = memo(function FileTree({
   }
 
   /** 返回 null = 改名成功；否则是给行内输入框看的错误 */
-  const submitRename = async (path: string, raw: string): Promise<string | null> => {
+  const submitRename = async (path: string, raw: string, kind: 'dir' | 'file'): Promise<string | null> => {
     const name = raw.trim()
     if (!name) return '名称不能为空'
     if (/[\\/]/.test(name) || name === '.' || name === '..') return '名称不能包含 / 或 ..'
-    const file = /\.md$/i.test(name) ? name : `${name}.md`
+    const file = kind === 'dir' || /\.md$/i.test(name) ? name : `${name}.md`
     const next = dirname(path) ? `${dirname(path)}/${file}` : file
-    if (next !== path && paths.has(next)) return '同一目录下已有同名笔记'
+    if (next !== path && paths.has(next)) return '同一目录下已有同名项'
     try {
       await onRename(path, next)
     } catch (e) {
@@ -874,7 +874,7 @@ export const FileTree = memo(function FileTree({
                 <div className="min-w-0 flex-1 py-0.5 pr-1" style={{ paddingLeft: pad + 20 }}>
                   <RenameInput
                     initial={stem(node.name)}
-                    onSubmit={value => submitRename(node.path, value)}
+                    onSubmit={value => submitRename(node.path, value, node.kind)}
                     onDone={() => setRenaming(null)}
                   />
                 </div>

@@ -75,6 +75,7 @@ import {
   openPath,
   openPathFromOs,
   openPluginPanel,
+  onWebAdopt,
   onWebState,
   openToolTab,
   openSplit,
@@ -156,7 +157,7 @@ import { MarkdownEditor, queueSearchGoto, setAssetRoot, type AiWriteKind } from 
 import { Ribbon } from './components/Ribbon'
 import { SearchDialog } from './components/SearchDialog'
 import { SettingsDialog } from './components/SettingsDialog'
-import type { GroupKey } from './lib/settingsGroups'
+import type { AiTabKey, GroupKey } from './lib/settingsGroups'
 import { SplitPane } from './components/SplitPane'
 import { StatusBar } from './components/StatusBar'
 import { aiWritePrompt } from './lib/aiWrite'
@@ -540,6 +541,7 @@ function Shell() {
       // S15①：索引带 message（如「N 个文件不是 UTF-8，已跳过」）时轻提示一次；store 的 onIndexDone 不管 message
       unsubs.push(await onVaultEvent('vault-index-done', p => p.message && toast(p.message)))
       unsubs.push(await backend.onWebState(onWebState))
+      unsubs.push(await backend.onWebAdopt(onWebAdopt))
       unsubs.push(await backend.onWebToast(toast))
       // 消息通道（T-107 A1）：渠道入站消息 → 现有对话环跑 AI → 回复发回渠道（串行队列在 messaging.ts）
       unsubs.push(await subscribeInbound())
@@ -707,16 +709,19 @@ function Shell() {
   // ---------- 云同步角标（B12 / `23` §9）：仅启用云同步时占位；失败与冲突点击直达设置的云同步区 ----------
   const cloudStatus = useSyncExternalStore(subscribeCloudStatus, getCloudStatus)
   const [settingsGroup, setSettingsGroup] = useState<GroupKey | undefined>(undefined)
+  /** AI 组深链的初始页签（T-128：失败卡 [去配置] 直达智能体配置/研究搜索子页签）；无深链 = undefined（默认第一签） */
+  const [settingsAiTab, setSettingsAiTab] = useState<AiTabKey | undefined>(undefined)
   const openSettings = useCallback(
-    (group?: GroupKey) => {
+    (group?: GroupKey, tab?: AiTabKey) => {
       setSettingsGroup(group)
+      setSettingsAiTab(tab)
       if (!s.settingsOpen) toggle('settingsOpen')
     },
     [s.settingsOpen],
   )
   const cloudChip = root && cloudEnabled ? cloudStatus : null
   /** 命令面板的 useMemo 不追设置开合：经 ref 取最新的 openSettings */
-  const openSettingsRef = useRef<(group?: GroupKey) => void>(() => {})
+  const openSettingsRef = useRef<(group?: GroupKey, tab?: AiTabKey) => void>(() => {})
   openSettingsRef.current = openSettings
 
   // ---------- 快捷键（`23` §7.2 注册表）：键位 = 默认 + settings.shortcuts 的用户覆盖，改键即时生效 ----------
@@ -1298,7 +1303,7 @@ function Shell() {
               onRemoveCitation={removeCitation}
               metas={s.metas}
               onOpenConversation={id => root && openConversation(root, id)}
-              onOpenSettings={() => openSettings('ai')}
+              onOpenSettings={tab => openSettings('ai', tab)}
             />
           ) : tool ? (
             /* 其余贡献视图（projects…）：官方插件视图注册表挂载；停用插件 = 标签随之摘除（store.setPluginEnabled） */
@@ -1640,7 +1645,7 @@ function Shell() {
                       onRemoveCitation={removeCitation}
                       metas={s.metas}
                       onOpenConversation={id => openConversation(root, id)}
-                      onOpenSettings={() => openSettings('ai')}
+                      onOpenSettings={tab => openSettings('ai', tab)}
                     />
                   </div>
                 </div>
@@ -1804,7 +1809,7 @@ function Shell() {
             onRemoveCitation={removeCitation}
             metas={s.metas}
             onOpenConversation={id => root && openConversation(root, id)}
-            onOpenSettings={() => openSettings('ai')}
+            onOpenSettings={tab => openSettings('ai', tab)}
           />
         </div>
       )}
@@ -1868,7 +1873,7 @@ function Shell() {
           })
         }}
       />
-      <SettingsDialog open={s.settingsOpen} settings={s.settings} initialGroup={settingsGroup} onClose={() => toggle('settingsOpen')} onSave={saveSettings} root={root} />
+      <SettingsDialog open={s.settingsOpen} settings={s.settings} initialGroup={settingsGroup} initialAiTab={settingsAiTab} onClose={() => toggle('settingsOpen')} onSave={saveSettings} root={root} />
 
       {/* T-54 全局运行坞：运行中 agent 任务右下角悬浮（任意界面可见，不遮挡正文）；
           点状态块 → 打开 AI 标签页并聚焦对应运行卡。

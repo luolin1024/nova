@@ -3,6 +3,7 @@
 // 打磨五波 2026-12-04 重组：AI 一个菜单（模型对接/MCP/技能三子节）、网页并入文件与链接、云同步并入账号。
 // T-116（2026-12-14）：「隐私」并入「关于」（遥测两开关随关于页「数据与隐私」小节），目录 9 项 → 8 项。
 // T-114 最终裁定 + T-118 设置收口（2026-12-15）：AI 区块更名「智能体」，智能体配置为其内一节（模型配置下方）。
+// T-129（2026-12-15）：分组顺序 = 账号、智能体、快捷键、文件与链接、外观、编辑器、插件、关于；子页签「模型对接」更名「智能体配置」（key 不变）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AI_TABS, SETTINGS_GROUPS } from './settingsGroups.ts'
@@ -30,7 +31,20 @@ test('设置重组（打磨五波）：MCP/技能并进 AI 菜单、网页并入
   assert.ok(keys.includes('plugins') && keys.includes('files') && keys.includes('account'), '保留插件/文件与链接/账号目录项')
 })
 
-test('AI 组顶栏页签（六项打磨 2026-12-06）：恰四签、顺序=模型对接/研究搜索/MCP/技能', () => {
+test('AI 组顶栏页签（六项打磨 2026-12-06）：恰四签、顺序=智能体配置/研究搜索/MCP/技能（T-129② 更名，key 不变）', () => {
   assert.deepEqual(AI_TABS.map(t => t.key), ['models', 'research', 'mcp', 'skills'])
-  assert.deepEqual(AI_TABS.map(t => t.label), ['模型对接', '研究搜索', 'MCP', '技能'])
+  assert.deepEqual(AI_TABS.map(t => t.label), ['智能体配置', '研究搜索', 'MCP', '技能'])
+})
+
+test('设置组顺序（T-129① 负责人指定）：账号、智能体、快捷键、文件与链接、外观、编辑器、插件、关于', () => {
+  assert.deepEqual(SETTINGS_GROUPS.map(g => g.key), [
+    'account',
+    'ai',
+    'shortcuts',
+    'files',
+    'appearance',
+    'editor',
+    'plugins',
+    'about',
+  ])
 })

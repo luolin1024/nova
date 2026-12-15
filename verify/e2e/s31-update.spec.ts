@@ -5,7 +5,7 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep } from './helpers'
 
 const AI_PORT = 18631
 const DEAD_PORT = 1
@@ -31,7 +31,7 @@ async function expectUpToDate(page: import('@playwright/test').Page) {
 async function launchWith(endpoint: string) {
   const { home, userdata, dir } = stage('s31')
   writeHomeConfig(home, `${dir}/vault`)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
   const app = await launchApp(9431, home, userdata, { NOVA_UPDATE_ENDPOINT: endpoint })
   await until(app.page, `!!document.querySelector('[aria-label="工作模式"]')`, 60000, 500)
   await dismissConsent(app.page)

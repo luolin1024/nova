@@ -6,7 +6,7 @@
 // ④关闭会话（删除）后经列表重开消息完整（ai_messages 重建）。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, clickButton, typeInChat, chatSend, dockVisible, attachOnFailure, shot, startMockAI } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, clickButton, typeInChat, chatSend, dockVisible, attachOnFailure, shot, startMockAI } from './helpers'
 
 const PORT_A = 9424
 const PORT_B = 9425
@@ -25,7 +25,7 @@ test('s20a AI 会话模式：入口/空态/无坞；多会话并行：A 流式�
   fs.mkdirSync(`${VAULT}/pages`, { recursive: true })
   fs.writeFileSync(`${VAULT}/pages/索引原理.md`, '# 索引原理\n\n增量索引只重算变化的文件。\n')
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT_A}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT_A}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv, log } = await startMockAI(AI_PORT_A, { chatAnswers: [ANSWER_A, ANSWER_B], streamDelay: 45 })
   const app = await launchApp(PORT_A, home, userdata)
@@ -103,7 +103,7 @@ test('s20b 双表面同源：坞发消息切 AI 会话模式同会话可见（�
   await sleep(1200)
   fs.writeFileSync(`${VAULT}/pages/主页.md`, '# 主页\n\n启动默认打开的笔记。\n')
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT_B}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT_B}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv } = await startMockAI(AI_PORT_B, {
     chatAnswers: ['第一轮回答。', '坞里发出的同源回答。'.repeat(80)],

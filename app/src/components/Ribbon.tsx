@@ -97,6 +97,9 @@ function ModeButton({
 export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSettings, vaultMenuOpen, onVaultMenu, root, recent, onOpenVault, onPickVault, className }: Props) {
   /** 展开宽栏（≈160px 级）：默认展开；开合选择持久化（RAIL_WIDE_KEY 镜像），重启记住 */
   const [wide, setWide] = useState(readRailWide)
+  // W4（负责人 2026-12-15）：核心主页钉在栏首——logo 正下方、知识库上方；其余贡献照旧在四模式后
+  const home = contributions.find(c => c.pluginId === null && c.view === 'home')
+  const rest = home ? contributions.filter(c => c !== home) : contributions
   return (
     <nav
       aria-label="工作模式"
@@ -128,6 +131,20 @@ export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSetti
         <img src="/logo-pc端.png" alt="" draggable={false} className="h-6 w-auto flex-none" />
         {wide && <span className="min-w-0 truncate text-small font-medium text-muted">Nova</span>}
       </button>
+      {home && (
+        <ModeButton
+          wide={wide}
+          on={activeTool === home.view}
+          label={home.label ?? home.view}
+          onClick={() => (isPanelContribution(home) ? openPluginPanel(home.pluginId!) : onTool(home.view))}
+        >
+          {CONTRIBUTION_ICONS[home.icon ?? ''] ?? (
+            <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 2.5l5.5 4.2-2.1 6.8H4.6L2.5 6.7z" />
+            </svg>
+          )}
+        </ModeButton>
+      )}
       <ModeButton wide={wide} on={activeTool === null} label="知识库" onClick={onKnowledge}>
         {/* 知识库图标 = 知识库.svg（app/public，负责人供图）原样内联；fill 走 currentColor 适配深色/高亮态 */}
         <svg className="nova-icon" viewBox="0 0 1024 1024" style={{ fill: 'currentColor', stroke: 'none' }} aria-hidden="true">
@@ -165,8 +182,8 @@ export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSetti
 
       {/* 贡献区（贡献点 v0 + T-122 沙箱直达）：与四模式同级；官方/核心 = 开工具标签，沙箱贡献 = 开插件抽屉（停用/卸载即消失）；
           图标键取 manifest 声明，未注册的键回落品牌点阵 */}
-      {contributions.length > 0 && <div className="my-1 h-px w-6.5 bg-line" aria-hidden="true" />}
-      {contributions.map(c => (
+      {rest.length > 0 && <div className="my-1 h-px w-6.5 bg-line" aria-hidden="true" />}
+      {rest.map(c => (
         <ModeButton
           key={c.view}
           wide={wide}

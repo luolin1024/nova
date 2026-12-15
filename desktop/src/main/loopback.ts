@@ -1,5 +1,5 @@
-import { readLastVault } from './automationWebhook.ts'
-import { app } from 'electron'
+import { assetVaultRoot } from './automationWebhook.ts'
+import { app, ipcMain, session } from 'electron'
 import http from 'node:http'
 import type { Sidecar } from './sidecar'
 
@@ -11,6 +11,11 @@ import type { Sidecar } from './sidecar'
  * canonicalize 全在 Rust 安全面。**不能重定向**——assets.ts 的 ASSET_ORIGIN 字节一致是
  * 图片落盘还原（序列化 stripAssetUrls）合同，URL 形态必须与 Tauri 协议期逐字节一致。
  * 响应头沿 Tauri register_uri_scheme_protocol：asset 60s 缓存，plugin 封锁型 CSP + no-store。
+ *
+ * T-115 多窗口：nova-asset 回源根按请求窗解析——webRequest 在网络层给该窗请求追打
+ * `__nova_w=<webContentsId>` 窗标，serve() 据标取该窗 nova:vault-root 上报的库根；找不到窗
+ * （无标 / 窗未登记）回落 last_vault，单窗行为不变。打标只发生在在途请求的线上 URL，
+ * DOM/序列化里的 URL 形状不受影响（stripAssetUrls 合同不破），Rust 面仍收 {root, path}。
  */
 
 interface PluginServe {
@@ -33,9 +38,33 @@ export interface Loopback {
   close(): void
 }
 
+/** asset 请求的窗标参数名与 webRequest 过滤器（renderer 生成的 URL 不含窗标，打标在发请求时追加） */
+const WINDOW_MARKER = '__nova_w'
+const ASSET_URL_FILTER = { urls: ['http://nova-asset.localhost/*'] }
+
 export function startLoopback(sidecar: Sidecar, novaHome: string): Loopback {
   let port = 0
   let switchApplied = false
+  // T-115：webContentsId → 该窗当前库根（nova:vault-root 同频道第二监听；index.ts 的窗口态不外泄）
+  const roots = new Map<number, string>()
+  const onVaultRoot = (event: Electron.IpcMainEvent, root: unknown): void => {
+    if (typeof root === 'string' && root) roots.set(event.sender.id, root)
+    else roots.delete(event.sender.id)
+  }
+  ipcMain.on('nova:vault-root', onVaultRoot)
+  // 窗标只追打在已登记库根的窗的请求上；重定向会再次进入本钩子，带标 URL 直行（无循环）
+  const stampWindow = (details: Electron.OnBeforeRequestListenerDetails, callback: (response: { redirectURL?: string }) => void): void => {
+    const wcId = details.webContentsId
+    if (wcId && roots.has(wcId) && !details.url.includes(`${WINDOW_MARKER}=`)) {
+      callback({ redirectURL: `${details.url}${details.url.includes('?') ? '&' : '?'}${WINDOW_MARKER}=${wcId}` })
+      return
+    }
+    callback({})
+  }
+  // session 就绪于 app ready（startLoopback 在模块期执行）；窗口本就 ready 后才有请求，时序无缺口
+  void app.whenReady().then(() => {
+    session.defaultSession.webRequest.onBeforeRequest(ASSET_URL_FILTER, (details, callback) => stampWindow(details, callback))
+  })
   const applySwitch = (): void => {
     if (switchApplied || !port) return
     switchApplied = true
@@ -45,21 +74,30 @@ export function startLoopback(sidecar: Sidecar, novaHome: string): Loopback {
     app.commandLine.appendSwitch('host-resolver-rules', prev ? `${prev},${maps}` : maps)
   }
   const server = http.createServer((req, res) => {
-    void serve(sidecar, novaHome, req, res)
+    void serve(sidecar, novaHome, roots, req, res)
   })
-  const ready = new Promise<number>((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address()
-      // listen('127.0.0.1') 的 address() 只会是 TCP 地址对象（null = 未监听，不发生于此回调）
-      if (addr && typeof addr === 'object') port = addr.port
-      applySwitch()
-      resolve(port)
-    })
+  const { promise: ready, resolve: readyResolve } = Promise.withResolvers<number>()
+  server.listen(0, '127.0.0.1', () => {
+    const addr = server.address()
+    // listen('127.0.0.1') 的 address() 只会是 TCP 地址对象（null = 未监听，不发生于此回调）
+    if (addr && typeof addr === 'object') port = addr.port
+    applySwitch()
+    readyResolve(port)
   })
-  return { get port() { return port }, ready, close: () => server.close() }
+  return {
+    get port() { return port },
+    ready,
+    close: () => {
+      server.close()
+      ipcMain.off('nova:vault-root', onVaultRoot)
+      void app.whenReady().then(() => {
+        session.defaultSession.webRequest.onBeforeRequest(ASSET_URL_FILTER, null)
+      })
+    },
+  }
 }
 
-async function serve(sidecar: Sidecar, novaHome: string, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+async function serve(sidecar: Sidecar, novaHome: string, roots: Map<number, string>, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const host = String(req.headers.host ?? '').split(':')[0] ?? ''
   const raw = (req.url ?? '/').split('?')[0] ?? '/'
   try {
@@ -76,10 +114,13 @@ async function serve(sidecar: Sidecar, novaHome: string, req: http.IncomingMessa
       return
     }
     if (host === 'nova-asset.localhost') {
-      // root 与 Tauri 协议处理器同源：设置里的 last_vault（只由 remember_vault 写入、必在授权历史名单）
-      const root = readLastVault(novaHome)
-      const r = assetServeOf(await sidecar.invoke('__asset_serve', { root, path: decodePath(raw) }))
+      const u = new URL(req.url ?? '/', 'http://nova-asset.localhost')
+      // root 与 Tauri 协议处理器同源：多窗按窗解析（窗标 → 该窗 nova:vault-root 上报的库根），单窗回落 last_vault
+      const root = assetVaultRoot(roots, u.searchParams.get(WINDOW_MARKER), novaHome)
+      const r = assetServeOf(await sidecar.invoke('__asset_serve', { root, path: decodePath(u.pathname) }))
       if (!r) throw new Error('asset serve 响应形状不对')
+      // Tauri 协议期同款响应头：Rust 算好的 mime 直用 + asset 60s 私有缓存（不嗅探、不每次重绘回源）
+      res.writeHead(200, { 'Content-Type': r.mime, 'Cache-Control': 'private, max-age=60' })
       res.end(Buffer.from(r.content, 'base64'))
       return
     }

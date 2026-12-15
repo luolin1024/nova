@@ -5,7 +5,7 @@
 // ④外部链接缺省 = 应用内浏览器标签（阶段 1 裁定缺省 browser，决策日志 dest=browser）
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep } from './helpers'
 
 const PORT = 9430
 const AI_PORT = 18630
@@ -25,7 +25,7 @@ test('s30 图片菜单四项 + image_dir 持久化 + 外链缺省浏览器标签
   fs.writeFileSync(`${VAULT}/pages/图.md`, `# 图\n\n![](attachments/${IMG})\n`)
   fs.writeFileSync(`${VAULT}/pages/链.md`, `# 链\n\n[官网](https://example.com/s30-docs)\n`)
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
   const app = await launchApp(PORT, home, userdata)
   const page = app.page
   try {

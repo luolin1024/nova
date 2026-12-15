@@ -16,7 +16,7 @@ export interface SidecarDeps {
   args: string[]
   /** 传给 sidecar 的完整环境（含 NOVA_HOME / NOVA_CORE_ALLOW_ROOT） */
   env: NodeJS.ProcessEnv
-  /** 请求静默超时毫秒（该请求的响应或任一流式事件都会续期）；0 = 关闭 */
+  /** 请求总时长超时毫秒（响应收敛即止；流式事件命中即滚动续期，慢推理不被硬砍）；0 = 关闭 */
   timeoutMs: number
   /** sidecar 全局事件（vault-index-progress / doc.saved / automation-event 等）→ 事件总线 */
   onEvent(event: string, payload: unknown): void
@@ -27,6 +27,8 @@ export interface SidecarDeps {
 }
 
 interface Pending {
+  /** 请求序号（流式滚动续期重设 timer 时定位自己） */
+  id: number
   resolve(value: unknown): void
   reject(error: unknown): void
   timer: NodeJS.Timeout | undefined
@@ -61,7 +63,7 @@ export function mapError(err: SidecarErr): unknown {
 /**
  * nova-core sidecar 生命周期 + stdio 行协议会话：
  * spawn（NOVA_CORE_CMD 可配）→ 行解析（protocol.ts，dispatch.rs 合同）→
- * 请求关联/静默超时 → 流事件路由（ai-stream/ai-relay → 在途请求的 Channel 回调）→
+ * 请求关联/总时长超时（流式滚动续期）→ 流事件路由（ai-stream/ai-relay → 在途请求的 Channel 回调）→
  * 崩溃重启（退避 + 连续崩溃熔断）。
  */
 export class Sidecar {
@@ -90,6 +92,7 @@ export class Sidecar {
     const id = ++this.seq
     const { promise, resolve, reject } = Promise.withResolvers<unknown>()
     const p: Pending = {
+      id,
       resolve,
       reject,
       timer: undefined,
@@ -142,6 +145,11 @@ export class Sidecar {
       this.failPending(new Error(`NOVA_CORE_CMD=${this.deps.cmd} 不可执行：${e.message}`))
       this.deps.onStatus('down', e.message)
     })
+    // 崩溃瞬间在途 invoke 的写/读收 EPIPE：pipe 流无 'error' 监听 = 未捕获异常击穿主进程
+    // （全窗口齐灭）。spawn 只注册了 child.on('error')，三条 pipe 各挂兜底：记日志不抛。
+    for (const name of ['stdin', 'stdout', 'stderr'] as const) {
+      child[name].on('error', (e: Error) => process.stderr.write(`[nova-core:${name}] ${e.message}\n`))
+    }
     const rl = createInterface({ input: child.stdout })
     rl.on('line', (line) => this.onLine(line))
     child.stderr.on('data', (chunk: Buffer) => process.stderr.write(`[nova-core:stderr] ${chunk}`))
@@ -172,14 +180,24 @@ export class Sidecar {
     process.stderr.write(`[nova-core] 未识别 stdout 行：${msg.raw}\n`)
   }
 
-  /** 流事件 → 同方法同键的在途请求（并发双流互不串行，缺口①）。false = 非流事件或无匹配（未投递） */
+  /** 流事件 → 同方法同键的在途请求（并发双流互不串行，缺口①）。false = 非流事件或无匹配（走事件总线） */
   private routeStream(event: string, payload: unknown): boolean {
     const active = pickStreamTarget(this.pending.values(), event, payload)
-    if (!active || !active.cbids.length) return false // 流不该出现在无请求时：丢弃
+    if (!active) return false
+    this.renew(active) // 流式命中 = 请求在推进：总时长滚动续期（慢推理 > NOVA_CORE_TIMEOUT_MS 不再被硬砍）
+    // 无 Channel 的流请求：续期照走；流增量不落全局总线（旧实现 false 会把它误投 onEvent）
+    if (!active.cbids.length) return true
     const wc = this.deps.channelTarget()
     if (!wc) return true
     wc.send('__nova:callback', active.cbids[0], { index: active.streamIndex++, message: payload })
     return true
+  }
+
+  /** 总时长 timer 滚动续期；收敛路径（response / timeout / failPending）仍 clearTimeout */
+  private renew(p: Pending): void {
+    if (this.deps.timeoutMs <= 0) return
+    clearTimeout(p.timer)
+    p.timer = setTimeout(() => this.timeout(p.id), this.deps.timeoutMs)
   }
 
   /** 请求收敛时补发 Channel 收尾（{index,end}），renderer 侧 api Channel 不悬挂 */
@@ -193,7 +211,7 @@ export class Sidecar {
     if (!p) return
     this.pending.delete(id)
     this.endStream(p)
-    p.reject(new Error(`nova-core 请求超时：${this.deps.timeoutMs}ms 无响应（可用 NOVA_CORE_TIMEOUT_MS 调整，0 关闭）`))
+    p.reject(new Error(`nova-core 请求超时：${this.deps.timeoutMs}ms 无响应或流式停滞（可用 NOVA_CORE_TIMEOUT_MS 调整，0 关闭）`))
   }
 
   private failPending(error: unknown): void {
@@ -227,7 +245,8 @@ export class Sidecar {
   }
 
   private write(line: string): void {
-    if (!this.child) return
+    // 写前查 writable：进程已死/流已毁不再入队；竞态窗口内的 EPIPE 由 spawn 时的 'error' 兜底记日志
+    if (!this.child?.stdin.writable) return
     this.child.stdin.write(line + '\n')
   }
 }

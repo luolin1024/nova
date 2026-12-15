@@ -297,6 +297,9 @@ export interface ChatTurnDeps {
   save(payload: ChatSavePayload): Promise<number | null>
   model: Model<RelayApiName>
   streamFn: RelayRuntime['streamFn']
+  /** 中继归因错误（relayFetch 写入的同一个对象）：turn 失败时优先于 pi 的 SDK 原文（401 原始 JSON 等）。
+   *  必须与 relayRuntime 收到的 state 是同一个引用——两个对象会让归因永远落空（W1Fix3 AC7b） */
+  state: { error: string | null }
   signal?: AbortSignal
   /** 本轮的用量（assistant 消息的 usage；每轮一条）。Orchestrator 落 agent_runs.tokens_* 用 */
   on_usage?: (input: number, output: number) => void
@@ -333,7 +336,6 @@ export interface ChatTurnInput {
  */
 export async function runChatTurn(input: ChatTurnInput, deps: ChatTurnDeps): Promise<number | null> {
   const { onEvent } = input
-  const state = { error: null as string | null }
   let prep: ChatPrepare
   try {
     prep = await deps.prepare(input.root, input.question, input.citeContext, input.skillId, input.skillParams ?? null, input.citeTitles)
@@ -411,7 +413,9 @@ export async function runChatTurn(input: ChatTurnInput, deps: ChatTurnDeps): Pro
 
   const done = final as { stopReason: string; errorMessage?: string } | null
   if (done?.stopReason === 'error') {
-    onEvent({ type: 'error', message: state.error ?? done.errorMessage ?? '模型服务调用失败' })
+    // 优先中继归因文案（「模型调用失败：<连接名>：详情」，失败卡由此识别）；中继没写（非 HTTP 层失败）
+    // 才退 pi SDK 的原文（官方 SDK 会把响应体拼成「401 {json}」单行，直接展示不可读）
+    onEvent({ type: 'error', message: deps.state.error ?? done.errorMessage ?? '模型调用失败' })
   } else if (done?.stopReason !== 'aborted') {
     // 取消不是错误：已收到的内容照常保留（AI-09），不发 done
     onEvent({ type: 'done' })
@@ -477,7 +481,7 @@ export async function complete(opts: CompleteOptions): Promise<string> {
     }
     const final = await events.result()
     if (final.stopReason === 'error') {
-      throw new Error(state.error ?? final.errorMessage ?? '研究服务调用失败')
+      throw new Error(state.error ?? final.errorMessage ?? '模型调用失败')
     }
     if (final.stopReason === 'aborted') {
       throw new DOMException('已停止', 'AbortError')
@@ -516,6 +520,7 @@ export async function chat(input: ChatTurnInput & { runKey: number; chatModel: s
   const runtime = relayRuntime(input.chatModel, input.baseUrl, input.protocol, state, input.thinking ?? 'off', input.profileId)
   try {
     return await runChatTurn(input, {
+      state,
       prepare: (root, question, citeContext, skillId, skillParams, citeTitles) =>
         invoke('ai_chat_prepare_authed', { root, question, citeContext, skillId, skillParams: skillParams ?? null, citeTitles }),
       invokeTool: (server, tool, args) =>

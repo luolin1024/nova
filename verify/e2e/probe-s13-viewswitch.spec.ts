@@ -4,7 +4,7 @@
 // 只排障，不作验收；复跑验证用正式 s13 spec。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, attachOnFailure, shot, startMockAI, OUT } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, attachOnFailure, shot, startMockAI, OUT } from './helpers'
 import path from 'node:path'
 
 const PORT = 9416
@@ -22,7 +22,7 @@ test('probe s13 视图切换挂点：学习计划生成中谁切走了视图', a
   expect(fs.existsSync(srcPdf), `s13 stage 真 PDF 在位：${srcPdf}`).toBeTruthy()
   fs.copyFileSync(srcPdf, `${VAULT}/docs/${BOOK}`)
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv, log } = await startMockAI(AI_PORT, { chatAnswer: '我先问你一个问题：这一章的开头例子说明了什么？说说你的理解。' })
   const app = await launchApp(PORT, home, userdata)

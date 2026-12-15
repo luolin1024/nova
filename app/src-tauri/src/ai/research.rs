@@ -592,7 +592,7 @@ pub fn engine_attempt(dir: &std::path::Path, engine: &str, settings: &ResearchSe
             }
             let request = crate::ai::relay::SearchRequest::Get { path: format!("/search?format=json&q={}", encode_query(query)) };
             let target = crate::ai::relay::SearchTarget { base_url: settings.searxng_url.clone(), key: String::new(), header: "" };
-            fetch_json_search(&target, &request)
+            fetch_json_search(&target, &request, "searxng")
         }
         "tavily" | "brave" => {
             let target = crate::ai::relay::search_target(dir, engine).map_err(|e| {
@@ -600,19 +600,19 @@ pub fn engine_attempt(dir: &std::path::Path, engine: &str, settings: &ResearchSe
                 if e.contains("密钥") { key_missing_notice(engine) } else { e }
             })?;
             let request = search_request_of(engine, query, max);
-            fetch_json_search(&target, &request)
+            fetch_json_search(&target, &request, engine)
         }
         other => Err(format!("未知的搜索引擎「{other}」")),
     }
 }
 
 /// 发请求 + 按 JSON 形状解析（tavily / brave / searxng 三家同构：results[].title/url/content）
-fn fetch_json_search(target: &crate::ai::relay::SearchTarget, request: &crate::ai::relay::SearchRequest) -> EngineAttempt {
+fn fetch_json_search(target: &crate::ai::relay::SearchTarget, request: &crate::ai::relay::SearchRequest, provider: &str) -> EngineAttempt {
     let (status, body) = crate::ai::relay::search_request(target, request)?;
     if status != 200 {
         return Err(search_error(status, &body));
     }
-    parse_search("tavily", &body)
+    parse_search(provider, &body)
 }
 
 /// DDG 专用 15s 读超时的 agent（best-effort 引擎不等共享 agent 的 120s）；

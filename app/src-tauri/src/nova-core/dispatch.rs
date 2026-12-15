@@ -443,6 +443,13 @@ fn read_note(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     to_value(notes::read_capped(&root, &path, max_bytes))
 }
 
+/// note_exists → notes::note_exists（任务回写孤儿判定的确定性存在直判）
+fn note_exists(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(notes::note_exists(&root, &param_str(p, "path")?))
+}
+
 /// save_note → notes::save_note（save_strict：expected_hash 必填，空串 = 新建语义；doc.saved 事件经桥）
 fn save_note(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
@@ -798,7 +805,9 @@ fn todo_set_state(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError>
         .get("done")
         .and_then(Value::as_bool)
         .ok_or_else(|| RpcError::invalid("缺少参数 done（布尔）"))?;
-    to_value(todo::set_state(app, &root, id, done))
+    // orphan（孤儿标记，T-128 契约）：shim 曾硬编码 false 丢参——删源后勾选的孤儿通道不可达（FuncTest AC8 五轮实证）
+    let orphan = p.get("orphan").and_then(Value::as_bool).unwrap_or(false);
+    to_value(todo::set_state(app, &root, id, done, orphan))
 }
 
 /// todo_delete → todo_delete
@@ -807,6 +816,20 @@ fn todo_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     authorize(app, &root)?;
     let id = param_i64(p, "id")?;
     to_value(todo::delete(app, &root, id))
+}
+
+/// todo_edit → todo::edit（T-130③：落库项 / 孤儿行的文本 / 到期 / 重复 / 四象限标记；
+/// 笔记未孤儿化行不认，随 .md 维护）。四象限拖拽与编辑卡保存都走这里（UIUX R3-1/2）
+fn todo_edit(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let id = param_i64(p, "id")?;
+    let text = param_str(p, "text")?;
+    let due = p.get("due").and_then(Value::as_str).unwrap_or("");
+    let recurrence = p.get("recurrence").and_then(Value::as_str).unwrap_or("");
+    let important = p.get("important").and_then(Value::as_bool).unwrap_or(false);
+    let urgent = p.get("urgent").and_then(Value::as_bool).unwrap_or(false);
+    to_value(todo::edit(app, &root, id, &text, due, recurrence, important, urgent))
 }
 
 // ---- Bots（T-52 最小版）----
@@ -2512,6 +2535,16 @@ fn ai_local_model_download(_app: &App, home: &Path, _p: &Value) -> Result<Value,
     }
 }
 
+/// ai_local_model_delete → local::delete（T-129②：删两文件；不存在即幂等成功），返回删后状态
+fn ai_local_model_delete(_app: &App, home: &Path, _p: &Value) -> Result<Value, RpcError> {
+    let models = home.join("models");
+    ai::local::delete(&models).map_err(|e| RpcError::business(e))?;
+    to_plain(ai::LocalModelStatus {
+        downloaded: ai::local::downloaded(&models),
+        total_bytes: ai::local::total_bytes(),
+    })
+}
+
 // ---- 壳内部命令（`__` 前缀：Electron main 专用，不经 renderer invoke 面） ----
 
 /// __grant_open：壳在原生对话框选库后登记一次性 open 凭据（Tauri 的 set_picked_root 对等，
@@ -2808,6 +2841,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("trash_clear", trash_clear);
     // 笔记读写
     put("read_note", read_note);
+    put("note_exists", note_exists);
     put("save_note", save_note);
     // 检索与图谱
     put("search", search);
@@ -2838,6 +2872,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("todo_list", todo_list);
     put("todo_create", todo_create);
     put("todo_set_state", todo_set_state);
+    put("todo_edit", todo_edit);
     put("todo_delete", todo_delete);
     // 反馈收口（T-106：无 root，凭据内置，载荷零采集）
     put("feedback_submit", feedback_submit);
@@ -3005,6 +3040,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     // 内置本地向量模型（真实现，不再壳依赖）
     put("ai_local_model_status", ai_local_model_status);
     put("ai_local_model_download", ai_local_model_download);
+    put("ai_local_model_delete", ai_local_model_delete);
     // 技能编排工作流（T-61：定义/执行/历史，库内 .nova/workflows/）
     // 壳依赖（明确错误码）
     put("pick_folder", shell_bound);
@@ -3833,6 +3869,81 @@ mod tests {
         );
     }
 
+    /// UIUX R3-1/2 回归（W4Fix5）：todo_edit 必须在命令面（漏注册 = 编辑卡保存与四象限拖拽
+    /// 全断，toast「未纳入本切片命令面」）；编辑后 todo_list 原样带回（round-trip 落库）
+    #[test]
+    fn todo_edit_registered_and_roundtrip() {
+        let dir = temp_dir("todo-edit-rig");
+        let app = build_vault(&dir);
+        let home = temp_dir("todo-edit-rig-home");
+        let root = root_of(&dir);
+        let response = call(
+            &app,
+            &home,
+            "todo_create",
+            json!({ "root": root, "text": "原文本", "due": "", "source": "manual" }),
+        );
+        let id = response["result"]["id"].as_i64().unwrap();
+        let response = call(
+            &app,
+            &home,
+            "todo_edit",
+            json!({ "root": root, "id": id, "text": "改过的文本", "due": "2026-12-20",
+                    "recurrence": "weekly:1", "important": true, "urgent": false }),
+        );
+        assert!(response["ok"].as_bool().unwrap(), "todo_edit 应在命令面：{:?}", response["err"]);
+        let response = call(&app, &home, "todo_list", json!({ "root": root, "limit": 50 }));
+        let row = response["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"].as_i64() == Some(id))
+            .expect("编辑目标仍在清单");
+        assert_eq!(row["text"], "改过的文本", "文本落库");
+        assert_eq!(row["due"], "2026-12-20", "到期落库");
+        assert_eq!(row["recurrence"], "weekly:1", "重复规则落库");
+        assert_eq!(row["important"], true, "重要落库");
+        assert_eq!(row["urgent"], false, "紧急落库");
+    }
+
+    /// UIUX R3-4 回归（W4Fix5）：命令面全链——新建笔记 → 保存含 `- [ ]` 的正文 → todo_list
+    /// 必须出现 source='note' 行（增量保存与全量扫描同一提取函数；此前实证「保存后 0 行」
+    /// 疑点在运行侧二进制，本锁把命令面链钉死在 HEAD）
+    #[test]
+    fn note_save_with_checkboxes_lands_todos() {
+        let dir = temp_dir("todo-note-rig");
+        let app = build_vault(&dir);
+        let home = temp_dir("todo-note-rig-home");
+        let root = root_of(&dir);
+        let response = call(
+            &app,
+            &home,
+            "create_note",
+            json!({ "root": root, "kind": "page" }),
+        );
+        let path = response["result"]["path"].as_str().unwrap().to_string();
+        // 前端同流程：先读回建好的文件拿 hash，再带着基线哈希保存（save_strict 冲突检测）
+        let response = call(&app, &home, "read_note", json!({ "root": root, "path": path }));
+        let hash = response["result"]["hash"].as_str().unwrap().to_string();
+        let response = call(
+            &app,
+            &home,
+            "save_note",
+            json!({ "root": root, "path": path, "content": "# 清单\n\n- [ ] 买牛奶 @2026-12-20\n- [x] 已办\n", "expected_hash": hash }),
+        );
+        assert!(response["ok"].as_bool().unwrap(), "保存应成功：{:?}", response["err"]);
+        let response = call(&app, &home, "todo_list", json!({ "root": root, "limit": 50 }));
+        let rows: Vec<&Value> = response["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["source"] == "note" && t["note_path"] == path.as_str())
+            .collect();
+        assert_eq!(rows.len(), 2, "增量保存的勾选行应落库：{:?}", response["result"]);
+        assert!(rows.iter().any(|t| t["text"] == "买牛奶" && t["due"] == "2026-12-20" && t["done"] == false));
+        assert!(rows.iter().any(|t| t["done"] == true));
+    }
+
     #[test]
     fn settings_roundtrip_through_temp_home() {
         let dir = temp_dir("settings-rig");
@@ -4145,5 +4256,53 @@ mod tests {
             .take_while(|l| l.trim() != "t")
             .map(str::to_string)
             .collect()
+    }
+
+    // ---------- T-130① 补跑待决：线上契约（AC10b 实证缺口） ----------
+
+    /// AC10b 回归锁（线上形状）：automation_catchup_pending 必须回 `{workflow_id, name}` 对象数组——
+    /// 元组会序列化成数组，前端 `{x.workflow_id, x.name}` 取值全 undefined，卡片任务名渲染为空
+    /// （截图实证「」在应用关闭期间到期）。扫描登记 → 线上查询 → 跳过清除，同一命令面全链。
+    #[test]
+    fn catchup_pending_wire_returns_named_objects() {
+        let dir = temp_dir("proto-catchup-wire");
+        let root = root_of(&dir);
+        let app = build_vault(&dir);
+        let home = temp_dir("proto-catchup-wire-home");
+        let wf = app
+            .db()
+            .with(&root, |c| -> Result<String, String> {
+                let id = app_lib::automation::create_workflow(c, &root, "重启巡检", serde_json::json!({
+                    "trigger": { "type": "schedule", "schedule": "1m" },
+                    "nodes": [
+                        { "id": "s1", "type": "schedule_trigger", "next": "a1" },
+                        { "id": "a1", "type": "agent_execute", "params": { "goal": "巡检", "runtime": "pi-sdk" }, "next": "" }
+                    ]
+                }))
+                .unwrap()
+                .id;
+                // T0 真触发过（锚点=该 schedule 运行 created_at，75s 前已到期=应用关闭期间错过）
+                c.execute(
+                    "INSERT INTO workflow_runs (id, vault_root, workflow_id, trigger_kind, event_id, state, created_at, updated_at)
+                     VALUES ('wrun-t0', ?1, ?2, 'schedule', '', 'completed', ?3, ?3)",
+                    rusqlite::params![root, id, app_lib::util::now_secs() - 75],
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(id)
+            })
+            .unwrap();
+        // 重启场景（App::new 即新进程语义）：启动扫描发现关闭期间到期 → 待决登记
+        app_lib::automation::catchup_scan(&app, &root);
+
+        let response = call(&app, &home, "automation_catchup_pending", json!({ "root": root }));
+        assert_eq!(response["ok"], true, "{response}");
+        let item = response["result"][0].clone();
+        assert_eq!(item["workflow_id"], wf.as_str(), "{response}");
+        assert_eq!(item["name"], "重启巡检", "{response}");
+
+        let skip = call(&app, &home, "automation_catchup_skip", json!({ "root": root, "workflow_id": wf }));
+        assert_eq!(skip["ok"], true, "{skip}");
+        let cleared = call(&app, &home, "automation_catchup_pending", json!({ "root": root }));
+        assert_eq!(cleared["result"], json!([]), "{cleared}");
     }
 }

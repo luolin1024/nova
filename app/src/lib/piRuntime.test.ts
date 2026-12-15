@@ -122,6 +122,7 @@ function harness(history: HistoryMessage[] = []): Harness {
           },
           model: MODEL,
           streamFn: fakeStreamFn(scripts),
+          state: { error: null },
           signal: overrides.signal,
         },
       )
@@ -204,6 +205,27 @@ test('模型错误映射 Error 事件（不吞进 done），且已收到的部�
   assert.equal(h.saves[0].answer, '先说到这', '取消/失败时收到多少留多少（AI-09）')
 })
 
+test('中继已归因错误优先于 SDK 原文（AC7b 回归）：state 同引用写「模型调用失败：<连接名>」时不落 401 原始 JSON', async () => {
+  // deps.state 必须是 relayFetch 写入的同一对象：中继归因文案优先于 pi SDK 的 401 原始 JSON，
+  // 失败卡（errorAction='model' → [重试][去完善配置]）由此识别。两处 state 脱钩时本用例先红
+  const state = { error: '模型调用失败：本地网关：Key 无效或没有权限（服务端返回：invalid x-api-key）：请检查设置里的 API Key' }
+  const events: AiEvent[] = []
+  await runChatTurn(
+    { root: '/v', question: '问', history: [], conversationId: null, citeContext: null, skillId: null, citeTitles: [], onEvent: e => events.push(e) },
+    {
+      prepare: async () => ({ hits: [], system_prompt: 's', user_content: 'u', tools: [], max_tool_rounds: 5, notices: [] }),
+      invokeTool: async () => '',
+      save: async () => null,
+      model: MODEL,
+      streamFn: fakeStreamFn([[{ fail: '401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}' }]]),
+      state,
+    },
+  )
+  const attributed = events.find(e => e.type === 'error') as { message: string }
+  assert.equal(attributed.message, state.error, '中继归因文案原样直达（不拼 401 原始 JSON）')
+  assert.ok(attributed.message.startsWith('模型调用失败'), '前缀供 errorAction 识别 model 失败卡')
+})
+
 test('取消：abort 后不发 done/error，部分内容照常落库', async () => {
   const controller = new AbortController()
   const events: AiEvent[] = []
@@ -234,6 +256,7 @@ test('取消：abort 后不发 done/error，部分内容照常落库', async () 
       },
       model: MODEL,
       streamFn: streamFn as never,
+      state: { error: null },
       signal: controller.signal,
     },
   )

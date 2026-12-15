@@ -8,7 +8,7 @@
 // ⑥重启恢复：知识库标签组还原（工具标签为会话态，重启后重开即现）。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, typeInChat, chatSend, attachOnFailure, shot, startMockAI, killPid } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, typeInChat, chatSend, attachOnFailure, shot, startMockAI, killPid } from './helpers'
 
 const PORT_A = 9432
 const PORT_B1 = 9433
@@ -35,7 +35,7 @@ test('s23a 模式矩阵 + AI 会话多会话并行 + 坞交接往返', async ({}
   await sleep(1200)
   fs.writeFileSync(`${VAULT}/pages/会议笔记.md`, NOTE)
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv, log } = await startMockAI(AI_PORT, {
     // 甲的回答拉长（1500 遍 ≈ 十几个视口高）：s23.1 滚动位断言需要真可滚动的会话流；streamDelay 调小保流式秒级完成
@@ -50,12 +50,12 @@ test('s23a 模式矩阵 + AI 会话多会话并行 + 坞交接往返', async ({}
 
     // ---- AC1：六钮 = 六种标签（统一标签页架构）：逐钮开标签、内容渲染、单实例 ----
     expect(await page.evaluate(`!!${modeBtn('知识库')}`), '模式栏在位（知识库）').toBeTruthy()
-    expect(await page.evaluate(`!!${modeBtn('AI助手')} && !!${modeBtn('工作流')}`), 'AI 会话与工作流入口在位').toBeTruthy()
+    expect(await page.evaluate(`!!${modeBtn('AI助手')} && !!${modeBtn('自动化')}`), 'AI 会话与工作流入口在位').toBeTruthy()
     const tabCount = () => `document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length`
     const tabOf = (label: string) => `[...document.querySelectorAll('[aria-label="主列标签"] [role="tab"]')].some(t => (t.textContent ?? '').trim() === '${label}')`
     const six: [string, string, string][] = [
       ['AI助手', 'AI助手', 'aside[aria-label="会话列表"]'],
-      ['工作流', '工作流', '[aria-label="自动化视图"]'],
+      ['自动化', '自动化', '[aria-label="自动化视图"]'],
       ['任务清单', '任务清单', 'div[aria-label="任务清单"]'],
       ['项目', '项目', '[aria-label="项目视图"]'],
       ['主页', '主页', '[aria-label="主页视图"]'],
@@ -75,14 +75,10 @@ test('s23a 模式矩阵 + AI 会话多会话并行 + 坞交接往返', async ({}
     await page.evaluate(`${modeBtn('知识库')}.click()`)
     await until(page, `!!document.querySelector('.ProseMirror')`, 15000, 300)
     expect(await page.evaluate(`${tabCount()} >= 1`), '切回知识库标签组保持').toBeTruthy()
-    // 贡献图标在位：顶栏出现项目/主页/学习贡献图标（学习不在六钮清单，同为开标签语义）
-    for (const label of ['项目', '主页', '学习']) {
+    // 贡献图标在位：顶栏出现项目/主页贡献图标（学习随 T-105 移除官方插件，不再有贡献图标）
+    for (const label of ['项目', '主页']) {
       expect(await page.evaluate(`!!${modeBtn(label)}`), `贡献图标在位：${label}`).toBeTruthy()
     }
-    // 学习贡献图标 = 学习标签（贡献视图同通道）
-    await page.evaluate(`${modeBtn('学习')}.click()`)
-    const learningTab = await until(page, `(() => { return ${tabOf('学习')} && !!document.querySelector('[aria-label="学习视图"]') ? 'ok' : null })()`, 15000, 300)
-    expect(learningTab, '学习钮开学习标签且视图渲染').toBe('ok')
     await page.evaluate(`${modeBtn('知识库')}.click()`)
     await until(page, `!!document.querySelector('.ProseMirror')`, 15000, 300)
     // 切 AI 会话 → 切回知识库：标签组保持（列2 标签条）
@@ -93,8 +89,8 @@ test('s23a 模式矩阵 + AI 会话多会话并行 + 坞交接往返', async ({}
     await page.evaluate(`${modeBtn('知识库')}.click()`)
     await until(page, `!!document.querySelector('.ProseMirror')`, 15000, 300)
     expect(await page.evaluate(`document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length >= 1`), '切回知识库标签组保持').toBeTruthy()
-    // 贡献图标在位：项目/主页/学习（主页/项目已在六钮电池断言过开标签，这里只核对图标常驻）
-    for (const label of ['项目', '主页', '学习']) {
+    // 贡献图标在位：项目/主页（已在六钮电池断言过开标签，这里只核对图标常驻；学习随 T-105 移除）
+    for (const label of ['项目', '主页']) {
       expect(await page.evaluate(`!!${modeBtn(label)}`), `贡献图标在位：${label}`).toBeTruthy()
     }
 
@@ -184,7 +180,7 @@ test('s23b 坞交接往返 + 任务清单勾选回写 + 重启恢复', async ({}
   await sleep(1200)
   fs.writeFileSync(`${VAULT}/pages/会议笔记.md`, NOTE)
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv } = await startMockAI(AI_PORT, {
     chatAnswer: '整理好了。来源见 [[会议笔记]]，其中待办已同步任务清单。',
@@ -294,7 +290,7 @@ test('s23b 坞交接往返 + 任务清单勾选回写 + 重启恢复', async ({}
     expect(jumped, '来源胶囊跳转打开来源笔记').toBeTruthy()
 
     // ---- AC5：工作流标签（automation 界面等价迁移，数据链不变）----
-    await page.evaluate(`${modeBtn('工作流')}.click()`)
+    await page.evaluate(`${modeBtn('自动化')}.click()`)
     const timers = await until(page, `!!document.querySelector('[aria-label="自动化视图"]')`, 15000, 300)
     expect(timers, '工作流标签挂 automation 视图（数据链不变）').toBeTruthy()
 
@@ -310,10 +306,10 @@ test('s23b 坞交接往返 + 任务清单勾选回写 + 重启恢复', async ({}
       await until(pageB, `!!document.querySelector('.ProseMirror')`, 60000, 500)
       await dismissConsent(pageB)
       expect(await pageB.evaluate(`document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length >= 1`), '重启恢复：知识库标签组还原').toBeTruthy()
-      await pageB.evaluate(`${modeBtn('工作流')}.click()`)
+      await pageB.evaluate(`${modeBtn('自动化')}.click()`)
       const timersB = await until(pageB, `(() => {
         const tabs = [...document.querySelectorAll('[aria-label="主列标签"] [role="tab"]')]
-        return tabs.some(t => (t.textContent ?? '').trim() === '工作流') && !!document.querySelector('[aria-label="自动化视图"]') ? 'ok' : null
+        return tabs.some(t => (t.textContent ?? '').trim() === '自动化') && !!document.querySelector('[aria-label="自动化视图"]') ? 'ok' : null
       })()`, 15000, 300)
       expect(timersB, '重启后重开工作流标签：automation 视图照常').toBe('ok')
       // 会话消息重建（原 s20c 关键断言迁移）：重启后 AI 会话模式列表在、点开消息完整（在途回合不落库不残留）

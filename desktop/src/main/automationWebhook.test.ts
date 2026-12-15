@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
-import { startAutomationWebhook, WEBHOOK_BODY_MAX, WEBHOOK_PATH, type AutomationWebhook, type WebhookSidecar } from './automationWebhook.ts'
+import { assetVaultRoot, startAutomationWebhook, WEBHOOK_BODY_MAX, WEBHOOK_PATH, type AutomationWebhook, type WebhookSidecar } from './automationWebhook.ts'
 
 const servers: AutomationWebhook[] = []
 after(() => {
@@ -100,4 +100,18 @@ test('载荷超过 1MB 上限 413，不进 sidecar', async () => {
   })
   assert.equal(big.status, 413)
   assert.equal(called, 0)
+})
+
+/** T-132③ asset 回源根解析（loopback.ts 用）：窗标命中 → 该窗库根；否则回落 last_vault（单窗行为不变） */
+test('assetVaultRoot：窗标命中取该窗库根（多窗口各窗各根）', () => {
+  const roots = new Map([[5, 'D:/win5'], [7, 'D:/win7']])
+  assert.equal(assetVaultRoot(roots, '5', tempHome()), 'D:/win5')
+  assert.equal(assetVaultRoot(roots, '7', tempHome()), 'D:/win7')
+})
+
+test('assetVaultRoot：无标记/窗未登记/非法标记 → 回落 last_vault', () => {
+  assert.equal(assetVaultRoot(new Map(), null, tempHome()), 'D:/v')
+  assert.equal(assetVaultRoot(new Map([[5, 'D:/win5']]), '999', tempHome()), 'D:/v')
+  assert.equal(assetVaultRoot(new Map(), 'abc', tempHome()), 'D:/v')
+  assert.equal(assetVaultRoot(new Map(), '0', tempHome()), 'D:/v')
 })

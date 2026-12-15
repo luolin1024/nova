@@ -2,7 +2,7 @@
 // → 触发词轮（triggers 命中再注入）。假模型断言 system 注入形状（skills-slash-check 同构）。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, clickButton, typeInDock, openDock, attachOnFailure, shot, startMockAI } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, clickButton, typeInDock, openDock, attachOnFailure, shot, startMockAI } from './helpers'
 
 const PORT = 9406
 const AI_PORT = 18602
@@ -20,7 +20,7 @@ test('skills `/` 补全、选中注入与触发词', async ({}, testInfo) => {
     '---\nname: Summarize Demo\ndescription: 知识总结演示技能\ntriggers:\n  - 周报\n---\n\n【SUMMARY_DEMO】问={{query}} 引用={{citations}}',
   )
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv, log } = await startMockAI(AI_PORT)
   const app = await launchApp(PORT, home, userdata)

@@ -172,6 +172,7 @@ export class WebTabs {
   private async openChild(url: string, parentKey?: string): Promise<void> {
     const { key } = this.open(url, parentKey ? this.roots.get(parentKey) : undefined)
     await onceSettled(this.views.get(key)?.webContents ?? null)
+    this.emit('web://adopt', { key, url })
     this.pushState(key)
   }
 

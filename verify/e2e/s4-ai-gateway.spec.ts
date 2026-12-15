@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, attachOnFailure, shot, OUT } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, attachOnFailure, shot, OUT } from './helpers'
 
 const PORT = 9404
 const TOKEN_HTTP = 18671
@@ -37,7 +37,7 @@ test('AI 真网关：流式回复含引用、chip 回跳、划线补全', async 
   }
   writeHomeConfig(home, VAULT)
   // ADR-055：base_url 原样使用（智谱 Anthropic 兼容前缀 /api/anthropic）；协议 anthropic
-  writeAiJson(home, { base_url: 'https://open.bigmodel.cn/api/anthropic', chat_model: 'glm-5.3-flash', embed_model: '', api_protocol: 'anthropic', offline: false })
+  seedAi(home, { base_url: 'https://open.bigmodel.cn/api/anthropic', chat_model: 'glm-5.3-flash', embed_model: '', api_protocol: 'anthropic' })
 
   // 一次性本地端点：页面 fetch 拿 token（token 不进任何 evaluate 表达式/trace/日志）
   const token = process.env.ANTHROPIC_AUTH_TOKEN ?? ''

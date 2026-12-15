@@ -3,7 +3,7 @@
 // → 批注组装为追加指令重新生成（同确认门替换草稿，pins 清零）→ 应用 → 二次修改落盘。完整闭环断言。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, clickButton, attachOnFailure, shot, startMockAI } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, clickButton, attachOnFailure, shot, startMockAI } from './helpers'
 
 const PORT = 9418
 const AI_PORT = 18618
@@ -33,7 +33,7 @@ test('s16 批注闭环：划线→diff→行批注→反馈→二次修改落盘
   fs.mkdirSync(`${VAULT}/pages`, { recursive: true })
   fs.writeFileSync(`${VAULT}/pages/对话改造种子.md`, `# 对话改造种子\n\n${SENTENCE}，其余沿用已有向量。\n`)
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv, log } = await startMockAI(AI_PORT)
   const app = await launchApp(PORT, home, userdata)

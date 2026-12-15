@@ -1,7 +1,17 @@
 // 运行：node --test src/lib/aiPanel.test.ts
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AI_WIDTH, aiProgressText, buildCitationContext, commitAiWidth, rubberAiWidth, splitCiteMarkers, stepRows, withCiteMarkers, type AiStep } from './aiPanel.ts'
+import { AI_WIDTH, aiProgressText, buildCitationContext, commitAiWidth, errorAction, rubberAiWidth, splitCiteMarkers, stepRows, withCiteMarkers, type AiStep } from './aiPanel.ts'
+
+test('errorAction（T-128 Q5-R 失败卡）：模型失败给 model，研究缺配置给 research，其余纯文本', () => {
+  assert.equal(errorAction('模型调用失败：本地网关：Key 无效或没有权限（服务端返回：missing token）：请检查设置里的 API Key'), 'model')
+  assert.equal(errorAction('研究功能需要搜索密钥：请在 设置 → 智能体 → 研究搜索 中填入 Tavily API Key（免费层可用）。'), 'research')
+  assert.equal(errorAction('已启用的搜索引擎都还没有配置：DDG 免 key 可直接用，或在 设置 → 智能体 → 研究搜索 里配 SearXNG 地址 / Tavily / Brave 的 Key。'), 'research')
+  // 非「模型调用失败」开头的模型类文案（宿主侧兜底、连接失败）不归 model 卡
+  assert.equal(errorAction('连不上模型服务（连接被拒）。请确认服务已经启动，地址和端口没写错'), null)
+  assert.equal(errorAction('当前回合尚未完成，暂不能分叉。等待回复结束后再试。'), null)
+  assert.equal(errorAction(''), null)
+})
 
 test('AI 坞宽度（打磨六波 1，沿打磨轮 2 ⑥a）：区间 280–600，默认 344', () => {
   assert.equal(AI_WIDTH.min, 280)

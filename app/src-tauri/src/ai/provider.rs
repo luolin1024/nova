@@ -1,6 +1,6 @@
 //! 模型服务客户端：OpenAI 兼容端点（Ollama / LM Studio / 各家云）与 Anthropic Messages 协议。
 //! OpenAI：`GET {base}/models`、`POST {base}/embeddings`、`POST {base}/chat/completions`（SSE 流式）。
-//! Anthropic：`POST {base}/v1/messages`（SSE 流式；鉴权同样 Bearer），无向量与模型列表接口。
+//! Anthropic：`POST {base}/v1/messages`（SSE 流式；鉴权 = x-api-key + Authorization Bearer 双头），无向量与模型列表接口。
 //! 同步 HTTP，调用方放在阻塞线程里跑；错误分成用户能据以行动的几类。
 
 use std::io::{BufRead, BufReader, Read};
@@ -239,7 +239,7 @@ impl Provider {
     pub fn new(base_url: &str, api_key: Option<String>) -> Result<Provider, String> {
         let base_url = normalize_base_url(base_url)?;
         // S17①：非本机地址带 Key 必须走 https——明文 http 会把密钥原样送上线路；
-        // 本机地址的 Key 不出网段，明文无所谓（回环地址本来也不该带鉴权头，见 auth）
+        // 本机地址的 Key 不出网段，明文无所谓（回环地址有 Key 时照发鉴权头，见 auth）
         if api_key.as_deref().is_some_and(|k| !k.trim().is_empty()) && !is_loopback(&base_url) && base_url.starts_with("http://") {
             return Err("非本机地址配置了 API Key：为避免密钥明文传输，请改用 https:// 地址".into());
         }
@@ -247,12 +247,17 @@ impl Provider {
     }
 
     pub fn auth(&self, req: ureq::Request) -> ureq::Request {
-        // S17③：回环地址（本机 Ollama 等）不需要鉴权头——带上只是多一个信息面，去掉
-        if is_loopback(&self.base_url) {
-            return req;
-        }
+        // 有 Key 就发（T-128 Q12 根因修复：loopback 不豁免——本机网关 cc-router 等也要求
+        // Authorization Bearer；本机 Ollama 没存 Key，自然不带）。Anthropic 协议双头：
+        // 官方认 x-api-key，网关类常认 Bearer，都带上——真 Anthropic 忽略 Authorization 无害
         match &self.api_key {
-            Some(key) if !key.is_empty() => req.set("Authorization", &format!("Bearer {key}")),
+            Some(key) if !key.is_empty() => {
+                if self.protocol == ApiProtocol::Anthropic {
+                    req.set("x-api-key", key).set("Authorization", &format!("Bearer {key}"))
+                } else {
+                    req.set("Authorization", &format!("Bearer {key}"))
+                }
+            }
             _ => req,
         }
     }
@@ -341,7 +346,7 @@ impl Provider {
         self.stream_sse("/chat/completions", body, model, ApiProtocol::Openai, on_delta, cancelled)
     }
 
-    /// Anthropic Messages 协议的流式对话（`POST {base}/v1/messages`，鉴权同样 Bearer）：
+    /// Anthropic Messages 协议的流式对话（`POST {base}/v1/messages`，鉴权双头见 [`Provider::auth`]）：
     /// OpenAI messages → Anthropic 映射，system 提为顶层字段；`max_tokens` 必填，默认 4096。
     /// 响应是 Anthropic SSE（thinking 块 + text 块），只收 text 增量，`message_stop` 结束
     pub fn chat_stream_anthropic(
@@ -607,7 +612,8 @@ mod tests {
         assert_eq!(req["model"], "glm-5.3-flash");
         let lower = headers.to_ascii_lowercase();
         assert!(lower.contains("anthropic-version"), "Anthropic 协议带版本头：{headers}");
-        assert!(!lower.contains("authorization"), "回环地址仍不带鉴权头（S17③）：{headers}");
+        assert!(lower.contains("x-api-key: sk-anth"), "Anthropic 协议带 x-api-key（官方口径）：{headers}");
+        assert!(lower.contains("authorization: bearer sk-anth"), "回环地址有 Key 照发 Bearer（T-128 Q12：网关类两种头都常见）：{headers}");
 
         // Anthropic 协议没有向量接口：配置了远端向量模型时给出可行动的报错，不发请求
         let err = p.embed("bge", &["x".to_string()]).unwrap_err();
@@ -767,8 +773,8 @@ mod tests {
         let sent = m.requests.lock().unwrap();
         let (_, headers, _) = sent.iter().find(|(line, _, _)| line.contains("/embeddings")).unwrap();
         assert!(
-            !headers.to_ascii_lowercase().contains("authorization"),
-            "回环地址不带 Authorization（S17③）：本机服务不需要鉴权头"
+            headers.to_ascii_lowercase().contains("authorization: bearer sk-test"),
+            "回环地址有 Key 照发 Bearer（T-128 Q12：本机网关也要求鉴权）：{headers}"
         );
         let (_, _, body) = sent.iter().find(|(line, _, _)| line.contains("/chat/completions")).unwrap();
         let req: Value = serde_json::from_str(body).unwrap();

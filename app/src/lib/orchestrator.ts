@@ -57,6 +57,8 @@ export interface ExecuteDeps {
   /** Pi 的模型与中继 streamFn（RunPanel 用 relayRuntime 组装后传入） */
   model: ChatTurnDeps['model']
   streamFn: ChatTurnDeps['streamFn']
+  /** 中继归因错误（与 relayRuntime 同一 state 引用，见 ChatTurnDeps.state） */
+  state: ChatTurnDeps['state']
   prepare(root: string, question: string): Promise<ChatPrepare>
   invokeTool(server: string, tool: string, args: object): Promise<string>
   /** 步骤增量落库（run_patch_steps）；失败静默——记录不阻断执行 */
@@ -106,6 +108,7 @@ export async function executeRun(deps: ExecuteDeps): Promise<{ output: string; t
       save: async () => null,
       model: deps.model,
       streamFn: deps.streamFn,
+      state: deps.state,
       signal: hooks.signal,
       on_usage: (i, o) => {
         tokensIn += i

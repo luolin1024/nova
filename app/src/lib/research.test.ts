@@ -15,7 +15,18 @@ import {
   chainLabel,
   taskChainLabel,
   FETCH_CONCURRENCY,
+  MODEL_FAIL,
 } from './research.ts'
+
+test('MODEL_FAIL（T-128 Q12 归因改正）：不再说「研究服务调用失败」，带阶段与续跑指引', () => {
+  // reason 已带中继归因（「模型调用失败：<连接名>：详情」）时原样保留，只补阶段
+  assert.equal(
+    MODEL_FAIL('拆解', '模型调用失败：本地网关：Key 无效或没有权限（服务端返回：missing or invalid cc-router token）：请检查设置里的 API Key；若近期在服务商控制台轮换过 Key，请同步更新'),
+    '模型调用失败：本地网关：Key 无效或没有权限（服务端返回：missing or invalid cc-router token）：请检查设置里的 API Key；若近期在服务商控制台轮换过 Key，请同步更新。研究停在「拆解」阶段，可修复后重试，自最近阶段继续。',
+  )
+  assert.equal(MODEL_FAIL('报告', '模型调用失败：本地网关：模型服务返回错误（HTTP 500）：overloaded'), '模型调用失败：本地网关：模型服务返回错误（HTTP 500）：overloaded。研究停在「报告」阶段，可修复后重试，自最近阶段继续。')
+  assert.ok(!MODEL_FAIL('拆解', 'x').includes('研究服务调用失败'))
+})
 
 test('parseBreakdown extracts the json array from fenced or noisy output', () => {
   assert.deepEqual(parseBreakdown('["甲","乙","丙"]', 8), ['甲', '乙', '丙'])

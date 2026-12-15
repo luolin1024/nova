@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, typeInChat, chatSend, attachOnFailure, shot, startMockAI } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, typeInChat, chatSend, attachOnFailure, shot, startMockAI } from './helpers'
 
 const PORT = 9436
 const AI_PORT = 18634
@@ -34,7 +34,7 @@ test('s24 链接路由：openLink 单口决策日志 / Shift 反转 / 设置持�
   // 阶段 1 起缺省目的地 = 应用内浏览器标签（只存在于 Electron 壳）——本场景走 Tauri QA exe，
   // 预置 system 档让 AC1/AC2 断言「系统浏览器外开 + 应用内零导航」口径不变
   writeHomeConfig(home, VAULT, { open_links_in: 'system' })
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv } = await startMockAI(AI_PORT, { chatAnswers: [ANSWER] })
   const app = await launchApp(PORT, home, userdata)

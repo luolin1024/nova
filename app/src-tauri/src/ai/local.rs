@@ -57,6 +57,19 @@ pub fn downloaded(models: &Path) -> bool {
     model_path(models).is_file() && tokenizer_path(models).is_file()
 }
 
+/// 删除已下载的两文件（设置页 ⋯ 菜单两步确认后调用，T-129②）。任一不存在按已删处理（幂等）；
+/// 状态判定 = 文件存在性（`downloaded`），删完自然复位、下载入口恢复
+pub fn delete(models: &Path) -> Res<()> {
+    for path in [model_path(models), tokenizer_path(models)] {
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("删除内置模型文件失败（{}）：{e}", path.display())),
+        }
+    }
+    Ok(())
+}
+
 fn sha256_of(path: &Path) -> Res<String> {
     let mut hasher = Sha256::new();
     let mut file = fs::File::open(path).map_err(|e| format!("无法读取 {path:?}：{e}"))?;
@@ -394,6 +407,18 @@ mod tests {
         fs::write(tokenizer_path(&dir), b"tokenizer").unwrap();
         assert!(downloaded(&dir), "两个文件都在即视为就绪");
         assert!(verify(&dir).is_err(), "内容不对时校验必须失败");
+    }
+
+    #[test]
+    fn delete_removes_both_files_and_is_idempotent() {
+        let dir = test_dir("ai-local-delete");
+        fs::write(model_path(&dir), b"model").unwrap();
+        fs::write(tokenizer_path(&dir), b"tokenizer").unwrap();
+        assert!(downloaded(&dir));
+        delete(&dir).unwrap();
+        assert!(!downloaded(&dir), "删完两文件即回到未下载态");
+        assert!(!model_path(&dir).exists() && !tokenizer_path(&dir).exists());
+        delete(&dir).unwrap(); // 幂等：文件已不在，再删不报错
     }
 
     #[test]

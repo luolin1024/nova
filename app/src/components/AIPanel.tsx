@@ -6,11 +6,12 @@ import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '
 import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, useStore, type AiChatMsg, type AiConversationInfo, type AiSession } from '../lib/store'
 import { takeAiSend } from '../lib/annotations'
 import { agentTitleOf, beginAgentTurn, endAgentTurn, gatewayIdOf, PI_SDK, reduceAgentEvent, resolveRuntime, runtimeBadge, takeAgentFocus } from '../lib/agentTasks'
-import { buildCitationContext, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
+import { buildCitationContext, errorAction, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
 import { parseMentionToken, rankNotes, removeMention, type MentionToken } from '../lib/noteMatch'
 import { splitFrontmatter } from '../lib/frontmatter'
 import { summarizeArgs } from '../lib/mcp'
 import { chainLabel, reportTitle, resumeFromStage, runBreakdown, runRetrievalAndReport, type ResearchRunDeps, type ResearchStep } from '../lib/research'
+import type { AiTabKey } from '../lib/settingsGroups'
 import { assembleSkillParams, matchesTriggers, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SlashState } from '../lib/skills'
 import { btwPrompt, chatContextMessages, compactPrompt, historyContentOf, historyRoleOf, resolveSlashCommand, slashCommandsFor, type BuiltinCommandId, type SlashCommand } from '../lib/chatCommands'
 import { AiMarkdown } from './AiMarkdown'
@@ -43,8 +44,9 @@ interface Props {
   active: boolean
   /** 打开已有会话 / 新线程（坞历史下拉、/fork 后切换、AI 会话模式列表共用） */
   onOpenConversation(id: number | null): void
-  /** 打开设置（T-119：未配置模型的引导条直达 设置 → 智能体 → 模型对接）；缺省 = 引导条纯提示 */
-  onOpenSettings?(): void
+  /** 打开设置（T-119：未配置模型的引导条直达 设置 → 智能体 → 智能体配置）；带页签 = 深链
+   *  （T-128 Q5-R：失败卡 [去完善配置]/[去配置] 直达智能体配置/研究搜索子页签）；缺省 = 引导条纯提示 */
+  onOpenSettings?(tab?: AiTabKey): void
 }
 
 const CITED = /\[(\d{1,3})\]/g
@@ -228,6 +230,21 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [root])
 
+  // 设置保存后即时刷新连接态（nova:ai-config-changed 由 SettingsDialog 保存成功广播）：
+  // 引导条/发送门否则要重启才更新（FuncTest t5-fail 实证）
+  useEffect(() => {
+    const onChanged = (): void => {
+      void backend
+        .aiStatus()
+        .then(st => {
+          if (alive.current) setStatus(st)
+        })
+        .catch(() => {})
+    }
+    window.addEventListener('nova:ai-config-changed', onChanged)
+    return () => window.removeEventListener('nova:ai-config-changed', onChanged)
+  }, [])
+
   // 坞打开（或换库时开着）：情境触发（ADR-048）的 S18 确认与补索引只在这里发生——
   // 常驻挂载后若随启动跑，没做过远端索引选择的用户会在启动时被弹确认框
   useEffect(() => {
@@ -285,6 +302,17 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     }
     el.scrollTop = el.scrollHeight
   }, [messages, streaming, researchTasks, sessionKey])
+
+  // 表面由隐转显时重放滚动位（s23a）：AIPanel 常驻挂载只切显隐，display:none 期间浏览器把
+  // scrollTop 清零，而上方恢复 effect 的依赖追不上显隐——active 翻真即按映射重放
+  useEffect(() => {
+    if (!active) return
+    const el = scrollRef.current
+    if (!el || !el.offsetParent) return
+    const saved = aiScrollOf(sessionKey)
+    if (saved !== null) el.scrollTop = saved
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
 
   // ---------- W1 Research ----------
   // 启动清扫（PRD「中断」）：上次进程留下的 running / waiting_confirmation → failed(interrupted)，
@@ -369,7 +397,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const researchDeps = useCallback(
     async (task: ResearchTask, signal: AbortSignal, noteMetaList: NoteMeta[]): Promise<ResearchRunDeps> => {
       const st = await backend.aiStatus().catch(() => null)
-      if (!st?.configured) throw new Error('还没有配置好模型服务：研究需要对话模型（设置 → 智能体 → 模型对接）')
+      if (!st?.configured) throw new Error('还没有配置好模型服务：研究需要对话模型（设置 → 智能体 → 智能体配置）')
       const { complete } = await import('../lib/piRuntime')
       const hooks: ResearchRunDeps['hooks'] = { onTask: updateTask, onStep: step => pushStep(task.id, step), signal }
       return {
@@ -1223,6 +1251,15 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   // 引擎链口径（六项打磨）：DDG 免 key 直用、SearXNG 只需实例地址；全 BYOK 链（tavily/brave）才要求 Key 已配。
   // engines 兜底：状态未带回 / 旧后端缺字段时按默认 DDG 链处理，绝不让入口崩掉
   const researchReady = !!(status?.research.engines ?? ['duckduckgo']).some(e => e === 'duckduckgo' || e === 'searxng' || (e === 'tavily' && status?.research.tavily_key_set) || (e === 'brave' && status?.research.brave_key_set))
+  /** 会话错误行的动作形态（T-128 Q5-R 失败卡）：model = 重试+去完善配置 / research = 去配置 / null = 单行文本 */
+  const errorKind = error ? errorAction(error) : null
+  /** 失败卡 [重试]（Q5-R）：重发最后一条用户消息（旁注轮不算；引用标记剥掉，正文原样重问） */
+  const retryLastError = () => {
+    const last = [...messages].reverse().find(m => m.role === 'user' && !m.btw)
+    if (!last) return
+    setError(null)
+    send(splitCiteMarkers(last.content).text)
+  }
   const previewTask = researchTasks.find(t => t.id === previewTaskId) ?? null
   const agentPreview = agentTasks.find(t => t.id === agentPreviewId) ?? null
   // 根元素按表面分化：坞保持 aside[aria-label="AI 坞"]（E2E 与右栏互斥逻辑的锚点）；
@@ -1499,7 +1536,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                       if (conversationId) void backend.aiConversationRuntime(root, conversationId, rt).catch(() => {})
                     }}
                     className="h-7 max-w-30 rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
-                    title="会话智能体（切换即存本会话，历史保留；nova-pi 的模型在 设置 → 智能体 → 模型对接）"
+                    title="会话智能体（切换即存本会话，历史保留；nova-pi 的模型在 设置 → 智能体 → 智能体配置）"
                   >
                     <option value={PI_SDK}>nova-pi</option>
                     {runtimeOptions.filter(id => id !== PI_SDK).map(id => (
@@ -1641,15 +1678,15 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
               )}
             </div>
 
-            {/* T-119 引导条：仅「未配置模型 + nova-pi 运行时」出现；点击直达 设置 → 智能体 → 模型对接 */}
+            {/* T-119 引导条：仅「未配置模型 + nova-pi 运行时」出现；点击直达 设置 → 智能体 → 智能体配置 */}
             {needsModelSetup && (
               <button
                 type="button"
                 onClick={() => onOpenSettings?.()}
-                title="打开 设置 → 智能体 → 模型对接"
+                title="打开 设置 → 智能体 → 智能体配置"
                 className="flex-none border-b border-line-soft bg-warning/10 px-3 py-1.5 text-left text-caption text-warning transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-warning/15"
               >
-                还没连接模型服务，去 设置 → 智能体 → 模型对接
+                还没连接模型服务，去 设置 → 智能体 → 智能体配置
               </button>
             )}
             <div ref={scrollRef} aria-label="会话流" onScroll={e => aiScrollSave(sessionKey, e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
@@ -1808,7 +1845,26 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                 </p>
               )}
               {notice && <p role="status" className="mb-3 text-small text-warning">{notice}</p>}
-              {error && <p role="alert" className="mb-3 text-small text-danger">{error}</p>}
+              {/* 失败卡（T-128 Q5-R）：模型调用失败等用户选择——[重试] 或 [去完善配置]（深链智能体配置子页签）；
+                  研究搜索缺配置给 [去配置]（深链研究搜索子页签）；不自动继续；其余错误保持单行文本 */}
+              {error && errorKind === 'model' && (
+                <div role="alert" aria-label="模型调用失败" className="mb-3 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2">
+                  <p className="text-small leading-relaxed text-danger">{error}</p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <button type="button" onClick={retryLastError} className={ghostButton}>重试</button>
+                    <button type="button" onClick={() => onOpenSettings?.('models')} className={ghostButton}>去完善配置</button>
+                  </div>
+                </div>
+              )}
+              {error && errorKind === 'research' && (
+                <div role="alert" aria-label="研究搜索缺配置" className="mb-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
+                  <p className="text-small leading-relaxed text-warning">{error}</p>
+                  <div className="mt-2">
+                    <button type="button" onClick={() => onOpenSettings?.('research')} className={ghostButton}>去配置</button>
+                  </div>
+                </div>
+              )}
+              {error && errorKind === null && <p role="alert" className="mb-3 text-small text-danger">{error}</p>}
               {/* 研究任务卡（W1）：对话流内，按发起先后排；进行中的在最后并自动滚到 */}
               {[...researchTasks]
                 .sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id))
@@ -1990,7 +2046,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   常驻可见（打磨六波 5）：没有已启用的技能时置灰并指路，不再整行消失 */}
               <div className="mb-1.5 flex items-center gap-1.5">
                 {/* W1 研究开关：激活后发送即建研究任务。两源 Key 全空时入口置灰样式、仍可点——
-                    点了就按 PRD 报错文案表给出带「去设置」直达的引导（验收 1：2 秒内直达研究搜索子节）。
+                    点了给失败卡（T-128 Q5-R）：文案 + [去配置] 一击直达 设置 → 智能体 → 研究搜索（验收 1）。
                     技能下拉已移除（skills 交互重做 PRD 裁定 1）：输入 / 唤起补全，管理在 设置 → 智能体 → 技能 */}
                 <button
                   type="button"
@@ -2191,7 +2247,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   <button
                     type="button"
                     disabled={needsModelSetup}
-                    title={needsModelSetup ? '还没连接模型服务：先去 设置 → 智能体 → 模型对接，或切到本机的外部智能体' : undefined}
+                    title={needsModelSetup ? '还没连接模型服务：先去 设置 → 智能体 → 智能体配置，或切到本机的外部智能体' : undefined}
                     onClick={() => {
                       const el = inputRef.current
                       if (!el) return

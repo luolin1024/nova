@@ -1010,6 +1010,48 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       }
     }
     document.addEventListener('dragstart', onBlockDragStart)
+    // 块手柄吃点击的根因修（AC4 光标恢复实证）：窄窗钳制（getOffset）把手柄盖进行首 ~44px，
+    // 手柄是 draggable Vue 浮层——PM 收不到 mousedown，段落开头点不进光标，记录/恢复随之错位。
+    // 手柄自己的 mousedown 还会先派发一个退化 NodeSelection 并重排浮层，click 的 target 因此
+    // 可能已不在手柄上（实测：mousedown 与 mouseup 的目标分流到共同祖先）——所以 mousedown
+    // 捕获阶段只记「点过手柄 + 坐标」，click 到来时按坐标补落 PM 光标，不依赖 click 的 target。
+    // 纯点击的终态恒为「点击处光标」；真实拖动不受影响（拖动后浏览器不派发 click，dragstart
+    // 照常，T-88/T-120 复用）。「+」键点击照常开菜单，光标同段落，语义一致。
+    let handlePress: { x: number; y: number } | null = null
+    const onHandleMouseDown = (e: MouseEvent) => {
+      const root = rootRef.current
+      const target = e.target instanceof Element ? e.target : null
+      const handle = target?.closest('.milkdown-block-handle')
+      handlePress = handle && root && root.contains(handle) ? { x: e.clientX, y: e.clientY } : null
+    }
+    const onHandleClickThrough = () => {
+      const press = handlePress
+      handlePress = null
+      const view = viewRef.current
+      if (!press || !view || view.isDestroyed || destroyed) return
+      // 点落在手柄按钮上，posAtCoords 的命中测试会被 pe:auto 的按钮截住解析不到正文：
+      // 解析瞬间把整棵手柄子树设为 visibility:hidden（命中测试连子元素一起跳过），解析完即还原
+      const handleEl = rootRef.current?.querySelector('.milkdown-block-handle') as HTMLElement | null
+      const prevVis = handleEl?.style.visibility ?? ''
+      if (handleEl) handleEl.style.visibility = 'hidden'
+      let at: { pos: number; inside: number } | null = null
+      try {
+        at = view.posAtCoords({ left: press.x, top: press.y })
+      } finally {
+        if (handleEl) handleEl.style.visibility = prevVis
+      }
+      if (!at) return
+      try {
+        // 点落在手柄按钮宿主附近时 pos 可能不在文本上：near 钳回最近的可落光标位
+        const $pos = view.state.doc.resolve(Math.max(0, Math.min(at.pos, view.state.doc.content.size)))
+        view.dispatch(view.state.tr.setSelection(TextSelection.near($pos)))
+        view.focus()
+      } catch {
+        // 坐标解析落在文档结构之外（罕见）：这次点击不落光标，交回默认行为
+      }
+    }
+    rootRef.current?.addEventListener('mousedown', onHandleMouseDown, true)
+    rootRef.current?.addEventListener('click', onHandleClickThrough)
     // 只订阅真实的文档变化（docChanged 事务）；失焦时立即序列化
     const changeTracker = $prose(
       () =>
@@ -1134,12 +1176,16 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
         viewRef.current = crepe.editor.action(ctx => ctx.get(editorViewCtx))
         parserRef.current = crepe.editor.action(ctx => ctx.get(parserCtx))
         serializerRef.current = crepe.editor.action(ctx => ctx.get(serializerCtx))
+        // 先落焦点再恢复光标（AC4 根因②）：focus() 会让浏览器把 DOM 光标插到文首并异步派发
+        // selectionchange——恢复 dispatch 若在其后，PM 的 DOM→state 同步读到「文首 caret」就把
+        // 恢复结果覆写成 {1,1}（画出来的选区一闪即逝、记录跟着被冲掉）。先 focus 让浏览器的
+        // caret 写入发生在恢复 dispatch 之前，PM 画出的恢复选区即 DOM 终态，异步事件读到一致值
+        if (autoFocusRef.current) viewRef.current.focus()
         // 胶囊点击 → 按标题打开目标笔记（A2：按视图登记，多窗格互不串线；注销随 forgetWikiView）。
         // 必须在 viewRef 赋值之后：handler 以视图为键，装早了会静默不注册（双链点击失效的根因）
         if (viewRef.current) setWikiOpenHandler(viewRef.current, name => onOpenTitleRef.current?.(name))
         // ADR-058：装载即归一一次（既有 `![](img.png)` 老文档打开就渲染，不等首次编辑）
         viewRef.current.dispatch(viewRef.current.state.tr.setMeta(ASSET_KEY, 'init'))
-        if (autoFocusRef.current) viewRef.current.focus()
         // 搜索跳转（SRCH-FULL-02）：openPath 先于本回调落定的意图在这里消费
         if (pendingGoto && pendingGoto.path === path) {
           const hit = pendingGoto
@@ -1154,6 +1200,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       apiRef.current = null
       // T-88 拖起会话：摘掉 document 级监听
       document.removeEventListener('dragstart', onBlockDragStart)
+      rootRef.current?.removeEventListener('mousedown', onHandleMouseDown, true)
+      rootRef.current?.removeEventListener('click', onHandleClickThrough)
       // 先取视图注销查找登记，再清引用（验收打回①：先置空的话 forgetFindView 恒拿不到视图）
       const view = viewRef.current
       viewRef.current = null

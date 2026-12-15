@@ -167,7 +167,9 @@ export interface ResearchRunDeps {
 
 const SEARCH_QUOTA = '搜索服务拒绝请求：请检查密钥有效性或免费额度后重试。'
 const NO_SOURCE = '未获取到任何有效来源，任务已失败。请检查网络后重试。'
-const MODEL_FAIL = (reason: string) => `研究服务调用失败：${reason}。可重试，自最近阶段继续。`
+/** 研究链里的模型失败（T-128 Q12 归因改正）：归因模型 + 所在阶段，绝不说「研究服务调用失败」——
+ *  reason 已带中继归因（「模型调用失败：<连接名>：详情」）或具体原因 */
+export const MODEL_FAIL = (stage: '拆解' | '报告', reason: string) => `${reason}。研究停在「${stage}」阶段，可修复后重试，自最近阶段继续。`
 
 function aborted(signal: AbortSignal): boolean {
   return signal.aborted
@@ -202,14 +204,14 @@ export async function runBreakdown(task: ResearchTask, deps: ResearchRunDeps): P
     try {
       items = parseBreakdown(await deps.complete(system, attempt === 0 ? prompt : `${prompt}\n注意：只输出 JSON 字符串数组本体。`), 8)
     } catch (e) {
-      await fail(task.id, deps, MODEL_FAIL(e instanceof Error ? e.message : String(e)))
+      await fail(task.id, deps, MODEL_FAIL('拆解', e instanceof Error ? e.message : String(e)))
       return
     }
     if (breakdownValid(items)) break
   }
   if (aborted(hooks.signal)) return finalizeCancel(task.id, deps)
   if (!breakdownValid(items)) {
-    await fail(task.id, deps, MODEL_FAIL('拆解结果不合格（需要 3-8 条子问题）'))
+    await fail(task.id, deps, MODEL_FAIL('拆解', '拆解结果不合格（需要 3-8 条子问题）'))
     return
   }
   hooks.onStep({ label: '拆解', detail: `${items.length} 条子问题，待确认`, ok: true })
@@ -284,7 +286,7 @@ export async function runRetrievalAndReport(task: ResearchTask, subs: SubQuestio
     raw = await deps.complete(system, prompt)
   } catch (e) {
     if (aborted(hooks.signal)) return finalizeCancel(task.id, deps)
-    await fail(task.id, deps, MODEL_FAIL(e instanceof Error ? e.message : String(e)))
+    await fail(task.id, deps, MODEL_FAIL('报告', e instanceof Error ? e.message : String(e)))
     return
   }
   if (aborted(hooks.signal)) return finalizeCancel(task.id, deps)

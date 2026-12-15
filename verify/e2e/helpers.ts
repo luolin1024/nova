@@ -51,8 +51,21 @@ export function writeHomeConfig(home: string, vault: string, extraSettings: obje
   )
 }
 
-export function writeAiJson(home: string, obj: object) {
-  fs.writeFileSync(`${home}/ai.json`, JSON.stringify(obj))
+/** AI 种子（T-109 连接制）：端点/模型直接写 settings.json 的 ai_connections/ai_models/active ids。
+ * 旧 writeAiJson（ai.json 的 base_url/chat_model/embed_model/offline）随读弃退役（ai/mod.rs GlobalAi
+ * 只再读 research 段）。loopback 端点免 Key（usable 口径），E2E 全程零钥匙串触碰；
+ * 与 writeHomeConfig 任意先后（read-modify-write 合并，不冲掉库路径等既有键） */
+export function seedAi(home: string, obj: { base_url: string; chat_model: string; embed_model?: string; api_protocol?: string; research?: object }) {
+  const settingsPath = `${home}/settings.json`
+  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as Record<string, unknown>
+  settings.ai_connections = [{ id: 'c1', name: 'E2E 连接', base_url: obj.base_url, api_protocol: obj.api_protocol ?? 'openai' }]
+  const models = [{ id: 'm1', connection_id: 'c1', kind: 'chat', model: obj.chat_model, thinking: 'off', ctx_limit: 0 }]
+  if (obj.embed_model) models.push({ id: 'm2', connection_id: 'c1', kind: 'embed', model: obj.embed_model, thinking: 'off', ctx_limit: 0 })
+  settings.ai_models = models
+  settings.active_chat_model_id = 'm1'
+  settings.active_embed_model_id = obj.embed_model ? 'm2' : null
+  fs.writeFileSync(settingsPath, JSON.stringify(settings))
+  if (obj.research) fs.writeFileSync(`${home}/ai.json`, JSON.stringify({ research: obj.research }))
 }
 
 export interface App {

@@ -3162,4 +3162,62 @@ mod tests {
         assert!(errors.iter().any(|e| e.contains("空.json")), "{errors:?}");
         assert!(dir.join(".nova").join("workflows").join("空.json").exists());
     }
+
+    /// AC10b 回归锁（重启场景，FuncTest 实证缺口）：上一进程建每分钟任务并 T0 真触发（schedule
+    /// 运行行在案，锚点=其 created_at）→ 杀进程 → 新进程（新 App，同库）启动扫描 → 待决登记 →
+    /// 心跳被闸 → 视图挂载恢复查询可见 → [跳过] 清待决且心跳不再触发。全链 = 启动扫描→查询→关卡。
+    #[test]
+    fn restart_rescans_missed_interval_and_view_restores_pending() {
+        let dir = crate::util::test_dir("auto-catchup-restart");
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let t0 = now_secs() - 75; // AC10b 口径：T0 触发后杀进程，重启时已错过一个周期
+        // 「上一进程」：建每分钟任务，T0 真触发（登记 schedule 运行行 = 锚点）
+        let app1 = App::new();
+        app1.grant(&root);
+        let wf = app1
+            .db()
+            .with(&root, |c| -> Result<String, String> {
+                let id = create_workflow(
+                    c,
+                    &root,
+                    "重启巡检",
+                    serde_json::json!({
+                        "trigger": { "type": "schedule", "schedule": "1m" },
+                        "nodes": [
+                            { "id": "s1", "type": "schedule_trigger", "next": "a1" },
+                            { "id": "a1", "type": "agent_execute", "params": { "goal": "巡检", "runtime": "pi-sdk" }, "next": "" }
+                        ]
+                    }),
+                )?
+                .id;
+                c.execute(
+                    "INSERT INTO workflow_runs (id, vault_root, workflow_id, trigger_kind, event_id, state, created_at, updated_at)
+                     VALUES ('wrun-t0', ?1, ?2, 'schedule', '', 'completed', ?3, ?3)",
+                    params![root, id, t0],
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(id)
+            })
+            .unwrap();
+        drop(app1); // 杀进程：连接释放，库在盘上
+
+        // 「下一进程」：重启同库 → 启动扫描发现关闭期间到期 → 待决登记；心跳被闸不自动补跑
+        let app2 = App::new();
+        app2.grant(&root);
+        assert_eq!(app2.db().with_read(&root, |c| catchup_due(c, &root, now_secs())).unwrap().len(), 1, "锚点=T0 运行，重启时已过期");
+        catchup_scan(&app2, &root);
+        assert!(app2.db().with(&root, |c| schedule_tick(c, &root, now_secs())).unwrap().is_empty(), "待决期间心跳不补跑");
+
+        // 视图挂载恢复查询（automation_catchup_pending）：提示卡数据可见（命名结构，非元组）
+        assert_eq!(
+            app2.db().with_read(&root, |c| catchup_pending(c, &root)).unwrap(),
+            vec![CatchupItem { workflow_id: wf.clone(), name: "重启巡检".into() }]
+        );
+
+        // [跳过] → 待决清除（恢复查询为空）；锚点随 cancelled 行前移，心跳不再触发
+        app2.db().with(&root, |c| catchup_skip(c, &root, &wf)).unwrap();
+        assert!(app2.db().with_read(&root, |c| catchup_pending(c, &root)).unwrap().is_empty(), "跳过后待决清除");
+        assert!(app2.db().with(&root, |c| schedule_tick(c, &root, now_secs())).unwrap().is_empty(), "跳过后锚点前移，心跳不触发");
+    }
 }

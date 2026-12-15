@@ -2,7 +2,7 @@
 // 拆解确认 → 检索 → 报告预览 → Diff 确认落盘 → 落盘文件含 [n] 与 [[双链]] → 双链 pill 跳转。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, clickButton, typeInDock, attachOnFailure, shot, startMockAI, startSearchMock, sha256 } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, clickButton, typeInDock, attachOnFailure, shot, startMockAI, startSearchMock, sha256 } from './helpers'
 
 const PORT = 9405
 const AI_PORT = 18601
@@ -16,11 +16,10 @@ test('research 全流程：拆解→检索→报告→Diff 落盘→双链跳转
   fs.mkdirSync(`${VAULT}/pages`, { recursive: true })
   fs.writeFileSync(`${VAULT}/pages/索引原理.md`, '# 索引原理\n\n增量索引只重算变化的文件。\n')
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, {
+  seedAi(home, {
     base_url: `http://127.0.0.1:${AI_PORT}/v1`,
     chat_model: 'mock-chat',
     embed_model: 'mock-embed',
-    offline: false,
     research: { provider: 'tavily', max_sub_questions: 5, max_sources: 10, tavily_base_url: `http://127.0.0.1:${SEARCH_PORT}`, brave_base_url: '' },
   })
 

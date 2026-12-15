@@ -3,7 +3,7 @@
 // 反馈 → 经验确认（防污染红线：确认前零 memories 行）→ 新建第二任务的运行 Context 含该经验。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, clickButton, attachOnFailure, shot, startMockAI } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, clickButton, attachOnFailure, shot, startMockAI } from './helpers'
 
 const PORT = 9410
 const AI_PORT = 18610
@@ -31,11 +31,10 @@ test('orchestrator 全闭环：运行→计划确认→执行→成果→反馈�
   fs.mkdirSync(`${VAULT}/pages`, { recursive: true })
   fs.writeFileSync(`${VAULT}/pages/${DOC_TITLE}.md`, `# ${DOC_TITLE}\n\n增量索引只重算变化的文件。\n`)
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, {
+  seedAi(home, {
     base_url: `http://127.0.0.1:${AI_PORT}/v1`,
     chat_model: 'mock-chat',
     embed_model: 'mock-embed',
-    offline: false,
   })
 
   const { server: aiSrv, log } = await startMockAI(AI_PORT, {

@@ -1,6 +1,6 @@
 import { backend, type ApiProtocol, type AiConnection, type AiModelEntry, type DetectedLocal, type ResearchConfigPatch, type ResearchStatus } from '../../lib/backend'
 import { cls } from '../../lib/store'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Later, Row, inputClass } from './shared'
 
 /** 思考深度（chat 条目字段；对话请求按档透传 reasoning） */
@@ -16,6 +16,8 @@ const THINKING_TEXT: Record<AiModelEntry['thinking'], string> = { off: '思考�
 
 /** 本机探测到的服务显示名（T-118⑤；只按端点表标注的 app 名显示，泛化不特判产品） */
 export const DETECTED_APP_LABELS: Record<string, string> = { ollama: 'Ollama', lmstudio: 'LM Studio', 'openai-compatible': 'OpenAI 兼容' }
+/** 内置本地向量模型标识（与 Rust MODEL_FILE 同名；无版本号概念，重下即同版） */
+const LOCAL_MODEL_ID = 'bge-small-zh-v1.5-int8'
 
 /** 端点等价（host:port 比较，忽略 scheme / 结尾 /v1 与 localhost 写法）：探测地址与连接地址写法可能不同 */
 const sameEndpoint = (a: string, b: string) => {
@@ -80,16 +82,27 @@ interface Props {
   localModel: { downloaded: boolean; bytes: number } | null
   onTest(connectionId: string): void
   onDownloadLocalModel(): void
+  /** 删除已下载的内置模型两文件（行尾 ⋯ 菜单两步确认后；删完状态复位、下载按钮恢复） */
+  onDeleteLocalModel(): void
+  /** T-129②：渲染在 nova-pi 配置与向量模型之间（智能体小节挂载点，页签内顺序 = 配置 → 智能体 → 向量模型） */
+  between?: ReactNode
 }
 
-/** 智能体分组 · AI 模型对接（凭据/模型分离 T-109）：上区「对话模型」= 连接列表（凭据层）跨连接聚合
- *  模型条目；下区「向量模型」= 内置本地卡 + 远端向量条目。Key 按连接 id 分存钥匙串 */
-export function AiSection({ base, connections, entries, activeChatId, activeEmbedId, hasKey, keyDrafts, setKeyDraft, openConn, setOpenConn, credConn, setCredConn, openModel, setOpenModel, clearArm, onPatchConnection, onPatchEntry, onAddConnection, onAddModel, onAddEmbed, onDeleteConnection, onDeleteEntry, onSetActiveChat, onSetActiveEmbed, onClearKey, detectedLocal, onImportDetected, suggestions, aiMsg, modelDl, localModel, onTest, onDownloadLocalModel }: Props) {
+/** 智能体 · 智能体配置子页签（T-129②，原「模型对接」；凭据/模型分离 T-109）：上区「nova-pi 配置」= 连接列表（凭据层）
+ *  跨连接聚合模型条目；`between` 挂智能体小节；下区「向量模型」= 内置本地卡 + 远端向量条目。Key 按连接 id 分存钥匙串 */
+export function AiSection({ base, connections, entries, activeChatId, activeEmbedId, hasKey, keyDrafts, setKeyDraft, openConn, setOpenConn, credConn, setCredConn, openModel, setOpenModel, clearArm, onPatchConnection, onPatchEntry, onAddConnection, onAddModel, onAddEmbed, onDeleteConnection, onDeleteEntry, onSetActiveChat, onSetActiveEmbed, onClearKey, detectedLocal, onImportDetected, suggestions, aiMsg, modelDl, localModel, onTest, onDownloadLocalModel, onDeleteLocalModel, between }: Props) {
   const chatEntries = entries.filter(e => e.kind === 'chat')
   const embedEntries = entries.filter(e => e.kind === 'embed')
   const localDownloadHint =
     (modelDl.phase === 'error' && modelDl.message) ||
     (localModel?.downloaded ? '已就绪，语义检索自动使用本地推理' : '本地中文小模型（约 24 MB），按需下载，不随安装包分发')
+  /** 内置模型行尾 ⋯ 菜单（T-129②）：开合 + 「再点一次确认删除」两步确认臂 */
+  const [localMenu, setLocalMenu] = useState(false)
+  const [delArm, setDelArm] = useState(false)
+  const closeLocalMenu = () => {
+    setLocalMenu(false)
+    setDelArm(false)
+  }
   return (
     <>
       {/* T-118⑤：本机模型服务探测横幅——还没有同端点连接时才出现；一键导入建连接+拉模型条目 */}
@@ -107,10 +120,21 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
           </button>
         </div>
       )}
-      <p className="text-label font-semibold text-faint">对话模型</p>
+      <p className="text-label font-semibold text-faint">nova-pi 配置</p>
       <div aria-label="模型连接" className="mt-1 flex flex-col gap-1.5">
         {connections.length === 0 && (
-          <p className="text-caption text-faint">还没有模型连接：先加一条（本机 Ollama 或云服务商），再在其下挂对话模型。</p>
+          <div className="rounded-sm border border-line-soft bg-paper-deep px-2.5 py-2 text-small text-muted">
+            {/* T-129②：0 连接不报错，给引导空态；外部智能体无需配置即可用 */}
+            <p>nova-pi 不配置也能用：装了外部智能体（Claude Code 等）可直接对话。</p>
+            <p className="mt-0.5">要用自己的 API 服务，添加一条连接并填好地址与 Key。</p>
+            <button
+              type="button"
+              onClick={onAddConnection}
+              className="mt-1.5 rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+            >
+              添加连接
+            </button>
+          </div>
         )}
         {connections.map(c => {
           const open = openConn === c.id
@@ -309,13 +333,17 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
             </div>
           )
         })}
-        <button type="button" onClick={onAddConnection} className="self-start rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
-          ＋ 连接
-        </button>
+        {connections.length > 0 && (
+          <button type="button" onClick={onAddConnection} className="self-start rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
+            ＋ 连接
+          </button>
+        )}
       </div>
 
+      {/* T-129②：智能体小节挂载点（nova-pi 配置之后、向量模型之前） */}
+      {between}
       <p className="pb-0 pt-4 text-label font-semibold text-faint">向量模型</p>
-      {/* 内置本地卡：状态 / 下载 / 重新下载（现功能原样）；未选远端向量条目时它就是默认来源 */}
+      {/* 内置本地卡：未安装 = 下载 + 进度；已安装（T-129②）= 「已安装」+ 标识 + 行尾 ⋯ 菜单删除（两步确认）；未选远端向量条目时它就是默认来源 */}
       <Row label="内置本地模型" labelledBy={`${base}-ai-local`} hint={modelDl.phase === 'downloading' ? `正在下载 ${modelDl.total > 0 ? `${Math.min(100, Math.round((modelDl.received / modelDl.total) * 100))}%` : ''}` : localDownloadHint}>
         <div>
           <div className="mb-1 flex items-center gap-2 text-small">
@@ -326,11 +354,52 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                 设默认
               </button>
             )}
-            {localModel?.downloaded && <span className="text-caption text-faint">已下载（可重新下载）</span>}
           </div>
-          <button type="button" disabled={modelDl.phase === 'downloading'} onClick={onDownloadLocalModel} className="h-8 w-full rounded-sm border border-line bg-paper text-label text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45">
-            {localModel?.downloaded ? (modelDl.phase === 'downloading' ? '下载中…' : '已下载（可重新下载）') : '下载（约 24 MB）'}
-          </button>
+          {localModel?.downloaded && modelDl.phase !== 'downloading' ? (
+            <div className="relative flex items-center gap-2 text-small">
+              <span className="flex-none rounded-full bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink">已安装</span>
+              <span className="min-w-0 flex-1 truncate text-caption text-faint" title={LOCAL_MODEL_ID}>
+                {LOCAL_MODEL_ID} · {Math.max(1, Math.round((localModel.bytes || 0) / 1048576))} MB
+              </span>
+              <button
+                type="button"
+                aria-label="内置模型更多操作"
+                aria-expanded={localMenu}
+                onClick={() => (localMenu ? closeLocalMenu() : setLocalMenu(true))}
+                className="flex-none rounded-sm px-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-line-soft hover:text-ink"
+              >
+                ⋯
+              </button>
+              {localMenu && (
+                <>
+                  <button type="button" aria-label="关闭菜单" tabIndex={-1} onClick={closeLocalMenu} className="fixed inset-0 z-10 cursor-default" />
+                  <div className="absolute right-0 top-full z-20 mt-1 w-40 rounded-sm border border-line bg-paper py-1 shadow-overlay">
+                    <button
+                      type="button"
+                      onClick={
+                        delArm
+                          ? () => {
+                              closeLocalMenu()
+                              onDeleteLocalModel()
+                            }
+                          : () => setDelArm(true)
+                      }
+                      className={cls(
+                        'w-full px-2.5 py-1 text-left text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
+                        delArm ? 'font-medium text-danger' : 'text-muted hover:bg-line-soft hover:text-ink',
+                      )}
+                    >
+                      {delArm ? '再点一次确认删除' : '删除模型文件'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : (
+            <button type="button" disabled={modelDl.phase === 'downloading'} onClick={onDownloadLocalModel} className="h-8 w-full rounded-sm border border-line bg-paper text-label text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45">
+              {modelDl.phase === 'downloading' ? '下载中…' : '下载（约 24 MB）'}
+            </button>
+          )}
           {modelDl.phase === 'downloading' && modelDl.total > 0 && (
             <div className="mt-1 h-1 overflow-hidden rounded-full bg-line-soft" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round((modelDl.received / modelDl.total) * 100))}>
               <div className="h-full bg-accent-solid" style={{ width: `${Math.min(100, Math.round((modelDl.received / modelDl.total) * 100))}%` }} />

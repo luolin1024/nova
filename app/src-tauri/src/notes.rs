@@ -223,6 +223,16 @@ pub fn read_capped(root: &str, path: &str, max_bytes: Option<u64>) -> Res<ReadRe
     Ok(ReadResult { content: text.content, hash: text.hash, mtime: mtime_millis(&meta) / 1000, size: meta.len() })
 }
 
+/// 来源文件存在性探测（任务回写孤儿判定）：路径形状校验同 read_capped，存在 = 常规文件。
+/// 独立于 read_note：删源后勾选需要确定性的存在直判，而不是解析读盘错误文案（FuncTest AC8）。
+pub fn note_exists(root: &str, path: &str) -> Res<bool> {
+    let full = safe_join(Path::new(root), path)?;
+    if ext_ok(&full, &READ_EXTS).is_err() {
+        return Ok(false);
+    }
+    Ok(full.is_file())
+}
+
 /// 写盘协议：冲突判定 → 覆盖前快照 → 原子写 → 同步索引该文件。
 /// `snapshot`：`Some("自动")` 按阈值自动快照；`Some(其它)` 强制存一条该类型；`None` 不快照。
 /// 快照或索引失败都不阻断保存本身（索引会在下次扫描时追平）。
@@ -345,6 +355,18 @@ pub fn list_notes_page(db: &crate::db::Db, root: &str, limit: u64, offset: u64) 
 mod tests {
     use super::*;
     use crate::util::test_dir;
+
+    #[test]
+    fn note_exists_probes_shape_and_file() {
+        let root = test_dir("note-exists");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.md"), "# 甲\n").unwrap();
+        std::fs::write(root.join("b.pdf"), "乙").unwrap();
+        assert!(note_exists(&root.to_string_lossy(), "a.md").unwrap(), "存在的 md = true");
+        assert!(!note_exists(&root.to_string_lossy(), "missing.md").unwrap(), "缺失 = false（孤儿直判依据）");
+        assert!(!note_exists(&root.to_string_lossy(), "b.pdf").unwrap(), "非白名单扩展 = false（read 同一 READ_EXTS 口径）");
+        assert!(note_exists(&root.to_string_lossy(), "../逃逸.md").is_err(), "越界路径照 safe_join 拒绝");
+    }
 
     #[test]
     fn conflict_decision_matrix() {

@@ -103,6 +103,20 @@ export function buildCitationContext(question: string, docs: CiteDoc[]): string 
   return `${question}\n\n以下是用户显式引用的文档内容，回答时优先依据这些材料：\n\n${block}`
 }
 
+// ---------- 会话错误行的动作形态（T-128 Q5-R 失败卡）：模型失败等用户选择，研究缺 Key 直达设置 ----------
+
+/**
+ * 一条会话错误该带什么动作：
+ * - `'model'` = 模型调用失败（中继归因前缀「模型调用失败：<连接名>：」）→ 失败卡 [重试] + [去完善配置]；
+ * - `'research'` = 研究搜索缺配置（Rust 引导文案或研究开关文案）→ 失败卡 [去配置] 深链研究搜索子页签；
+ * - `null` = 其余会话错误，保持单行文本。
+ */
+export function errorAction(message: string): 'model' | 'research' | null {
+  if (message.startsWith('模型调用失败')) return 'model'
+  if (message.includes('搜索密钥') || message.startsWith('已启用的搜索引擎都还没有配置')) return 'research'
+  return null
+}
+
 /** 落库用的紧凑引用标记：[引用:《标题》]，不含全文 */
 const CITE_MARKER = (title: string) => `[引用:《${title.replace(/[《》]/g, '')}》]`
 const CITE_MARKER_RE = /\[引用:《([^》]+)》\]/g

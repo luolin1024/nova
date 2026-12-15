@@ -29,5 +29,6 @@ pnpm build && pnpm start   # 稳定快照（无热更新；需先 cd ../app && p
 - `pnpm dist`：build + electron-builder → `release/Nova_<版本>_x64-setup.exe`（NSIS zh-CN，沿旧 tauri 命名口径）+ `latest.yml`
 - 更新通道：electron-updater → GitHub Releases `luolin1024/nova`（feed=latest.yml；**发布时安装包与 latest.yml 必须同版本同批上传**）。装包内自动写入 app-update.yml
 - 安装布局：`<install>/resources/{app.asar, nova-core.exe, sample-library/, official-plugins/, skills/}` + `<install>/nova-ort-link/onnxruntime.dll`——nova-core `__bootstrap` 契约（dispatch.rs：resources.parent()/nova-ort-link）；sidecar 经 `NOVA_CORE_CMD` 指向 `<install>/resources/nova-core.exe`
-- 图标 `build/icon.ico` + `build/icons/`（自 git HEAD `app/src-tauri/icons`，随退役移出）、应用随包资源 `desktop/resources/`（sample-library/official-plugins/skills，自 `app/src-tauri/resources`）
+- 图标单一源管线：改 logo 只改 `build/icon-source.png`（640×640，四边 10% 对称安全边距）后跑 `pnpm icons`（scripts/generate-icons.mjs）重生 `build/icon.ico`（16-256 七条目）+ `build/icons/` 全套，禁手改产物
+- 应用随包资源 `desktop/resources/`（sample-library/official-plugins/skills，自 `app/src-tauri/resources`）
 - 签名：证书后置（0r 裁定），未配置 signing；私钥/证书零入库

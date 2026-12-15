@@ -893,6 +893,14 @@ export interface TodoItem {
   source: 'note' | 'ai' | 'manual'
   /** 截止日 yyyy-mm-dd；无为空串 */
   due: string
+  /** 来源失效（路径空/形状非法、来源文件已删除，T-128）：勾选不再回写 .md，仅落库切状态 */
+  orphan: boolean
+  /** 重复规则（V30）：'' 不重复 / `daily` / `weekdays` / `weekly:1,3` / `custom:N`（推进在后端 set_state） */
+  recurrence: string
+  /** 四象限「重要」标记（仅落库项 / 孤儿行；笔记行恒 false） */
+  important: boolean
+  /** 四象限「紧急」标记（仅落库项 / 孤儿行；笔记行恒 false） */
+  urgent: boolean
 }
 
 // ---------- 浏览器演示回退（内存态） ----------
@@ -1359,6 +1367,11 @@ export const backend = {
     if (!isTauri) return Promise.resolve(() => {})
     return listen<WebTabState>('web://state', event => handler(event.payload))
   },
+  /** 主进程自开视图的显式采纳（_blank/window.open → 新标签；web://state 只镜像已采纳 key） */
+  onWebAdopt(handler: (adopt: { key: string; url: string }) => void): Promise<UnlistenFn> {
+    if (!isTauri) return Promise.resolve(() => {})
+    return listen<{ key: string; url: string }>('web://adopt', event => handler(event.payload))
+  },
   /** 浏览器侧轻提示（下载完成等），复用全局 toast */
   onWebToast(handler: (text: string) => void): Promise<UnlistenFn> {
     if (!isTauri) return Promise.resolve(() => {})
@@ -1377,6 +1390,12 @@ export const backend = {
       return Promise.resolve(path)
     }
     return invoke<string>('recreate_note', { root, target })
+  },
+  /** 来源文件存在性直判（任务回写孤儿判定）：确定性，不解析读盘错误文案。
+   *  演示模式无删盘面，恒存在。 */
+  noteExists(root: string, path: string): Promise<boolean> {
+    if (!isTauri) return Promise.resolve(true)
+    return invoke<boolean>('note_exists', { root, path })
   },
   /** `maxBytes`（MemCrashDiag ⑤）：悬浮预览的 IPC 回传上限，截断在 Rust 侧（read_capped）。
    *  演示模式无 IPC、内容本就在内存里，上限无意义故忽略。 */
@@ -1421,30 +1440,40 @@ export const backend = {
       const noteRows = demo
         .list()
         .flatMap(n =>
-          demoTodos(n.content).map((t, i) => ({ id: (n.path + ':' + i) as unknown as number, note_path: n.path, line: t.line, text: t.text, done: t.done, source: 'note' as const, due: t.due })),
+          demoTodos(n.content).map((t, i) => ({ id: (n.path + ':' + i) as unknown as number, note_path: n.path, line: t.line, text: t.text, done: t.done, source: 'note' as const, due: t.due, orphan: false, recurrence: '', important: false, urgent: false })),
         )
       return Promise.resolve([...demoAiTodos, ...noteRows])
     }
     return invoke<TodoItem[]>('todo_list', { root })
   },
+  /** 编辑落库项 / 孤儿行（T-130③：文本/到期/重复/四象限全字段一次提交）；演示回退落内存 */
+  todoEdit(root: string, id: number, patch: Pick<TodoItem, 'text' | 'due' | 'recurrence' | 'important' | 'urgent'>): Promise<void> {
+    if (!isTauri) {
+      const hit = demoAiTodos.find(t => t.id === id)
+      if (!hit) return Promise.reject(new Error('任务不存在'))
+      Object.assign(hit, patch)
+      return Promise.resolve()
+    }
+    return invoke<void>('todo_edit', { root, id, ...patch })
+  },
   /** 新建待办（source = 'manual' 任务清单手动新建 / 'ai' AI 会话创建）；演示回退落内存数组 */
   todoCreate(root: string, text: string, due: string, source: 'manual' | 'ai'): Promise<TodoItem> {
     if (!isTauri) {
-      const item: TodoItem = { id: Date.now(), note_path: '', line: -1, text, done: false, source, due }
+      const item: TodoItem = { id: Date.now(), note_path: '', line: -1, text, done: false, source, due, orphan: false, recurrence: '', important: false, urgent: false }
       demoAiTodos.push(item)
       return Promise.resolve(item)
     }
     return invoke<TodoItem>('todo_create', { root, text, due, source })
   },
-  /** AI 创建项的完成态切换（笔记勾选项的回写在前端经 saveNote 哈希链改写 .md） */
-  todoSetState(root: string, id: number, done: boolean): Promise<void> {
+  /** 落库项与孤儿笔记行的完成态切换（orphan=true 同时落孤儿标记；未孤儿化笔记勾选项的回写在前端经 saveNote 哈希链改写 .md） */
+  todoSetState(root: string, id: number, done: boolean, orphan = false): Promise<void> {
     if (!isTauri) {
       const hit = demoAiTodos.find(t => t.id === id)
       if (!hit) return Promise.reject(new Error('任务不存在'))
       hit.done = done
       return Promise.resolve()
     }
-    return invoke<void>('todo_set_state', { root, id, done })
+    return invoke<void>('todo_set_state', { root, id, done, orphan })
   },
   todoDelete(root: string, id: number): Promise<void> {
     if (!isTauri) {
@@ -1973,6 +2002,12 @@ export const backend = {
   aiLocalModelDownload(): Promise<{ downloaded: boolean; total_bytes: number }> {
     if (!isTauri) return Promise.reject(new Error('内置向量模型下载需要桌面版'))
     return invoke('ai_local_model_download')
+  },
+
+  /** 删除已下载的内置向量模型两文件（设置页 ⋯ 菜单两步确认后，T-129②）；返回删后状态（downloaded=false） */
+  aiLocalModelDelete(): Promise<{ downloaded: boolean; total_bytes: number }> {
+    if (!isTauri) return Promise.reject(new Error('内置向量模型删除需要桌面版'))
+    return invoke('ai_local_model_delete')
   },
 
   // ---------- 插件系统 v0（ADR-052）：安装/卸载/启停 + 按插件 id 隔离的设置存储 ----------

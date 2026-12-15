@@ -5,7 +5,7 @@
 // C 审批节点挂起 → 批准 → 完成；驳回无分支 → cancelled（PRD §4 文案上屏）。
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, writeAiJson, sleep, attachOnFailure, startMockAI } from './helpers'
+import { stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sleep, attachOnFailure, startMockAI } from './helpers'
 
 const PORT = 9413
 const AI_PORT = 18613
@@ -47,7 +47,7 @@ test('automation 三链路：手动全链路 / 事件触发自动运行+重放�
   fs.mkdirSync(`${VAULT}/pages`, { recursive: true })
   fs.writeFileSync(`${VAULT}/pages/种子.md`, '# 种子\n\n自动化联调的种子笔记。\n')
   writeHomeConfig(home, VAULT)
-  writeAiJson(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed', offline: false })
+  seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })
 
   const { server: aiSrv } = await startMockAI(AI_PORT, { chatAnswer: '## 总结\n\n要点已归纳，结论见正文。' })
   const app = await launchApp(PORT, home, userdata)

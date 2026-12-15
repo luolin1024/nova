@@ -1301,6 +1301,8 @@ pub fn trash(app: &App, root: &str, path: &str) -> Res<()> {
     app.db().with(root, |c| {
         let tx = c.unchecked_transaction()?;
         index::remove_tree(&tx, path, is_dir)?;
+        // 应用内删除是明确意图：其勾选任务随笔记清理（外部删除才保留为孤儿候选，AC8）
+        crate::todo::forget(&tx, path, is_dir)?;
         tx.commit()
     })
 }
@@ -1323,6 +1325,8 @@ pub fn delete_permanent(app: &App, root: &str, path: &str) -> Res<()> {
     app.db().with(root, |c| {
         let tx = c.unchecked_transaction()?;
         index::remove_tree(&tx, path, is_dir)?;
+        // 同 trash：应用内明确意图删除，勾选任务随笔记清理
+        crate::todo::forget(&tx, path, is_dir)?;
         tx.commit()
     })
 }

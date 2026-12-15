@@ -765,3 +765,16 @@
 .milkdown-block-handle > * {
   pointer-events: auto;
 }
+/* 隐藏态彻底不可命中：crepe 主题只把 pe:none 放在容器上，被上面的 > * 规则穿透——
+   残留位置的隐形手柄（装载初始点/上次计算点，如切签重建后）会盖在正文上吃点击（AC4 实证）。
+   visibility:hidden 对子元素命中一并生效，显隐视觉不受影响（data-show=false 本就 opacity:0） */
+.milkdown-block-handle:not([data-show='true']) {
+  visibility: hidden;
+}
+/* 定宽 = 显示态按钮的真实宽度（32+2+32）：BlockProvider.show 每次展示只算一次位（floating-ui
+   不 watch 元素尺寸），Vue 图标挂载前的窄宽算位会让展开后的右缘伸进正文 ~44px 吃点击
+   （AC4 光标定位实证：点段落开头落不了光标、拖柄吃掉 mousedown）。定宽让首个展示就按
+   真实宽度落位（右缘 = 块左缘 - 16px gap），手柄从此只在正文左侧 gutter，不盖字 */
+.milkdown-block-handle {
+  width: 66px;
+}

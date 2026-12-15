@@ -67,3 +67,15 @@ test('web 会话态：未知 key 采纳新标签并聚焦 / 已知 key 镜像 + 
   await store.closeTab(webTabs()[0]!.id)
   assert.equal(store.getState().webTabs[id], undefined, 'webTabs 条目已释放')
 })
+
+test('web 采纳通道（_blank）：web://adopt 建签建条目，后续 web://state 常规镜像', async () => {
+  await store.openVault(demo.root)
+  const before = store.getState().tabs.length
+  await store.onWebAdopt({ key: 'w-blank', url: 'https://z.com/x' })
+  const tab = webTabs().at(-1)!
+  assert.equal(tab.path, 'web:https://z.com/x', '采纳即新标签（真浏览器 _blank 语义）')
+  assert.equal(store.getState().webTabs[tab.id]?.key, 'w-blank', 'webTabs 条目已挂视图句柄')
+  store.onWebState({ key: 'w-blank', url: 'https://z.com/y', loading: false, title: 'Z', canBack: true, canForward: false })
+  assert.equal(store.getState().webTabs[tab.id]?.url, 'https://z.com/y', '采纳后 state 常规镜像')
+  assert.equal(webTabs().at(-1)?.path, 'web:https://z.com/y', '标签 path 跟随导航')
+})

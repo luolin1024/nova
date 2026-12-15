@@ -516,6 +516,19 @@ CREATE INDEX idx_msg_peers_conv ON msg_peers (channel_id, conversation_id);
 /// T-119 外部智能体连续会话：CLI 会话恢复锚（claude --resume 等）；NULL = 尚未落（首轮）。
 /// /fork 的新会话天然 NULL = 新外部会话（不复制 CLI 侧会话）
 const MIGRATION_V28: &str = "ALTER TABLE ai_conversations ADD COLUMN agent_session_id TEXT;";
+/// T-128 任务回写契约：来源失效的笔记行（路径空/形状非法、来源文件已删除）落 `orphan` 标记——
+/// 勾选不再回写 .md、仅更新状态；索引器整行重写自然清零（文件回来了）。
+/// 槽位 29 与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
+const MIGRATION_V29: &str = "ALTER TABLE todos ADD COLUMN orphan INTEGER NOT NULL DEFAULT 0;";
+/// T-130③ 任务清单升级：recurrence 重复规则（'' / `daily` / `weekdays` / `weekly:1,3` / `custom:N`，
+/// 语法与推进见 todo.rs）、important / urgent 四象限双标记。仅落库项（ai/manual）与孤儿行维护——
+/// 笔记行随 .md 重索引整行重写（rewrite_note INSERT 不带这些列 = 恒默认值）。
+/// 槽位 30 与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
+const MIGRATION_V30: &str = r#"
+ALTER TABLE todos ADD COLUMN recurrence TEXT NOT NULL DEFAULT '';
+ALTER TABLE todos ADD COLUMN important INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE todos ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0;
+"#;
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -546,8 +559,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (27, MIGRATION_V27),
     // T-119 槽位 28：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
     (28, MIGRATION_V28),
+    (29, MIGRATION_V29),
+    (30, MIGRATION_V30),
 ];
-const LATEST: i64 = 28;
+const LATEST: i64 = 30;
 
 struct DbHandle {
     root: String,

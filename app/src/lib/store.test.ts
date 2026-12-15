@@ -698,3 +698,39 @@ test('T-125 boot(pick=true)：有 last_vault 也不自动恢复（任务栏「�
   assert.notEqual(store.getState().root, 'D:\\nova-t125-demo', '旗标窗不恢复上库（开了会把 root 切到该路径）')
   assert.equal(store.getState().root, rootBefore, 'root 不因 boot(pick=true) 变化')
 })
+test('W4Fix5 新建建议信号：正文空 → 活跃文档签词干补 title（工具/网页/无签不回退）；无建议仍静默原落点', async () => {
+  // newNote 的建议流只在知识库模式走：saveSettings 同时更新会话态与落盘
+  const cur = await backend.getSettings()
+  await store.saveSettings({ mode: 'vault' })
+  await store.openVault(demo.root)
+  await store.openPath('pages/卡片笔记写作法.md', true)
+  // AI 位置建议有库门槛（MIN_LIBRARY_NOTES = 10）：演示库垫足，收尾清掉
+  const pads: string[] = []
+  while (demo.list().length < 10) {
+    const p = `pages/垫库${pads.length}.md`
+    demo.create(p, `# 垫库${pads.length}\n`)
+    pads.push(p)
+  }
+  await store.sync()
+  try {
+    // 侧栏新建前正文为空 → contentExcerpt = ''（实证形态；fakeEditor 要等 flush，这里直落 onEdit）
+    store.onEdit(store.getState().loadSeq, '')
+    const seen: { title?: string; contentHint?: string }[] = []
+    const orig = backend.recommendLocation
+    backend.recommendLocation = async (_root, title, contentHint) => {
+      seen.push({ title, contentHint })
+      return null // 无建议 = 原落点继续（卡不开，newNote 走默认流程收尾）
+    }
+    try {
+      await store.newNote()
+    } finally {
+      backend.recommendLocation = orig
+    }
+    assert.equal(seen.length, 1, '建议查询仍只发一轮')
+    assert.equal(seen[0].title, '卡片笔记写作法', '活跃文档签文件名词干补作 title 信号（W4Fix5）')
+    assert.equal(seen[0].contentHint, '', 'hint 仍为空')
+  } finally {
+    await store.saveSettings({ mode: cur.mode })
+    for (const p of pads) demo.trash(p)
+  }
+})
