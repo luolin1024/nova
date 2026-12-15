@@ -1,5 +1,7 @@
 TASKS.md
   2cb5c34787d4237d 168
+verify/archive/packaged-smoke-t126.mjs
+  970117b3058de24f 1-56
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -30,6 +32,19 @@ TASKS.md
       "total_additions": 709,
       "total_deletions": 278,
       "accepted_lines": 796,
+      "overriden_lines": 0
+    },
+    "970117b3058de24f": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2775b-c048-77fa-b345-8478b6a63cba",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 56,
+      "total_deletions": 0,
+      "accepted_lines": 56,
       "overriden_lines": 0
     }
   }
