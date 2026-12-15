@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "description": "Nova Electron 壳（阶段 0 切片二）：复用 app/ 前端零拷贝，nova-core sidecar 经 stdio JSON-RPC 桥接",
   "author": "jasper.luo",
+  "homepage": "https://github.com/luolin1024/nova",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "node scripts/dev.mjs",
