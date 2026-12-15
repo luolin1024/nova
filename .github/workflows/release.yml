@@ -129,6 +129,11 @@ jobs:
           pnpm --dir app install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
 
+      # T-127 run98 实证：ubuntu 无 tauri v2 系统依赖 → cargo exit 101。按 tauri v2 prereqs 装
+      - name: Install Linux deps (Tauri webkit)
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev
+
       # nova-core.exe 不入库（gitignored；本地走 QA 常驻缓存），CI 现编后喂给 vendor.mjs
       - name: Build nova-core sidecar
         run: cargo build --release --bin nova-core
