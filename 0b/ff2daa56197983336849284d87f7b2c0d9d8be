@@ -1,0 +1,43 @@
+app/src-tauri/src/nova-core/dispatch.rs
+  e6467be940448f9d 1009-1023,2929-2930
+app/src-tauri/src/telemetry.rs
+  e6467be940448f9d 12,275-325,381-408
+app/src/App.tsx
+  e6467be940448f9d 548-554,619-620,1885-1917
+app/src/lib/backend.ts
+  e6467be940448f9d 1138-1147
+app/src/lib/settingsGroups.ts
+  e6467be940448f9d 6
+app/src/lib/telemetry.test.ts
+  e6467be940448f9d 142,145-147,149-153,155,425-426
+app/src/lib/telemetry.ts
+  e6467be940448f9d 40-41
+CLAUDE.md
+  e6467be940448f9d 10
+desktop/src/main/crash.ts
+  e6467be940448f9d 50-65
+docs/api-contract.md
+  e6467be940448f9d 127
+TASKS.md
+  e6467be940448f9d 168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "0bff2daa56197983336849284d87f7b2c0d9d8be",
+  "prompts": {
+    "e6467be940448f9d": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2775b-c048-77fa-b345-8478b6a63cba",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 183,
+      "total_deletions": 0,
+      "accepted_lines": 183,
+      "overriden_lines": 0
+    }
+  }
+}
