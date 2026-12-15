@@ -1,0 +1,89 @@
+app/src-tauri/Cargo.lock
+  446f1e0f7b8e756b 3069,5545-5559,5584-5592
+app/src-tauri/Cargo.toml
+  446f1e0f7b8e756b 48-49
+app/src-tauri/src/ai/mod.rs
+  446f1e0f7b8e756b 8
+app/src-tauri/src/ai/recommend.rs
+  446f1e0f7b8e756b 1-251
+app/src-tauri/src/mcp/mod.rs
+  446f1e0f7b8e756b 733-941
+app/src-tauri/src/mcp/tests.rs
+  446f1e0f7b8e756b 617-703
+app/src-tauri/src/nova-core/dispatch.rs
+  446f1e0f7b8e756b 601-617,1790-1825,1997-2017,2531-2547,2951,3046-3049,3087-3088,3111-3112
+app/src-tauri/src/skills.rs
+  446f1e0f7b8e756b 226-227,248,595-598,652,670,672,689-692,722-898,1523,1528,1542,1544-1549,1551-1576,2010-2085
+app/src-tauri/src/watch.rs
+  446f1e0f7b8e756b 102-104
+app/src-tauri/tests/ts_contract.rs
+  446f1e0f7b8e756b 9,13,42-47
+app/src/App.tsx
+  446f1e0f7b8e756b 13,35,53,129-131,138,183-188,202-204,509-520,575-583,585-586,892-928,932,1099-1102,1277,1316,1322-1326,1330,1446,1898-1899,1902-1903,1905-1908,1965-1966
+app/src/components/DocFind.tsx
+  446f1e0f7b8e756b 3,6-7,17-18,28-33
+app/src/components/FileTree.tsx
+  446f1e0f7b8e756b 2,10,60,67-68,80-84,154-170,998
+app/src/components/HomeView.tsx
+  446f1e0f7b8e756b 35,298
+app/src/components/LocationSuggest.tsx
+  446f1e0f7b8e756b 1-136
+app/src/components/Onboarding.tsx
+  446f1e0f7b8e756b 24,71-73
+app/src/components/WindowChrome.tsx
+  446f1e0f7b8e756b 43,79-82,138-148
+app/src/lib/automation.test.ts
+  446f1e0f7b8e756b 10,12,14,16,21-22,175-265
+app/src/lib/automation.ts
+  446f1e0f7b8e756b 22,181-338
+app/src/lib/backend.ts
+  446f1e0f7b8e756b 9,12-13,27-35,1593-1597,1965-1980,2317-2329,2398-2410,2603-2614
+app/src/lib/generated/McpCandidate.ts
+  446f1e0f7b8e756b 1-14
+app/src/lib/generated/McpScan.ts
+  446f1e0f7b8e756b 1-7
+app/src/lib/generated/SkillCandidate.ts
+  446f1e0f7b8e756b 1-22
+app/src/lib/generated/SkillsImported.ts
+  446f1e0f7b8e756b 1-6
+app/src/lib/generated/SkillsScan.ts
+  446f1e0f7b8e756b 1-7
+app/src/lib/piRuntime.ts
+  446f1e0f7b8e756b 109-110,113,136-137,140-144
+app/src/lib/pluginRegistry.ts
+  446f1e0f7b8e756b 209
+app/src/lib/tabLayout.ts
+  446f1e0f7b8e756b 16
+app/src/lib/tabUi.ts
+  446f1e0f7b8e756b 1-70
+app/src/plugins/official.automation/AutomationView.tsx
+  446f1e0f7b8e756b 1,4,6-8,17,21,23-24,26,28,30,35,39,45-47,146-316,567-574,594-596,602-607,611-620,649,656-662,666,694-695,699-700,704-712,727-767,769-772,774,779-780,782-786,788,794-900,930-943,946-947,950,1107-1108
+desktop/src/main/index.ts
+  446f1e0f7b8e756b 245,254-257,264-270,338,343
+verify/archive/run-wavec-1214/electron-userdata/Cache/Cache_Data/f_000023
+  446f1e0f7b8e756b 1284
+verify/e2e/s22-knowledge-columns.spec.ts
+  446f1e0f7b8e756b 6,92,103-104,106-107,230,293,296
+verify/final-verify.mjs
+  446f1e0f7b8e756b 1-707
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "32ffa1fbcec5e8047be31f38e789b0abd4828c01",
+  "prompts": {
+    "446f1e0f7b8e756b": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2797f-67d9-7264-9bf8-2b41143bdbcc",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2898,
+      "total_deletions": 0,
+      "accepted_lines": 2898,
+      "overriden_lines": 0
+    }
+  }
+}
