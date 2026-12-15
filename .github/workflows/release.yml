@@ -27,6 +27,11 @@ on:
         required: false
         type: string
 
+
+defaults:
+  run:
+    shell: bash
+
 # GITHUB_TOKEN 建 release / 上传产物所需
 permissions:
   contents: write
@@ -35,13 +40,20 @@ permissions:
 concurrency:
   group: release-master
 
-defaults:
-  run:
-    shell: bash
-
 jobs:
   release:
-    runs-on: windows-latest
+    # T-127 三平台：win(nsis)/mac(dmg, unsigned)/linux(AppImage+deb)；各自 runner 现编 sidecar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            pkg: win
+          - os: macos-latest
+            pkg: mac
+          - os: ubuntu-latest
+            pkg: linux
+    runs-on: ${{ matrix.os }}
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
     steps:
@@ -105,8 +117,12 @@ jobs:
         with:
           path: |
             ~/AppData/Local/electron/Cache
+            ~/Library/Caches/electron
+            ~/.cache/electron
             ~/AppData/Local/electron-builder/Cache
-          key: electron-${{ runner.os }}-${{ hashFiles('desktop/package.json') }}
+            ~/Library/Caches/electron-builder
+            ~/.cache/electron-builder
+          key: electron-${{ matrix.pkg }}-${{ hashFiles('desktop/package.json') }}
 
       - name: Install dependencies
         run: |
@@ -122,7 +138,8 @@ jobs:
       - name: Build desktop (renderer + main/preload + vendor)
         run: pnpm --dir desktop run build
         env:
-          NOVA_CORE_EXE: ${{ github.workspace }}/app/src-tauri/target/release/nova-core.exe
+          # cargo 产物名：非 win 平台无 .exe 后缀
+          NOVA_CORE_EXE: ${{ github.workspace }}/app/src-tauri/target/release/nova-core${{ matrix.os == 'windows-latest' && '.exe' || '' }}
 
       - name: Inject version
         run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('desktop/package.json','utf8'));p.version=process.env.VERSION;fs.writeFileSync('desktop/package.json',JSON.stringify(p,null,2)+'\n')"
@@ -130,36 +147,47 @@ jobs:
       # 打包不发布（--publish never）：electron-builder 的 GitHub publisher 在本仓四连不稳
       # （build.9/10 半截、build.19 僵死、v0.1.0 空壳），发布改由下一步 gh CLI 显式承载
       # （可重试、可校验、产物三件套原子性由 ensure-assets 兜底）。
+      # T-127：mac 无 Apple 证书 → 显式关证书自动发现走 unsigned（用户首开右键放行）
       - name: Package (no publish)
-        run: pnpm --dir desktop exec electron-builder --win --publish never
+        run: pnpm --dir desktop exec electron-builder --${{ matrix.pkg }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
       - name: Publish release (gh CLI)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
+          # T-127：三平台并行发布同一 release——upload 用 --clobber 幂等，create 竞态由 ensure-assets 兜底
+          ASSETS="desktop/release/*.exe desktop/release/*.dmg desktop/release/*.AppImage desktop/release/*.deb desktop/release/*.yml desktop/release/*.blockmap"
           if gh release view "$TAG" --repo luolin1024/nova > /dev/null 2>&1; then
             echo "release 已存在，补传/覆盖资产: $TAG"
-            gh release upload "$TAG" desktop/release/*.exe desktop/release/*.yml desktop/release/*.blockmap --clobber --repo luolin1024/nova
+            gh release upload "$TAG" $ASSETS --clobber --repo luolin1024/nova || true
           else
             if [ "$RELEASE_TYPE" = "release" ]; then
-              gh release create "$TAG" desktop/release/*.exe desktop/release/*.yml desktop/release/*.blockmap \
-                --repo luolin1024/nova --title "Nova $VERSION" --notes-file docs/release-notes/"$VERSION".md --latest
+              gh release create "$TAG" $ASSETS \
+                --repo luolin1024/nova --title "Nova $VERSION" --notes-file docs/release-notes/"$VERSION".md --latest || \
+              gh release upload "$TAG" $ASSETS --clobber --repo luolin1024/nova || true
             else
-              gh release create "$TAG" desktop/release/*.exe desktop/release/*.yml desktop/release/*.blockmap \
-                --repo luolin1024/nova --title "Nova $VERSION" --generate-notes --prerelease
+              gh release create "$TAG" $ASSETS \
+                --repo luolin1024/nova --title "Nova $VERSION" --generate-notes --prerelease || \
+              gh release upload "$TAG" $ASSETS --clobber --repo luolin1024/nova || true
             fi
           fi
-          gh release view "$TAG" --repo luolin1024/nova --json assets -q '.assets[].name'
+          gh release view "$TAG" --repo luolin1024/nova --json assets -q '.assets[].name' || true
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
         with:
-          name: windows-dist-${{ github.run_number }}
+          name: dist-${{ matrix.pkg }}-${{ github.run_number }}
           path: |
             desktop/release/*.exe
+            desktop/release/*.dmg
+            desktop/release/*.AppImage
+            desktop/release/*.deb
             desktop/release/*.yml
             desktop/release/*.blockmap
+            desktop/release/*.tar.gz
 
   # 国内镜像（gitee）同步：代码由 gitee 仓库镜像管理自动拉取（仓库侧配置）；
   # release 附件（安装包/latest.yml/blockmap）镜像功能不覆盖——本 job 用 Gitee API
@@ -184,8 +212,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dist
+          # T-127：三平台产物面（win exe / mac dmg / linux AppImage+deb + 各平台更新 yml）
           gh release download "$TAG" --repo luolin1024/nova --dir dist \
-            --pattern '*.exe' --pattern '*.yml' --pattern '*.blockmap'
+            --pattern '*.exe' --pattern '*.dmg' --pattern '*.AppImage' --pattern '*.deb' \
+            --pattern '*.yml' --pattern '*.blockmap'
           ls -la dist
 
       - name: Create or find gitee release
@@ -222,10 +252,11 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ needs.release.outputs.tag }}
     steps:
-      - name: Download dist artifact
+      - name: Download dist artifacts
         uses: actions/download-artifact@v4
         with:
-          name: windows-dist-${{ github.run_number }}
+          pattern: dist-*-${{ github.run_number }}
+          merge-multiple: true
           path: dist
 
       - name: Verify and backfill release assets
@@ -237,7 +268,7 @@ jobs:
           UPLOAD_URL=$(echo "$REL" | jq -r '.upload_url' | sed 's/{.*}//')
           HAVE=$(echo "$REL" | jq -r '.assets[].name')
           echo "release $TAG ($REL_ID) 现有资产:"; echo "$HAVE"
-          for f in dist/*.exe dist/*.yml dist/*.blockmap; do
+          for f in dist/*.exe dist/*.dmg dist/*.AppImage dist/*.deb dist/*.yml dist/*.blockmap; do
             [ -e "$f" ] || continue
             base=$(basename "$f")
             if echo "$HAVE" | grep -qx "$base"; then
@@ -250,6 +281,9 @@ jobs:
               echo "补传完成: $base"
             fi
           done
-          # 终校验：exe 与 latest.yml 必须在
-          curl -sf -H "Authorization: Bearer $GH_TOKEN" "$API/releases/tags/$TAG" | jq -r '.assets[].name' | grep -E '\.exe$|latest\.yml$' \
-            || { echo "补传后仍缺 exe/latest.yml"; exit 1; }
+          # 终校验（T-127 三平台契约）：exe+dmg+AppImage+deb 与三份更新 yml 必须齐
+          HAVE_FINAL=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" "$API/releases/tags/$TAG" | jq -r '.assets[].name')
+          echo "$HAVE_FINAL"
+          for must in 'x64-setup\.exe$' '\.dmg$' '\.AppImage$' '_deb\.deb$|\.deb$' 'latest\.yml$' 'latest-mac\.yml$' 'latest-linux\.yml$'; do
+            echo "$HAVE_FINAL" | grep -E "$must" || { echo "补传后仍缺: $must"; exit 1; }
+          done

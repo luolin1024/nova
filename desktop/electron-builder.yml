@@ -40,6 +40,8 @@ nsis:
 # Electron open-file 事件（main 已路由）。NSServices 不声明：Electron 未内置任意 services
 # selector 的处理器（openFilePath 等不生效），声明即成死菜单——违背「不留尾巴」。
 mac:
+  target:
+    - dmg
   extendInfo:
     CFBundleDocumentTypes:
       - CFBundleTypeName: Markdown
@@ -58,6 +60,9 @@ mac:
 # [Desktop Action] 附加段不加：electron-builder 26.18 的 desktopActions 仅收 JS 函数（yml
 # schema anyOf function|null），配置面表达不了；需要时经 .desktop 后处理加。
 linux:
+  target:
+    - AppImage
+    - deb
   executableArgs:
     - '%u'
   desktop:
