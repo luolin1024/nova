@@ -8,6 +8,7 @@ import {
   PERMISSION_WHITELIST,
   contributedCommands,
   contributedSidebarEntries,
+  isPanelContribution,
   officialEnabled,
   officialManifestOf,
   officialPanelOpen,
@@ -158,6 +159,33 @@ test('贡献点 v1：contributedCommands 聚合——启用进列、停用摘除
   assert.deepEqual(contributedCommands({}, [a, b]).map(c => `${c.pluginId}:${c.id}`), ['official.a:x', 'official.a:y', 'official.b:z'])
   assert.deepEqual(contributedCommands({ official_plugins: { 'official.a': false } }, [a, b]).map(c => c.pluginId), ['official.b'], '停用插件命令摘除')
   assert.deepEqual(contributedCommands({}, [none]), [], '无声明不贡献')
+})
+
+test('T-122 沙箱视图贡献：汇入注册表、重名让位官方、停用即摘除、畸形声明容错', () => {
+  const official = OFFICIAL_PLUGINS.map(e => ({ id: e.id, contributes: e.contributes }))
+  const sandbox = (id: string, enabled: boolean, views: unknown) => ({ id, enabled, contributions: { views } })
+  // 汇入：{id,title,icon} 归一为 {view,label,icon}，pluginId = 插件 id；核心主页不受影响
+  const out = contributedViews({}, official, [sandbox('hub', true, [{ id: 'hub', title: '信息中心' }])])
+  const hub = out.find(c => c.pluginId === 'hub')
+  assert.ok(hub, '启用沙箱插件的贡献进聚合')
+  assert.equal(hub!.view, 'hub')
+  assert.equal(hub!.label, '信息中心')
+  assert.ok(out.some(c => c.view === 'home'), '核心主页不受影响')
+  // 优先级：与官方视图重名 → 官方保留，沙箱声明让位（不重复出钮）
+  const clash = contributedViews({}, official, [sandbox('fake', true, [{ id: 'projects', title: '假项目' }])])
+  const projects = clash.filter(c => c.view === 'projects')
+  assert.equal(projects.length, 1, '重名不重复出钮')
+  assert.equal(projects[0].pluginId, 'official.projects', '重名让位于官方内置')
+  assert.ok(isPanelContribution({ pluginId: 'hub' }), '沙箱贡献 = 插件抽屉')
+  assert.ok(!isPanelContribution({ pluginId: 'official.projects' }) && !isPanelContribution({ pluginId: null }), '官方/核心贡献 = 顶栏标签')
+  // 停用即摘除（启停/卸载经 loadPlugins 刷新 s.plugins → 入口即时消失）
+  assert.equal(
+    contributedViews({}, official, [sandbox('hub', false, [{ id: 'hub', title: '信息中心' }])]).filter(c => c.pluginId === 'hub').length,
+    0,
+    '停用插件贡献摘除',
+  )
+  // 畸形声明容错：Rust 只透传不校验形状，非法声明 = 无贡献不炸
+  assert.deepEqual(contributedViews({}, [], [sandbox('junk', true, 'nope')]).map(c => c.view), ['home'])
 })
 
 test('贡献点 v1：contributedSidebarEntries 同语义；officialPanelOpen 随启停与声明开关（T-121 ④：官方清单已无侧栏贡献）', () => {

@@ -836,7 +836,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   // UIUX-C2 打回：详情进 result（stepRows 只渲染 result，args 全界面不显示）——展开才不是空壳
   const stepToAi = (s: { label: string; detail: string; ok: boolean }) => ({ server: 'agent', tool: s.label, args: s.detail, ok: s.ok, result: s.detail })
 
-  /** 一轮系统 agent 对话：CLI 无状态单轮（T-76 执行段），步骤/产出经 agent-task 事件路由进 transcript，
+  /** 一轮系统 agent 对话：claude/codex 经恢复锚续接同一 CLI 会话（T-119；无锚回落单轮），步骤/产出经 agent-task 事件路由进 transcript，
    *  轮末走 aiChatSave 同一落库管线（agent 输出里的写库指令不经这里，写盘红线不变：产物仍走 Diff 确认） */
   const agentAsk = (question: string, runtime: string) => {
     if (!root || streaming) return

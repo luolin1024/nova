@@ -48,6 +48,9 @@ pub struct Manifest {
     /// 签名留位（ADR-061/T-89）：T-18 市场批起 ed25519 验签；MVP 仅解析携带不验签
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
+    /// 顶栏视图贡献（T-122）：原样透传，形状校验在展示侧（`manifest.ts` 同一份口径）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contributions: Option<serde_json::Value>,
 }
 
 /// 清单校验：字段非空、入口是库内相对路径、权限全部在白名单里（未知权限拒绝安装，PRD/ADR-052）
@@ -92,6 +95,8 @@ pub struct PluginInfo {
     pub version: String,
     pub permissions: Vec<String>,
     pub entry: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contributions: Option<serde_json::Value>,
     pub enabled: bool,
     pub official: bool,
 }
@@ -384,6 +389,7 @@ pub fn list_dir(home: &Path) -> Res<Vec<PluginInfo>> {
             version: m.version,
             permissions: m.permissions,
             entry: m.entry,
+            contributions: m.contributions,
             enabled,
         });
     }
@@ -730,6 +736,16 @@ mod tests {
         // 存量清单无签名字段 → None，解析行为不变（ADR-061：MVP 不验签）
         let m = parse_manifest(&manifest_json("Plain", &["note.read"], "entry.js")).unwrap();
         assert_eq!(m.signature, None);
+    }
+
+    #[test]
+    fn parse_manifest_contributions_passthrough() {
+        let mut v = manifest_json("Hub", &["sidebar"], "entry.js");
+        v["contributions"] = serde_json::json!({ "views": [{ "id": "hub", "title": "信息中心" }] });
+        assert!(parse_manifest(&v).unwrap().contributions.is_some(), "贡献声明透传（T-122，形状由前端校验）");
+        // 存量清单无该字段 → None，解析行为不变
+        let m = parse_manifest(&manifest_json("Plain", &["sidebar"], "entry.js")).unwrap();
+        assert_eq!(m.contributions, None);
     }
 
     #[test]

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import type { ContributedView } from '../lib/pluginRegistry'
+import { isPanelContribution, type ContributedView } from '../lib/pluginRegistry'
 import { isMac } from '../lib/platform.ts'
-import { cls, vaultName } from '../lib/store'
+import { cls, openPluginPanel, vaultName } from '../lib/store'
 import { midTruncate, readRailWide, writeRailWide } from '../lib/railWide'
 
 interface Props {
@@ -163,7 +163,8 @@ export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSetti
         </svg>
       </ModeButton>
 
-      {/* 贡献区（贡献点 v0）：与四模式同级；图标键取 manifest 声明，未注册的键回落品牌点阵 */}
+      {/* 贡献区（贡献点 v0 + T-122 沙箱直达）：与四模式同级；官方/核心 = 开工具标签，沙箱贡献 = 开插件抽屉（停用/卸载即消失）；
+          图标键取 manifest 声明，未注册的键回落品牌点阵 */}
       {contributions.length > 0 && <div className="my-1 h-px w-6.5 bg-line" aria-hidden="true" />}
       {contributions.map(c => (
         <ModeButton
@@ -171,7 +172,7 @@ export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSetti
           wide={wide}
           on={activeTool === c.view}
           label={c.label ?? c.view}
-          onClick={() => onTool(c.view)}
+          onClick={() => (isPanelContribution(c) ? openPluginPanel(c.pluginId!) : onTool(c.view))}
         >
           {CONTRIBUTION_ICONS[c.icon ?? ''] ?? (
             <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">

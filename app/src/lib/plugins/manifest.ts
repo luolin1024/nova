@@ -10,11 +10,21 @@ export type Permission = (typeof PERMISSIONS)[number]
 /** 官方档顶级视图权限（33 规范 §3 v1 新增；仅官方插件可声明，展示层共用一份标签表） */
 export const VIEW_PERMISSIONS = ['view.projects', 'view.automation'] as const
 
+/** 顶栏视图贡献（T-122）：已启用插件的顶栏直达入口（沙箱 v0 无视图运行时，点击 = 打开插件抽屉）。
+ *  `id` 视图键（与官方内置视图重名时让位）；`title` 顶栏标题/tooltip；`icon` Ribbon 图标注册表键，缺省回落品牌点阵 */
+export interface SandboxViewContribution {
+  id: string
+  title: string
+  icon?: string
+}
+
 export interface PluginManifest {
   name: string
   version: string
   permissions: string[]
   entry: string
+  /** 顶栏视图贡献（T-122）：缺席 = 不贡献（旧清单兼容） */
+  contributions?: { views: SandboxViewContribution[] }
 }
 
 /** 安装目录里的插件（Rust `plugin_list` 返回） */
@@ -57,7 +67,30 @@ export function validateManifest(value: unknown): PluginManifest {
       throw new Error(`未知权限「${p}」：允许的权限是 ${PERMISSIONS.join('、')}`)
     }
   }
-  return { name, version, entry, permissions: v.permissions as string[] }
+  // 顶栏视图贡献（T-122）：缺席 = 不贡献（旧清单兼容）；声明则须合法形状（id/title 必填、插件内 id 唯一）
+  let contributions: PluginManifest['contributions'] | undefined
+  if (v.contributions !== undefined) {
+    if (typeof v.contributions !== 'object' || v.contributions === null || Array.isArray(v.contributions)) {
+      throw new Error(`清单的 contributions 必须是对象：${name}`)
+    }
+    const views: unknown = (v.contributions as Record<string, unknown>).views
+    if (views !== undefined) {
+      if (!Array.isArray(views)) throw new Error(`清单的 contributions.views 必须是数组：${name}`)
+      const parsed = views.map(item => {
+        const rec = (item ?? {}) as Record<string, unknown>
+        const id = typeof rec.id === 'string' ? rec.id.trim() : ''
+        const title = typeof rec.title === 'string' ? rec.title.trim() : ''
+        const icon = typeof rec.icon === 'string' ? rec.icon.trim() : ''
+        if (!id || !title) throw new Error(`contributions.views[] 需要 id 与 title：${name}`)
+        return icon ? { id, title, icon } : { id, title }
+      })
+      if (parsed.some((x, i) => parsed.findIndex(y => y.id === x.id) !== i)) {
+        throw new Error(`contributions.views 的 id 重复：${name}`)
+      }
+      if (parsed.length > 0) contributions = { views: parsed }
+    }
+  }
+  return { name, version, entry, permissions: v.permissions as string[], ...(contributions ? { contributions } : {}) }
 }
 
 /** 顶级视图权限的说明（33 规范 §3；官方档） */

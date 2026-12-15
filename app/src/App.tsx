@@ -74,6 +74,7 @@ import {
   openJournalDate,
   openPath,
   openPathFromOs,
+  openPluginPanel,
   onWebState,
   openToolTab,
   openSplit,
@@ -165,7 +166,7 @@ import { effectiveBindings, matchCommand } from './lib/shortcuts'
 import { Suspense, lazy } from 'react'
 import { officialEnabled } from './lib/pluginRegistry'
 import { OFFICIAL_PLUGIN_VIEWS } from './plugins'
-import { contributedCommands, contributedViews, OFFICIAL_PLUGINS } from './lib/pluginRegistry'
+import { contributedCommands, contributedViews, isPanelContribution, OFFICIAL_PLUGINS } from './lib/pluginRegistry'
 import { officialCommandRun } from './plugins'
 import { AutomationView } from './plugins/official.automation/AutomationView'
 import { getSession } from './lib/plugins/bridge'
@@ -855,8 +856,8 @@ function Shell() {
   const officialViews = useMemo(() => OFFICIAL_PLUGIN_VIEWS.filter(p => officialEnabled(s.settings, p.id)), [s.settings.official_plugins])
   /** 顶栏贡献区（贡献点 v0，PRD §7.3）：核心主页 + 启用插件的 manifest 声明，registry 聚合排序 */
   const contributions = useMemo(
-    () => contributedViews(s.settings, OFFICIAL_PLUGINS.map(e => ({ id: e.id, contributes: e.contributes }))),
-    [s.settings.official_plugins],
+    () => contributedViews(s.settings, OFFICIAL_PLUGINS.map(e => ({ id: e.id, contributes: e.contributes })), s.plugins),
+    [s.settings.official_plugins, s.plugins],
   )
   const openDoc = useCallback((p: string) => {
     void openPath(p, true)
@@ -879,7 +880,8 @@ function Shell() {
       ...contributions.map(c => ({
         id: `contribution:${c.view}`,
         label: `打开${c.label ?? c.view}`,
-        run: () => openToolTab(c.view),
+        // 沙箱贡献（T-122）= 插件抽屉；官方/核心贡献 = 工具标签
+        run: () => (isPanelContribution(c) ? openPluginPanel(c.pluginId!) : openToolTab(c.view)),
       })),
       // 官方插件命令贡献（T-55）：manifest 声明 → 装配层 run 实现 → 命令面板；停用插件即摘除
       ...contributedCommands(s.settings, OFFICIAL_PLUGINS.map(e => ({ id: e.id, contributes: e.contributes }))).map(c => ({

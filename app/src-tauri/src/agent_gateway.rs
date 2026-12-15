@@ -185,7 +185,8 @@ pub fn claude_args() -> Vec<String> {
 
 /// 追加会话恢复旗标（T-119）：claude 实证 = `--resume <id>`（2.1.332，`-p` 下续接 stream-json
 /// 同一会话）。旗标只追加、绝不放松 deny 清单——红线由 [`claude_args`] 的单测与这里的
-/// 纯追加实现共同锁定。codex/pi/opencode 的恢复旗标未实证，一律不追加（现状单轮）
+/// 纯追加实现共同锁定。codex 的恢复走 [`codex_args`] 的 `exec resume`（id 在 argv 中段，
+/// 形状不同）；pi/opencode 未实证，一律不追加（现状单轮）
 pub(crate) fn with_resume(mut args: Vec<String>, session_id: Option<&str>) -> Vec<String> {
     if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
         args.push("--resume".into());
@@ -209,8 +210,20 @@ pub fn opencode_args() -> Vec<String> {
 /// codex 任务面参数：headless exec + JSONL 事件流（--json）；read-only 沙箱=权限边界
 /// （codex 无 --allowedTools 等价物，沙箱档位即白名单），--skip-git-repo-check 允许
 /// 非 git 的知识库目录，`-` = 提示词经 stdin 读入。与 [`claude_args`] 同红线：
-/// 永不含绕过沙箱/审批的旗标
-pub fn codex_args() -> Vec<String> {
+/// 永不含绕过沙箱/审批的旗标。
+/// 带锚（T-119 实证 0.174.0-alpha.17：`exec resume <id>` 续接同一 thread，resume 子命令
+/// 不收 --sandbox——档位随会话持久化，首轮 read-only 即全程 read-only）：
+pub fn codex_args(session_id: Option<&str>) -> Vec<String> {
+    if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
+        return vec![
+            "exec".into(),
+            "resume".into(),
+            sid.to_string(),
+            "--json".into(),
+            "--skip-git-repo-check".into(),
+            "-".into(),
+        ];
+    }
     vec![
         "exec".into(),
         "--json".into(),
@@ -294,7 +307,7 @@ impl AgentGateway for CodexAdapter {
     }
     fn execute(&self, ctx: &GatewayCtx, on_step: &mut dyn FnMut(Step)) -> Result<ExecOutcome, String> {
         let program = resolve_codex_program()?;
-        run_process(&program, &codex_args(), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, Parser::Codex, on_step)
+        run_process(&program, &codex_args(ctx.external_session_id.as_deref()), &ctx.cwd, &ctx.run_id, &ctx.prompt, ctx.timeout_secs, Parser::Codex, on_step)
     }
     fn cancel(&self, session_id: &str) -> bool {
         cancel_session(session_id)
@@ -423,7 +436,7 @@ pub struct StreamState {
     pub tokens_out: i64,
     /// 文件变更列表（Write/Edit/MultiEdit/NotebookEdit 的 file_path，去重保序）
     pub files: Vec<String>,
-    /// CLI 会话 id（T-119：claude 的 system/init 事件带 session_id，落库作下一轮恢复锚）
+    /// CLI 会话 id（T-119：claude 的 system/init / codex 的 thread.started 事件提取，落库作下一轮恢复锚）
     pub session_id: Option<String>,
 }
 
@@ -500,13 +513,18 @@ fn tail_chars(s: &str, n: usize) -> String {
 
 /// 一条 codex JSONL 事件 → 至多一个 Step。口径与 claude 解析对齐：agent_message = 最终产出
 /// （result_text），command_execution / file_change = 工具步骤，turn.failed / error = 失败收口，
-/// token 数取 usage。未知形状一律忽略（单条解析失败不致命）
+/// token 数取 usage，thread.started = 恢复锚提取（T-119）。未知形状一律忽略（单条解析失败不致命）
 pub fn parse_codex_event(v: &Value, st: &mut StreamState) -> Option<Step> {
     let step = |label: &str, detail: String| {
         Some(Step { ts: crate::util::now_secs(), kind: "tool".into(), label: label.into(), detail, ok: true })
     };
     let text_of = |x: &Value, key: &str| x.get(key).and_then(Value::as_str).map(str::to_string);
     match v.get("type").and_then(Value::as_str) {
+        // thread.started（T-119 实证：首轮/续轮首事件都带 thread_id）——提取落库作下一轮 exec resume 锚
+        Some("thread.started") => {
+            st.session_id = v.get("thread_id").and_then(Value::as_str).map(str::to_string);
+            None
+        }
         Some("item.completed") => {
             let item = v.get("item")?;
             let ty = item.get("type").or_else(|| item.get("item_type")).and_then(Value::as_str)?;
@@ -969,7 +987,7 @@ mod tests {
 
     #[test]
     fn codex_args_are_headless_readonly_and_never_bypass_sandbox() {
-        let args = codex_args();
+        let args = codex_args(None);
         let joined = args.join(" ");
         for required in ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-"] {
             assert!(args.iter().any(|a| a == required), "缺 {required}：{joined}");
@@ -987,6 +1005,24 @@ mod tests {
             assert!(!joined.contains(f), "codex spawn 参数不得含绕过旗标 {f}：{joined}");
         }
         assert_eq!(args.last().unwrap(), "-", "提示词经 stdin（-），不进 argv");
+    }
+
+    #[test]
+    fn codex_resume_args_carry_id_and_stay_readonly_shape() {
+        // T-119 实证（codex 0.174.0-alpha.17）：exec resume <id> 续接同一 thread；resume 子命令
+        // 不收 --sandbox（档位随会话持久化），带了会被 CLI 拒——argv 必须不带
+        let args = codex_args(Some("01a2780d-80be-7550-85e1-244e155b51fa"));
+        assert_eq!(&args[..3], ["exec", "resume", "01a2780d-80be-7550-85e1-244e155b51fa"]);
+        assert!(args.iter().any(|a| a == "--json") && args.iter().any(|a| a == "--skip-git-repo-check"), "事件流与非 git 目录旗标保留：{}", args.join(" "));
+        assert_eq!(args.last().unwrap(), "-", "提示词经 stdin（-）");
+        assert!(args.iter().all(|a| a != "--sandbox"), "resume 不收 --sandbox：{}", args.join(" "));
+        let joined = args.join(" ");
+        for f in ["--dangerously-bypass-approvals-and-sandbox", "danger-full-access", "workspace-write", "--full-auto"] {
+            assert!(!joined.contains(f), "resume 参数不得含绕过旗标 {f}：{joined}");
+        }
+        // 空白锚 = 无锚：回落首轮单轮形状，不带 resume（解析失败/无 id 不阻塞对话）
+        assert!(!codex_args(Some("  ")).iter().any(|a| a == "resume"));
+        assert!(!codex_args(None).iter().any(|a| a == "resume"), "无锚 = 首轮单轮形状");
     }
 
     #[test]
@@ -1073,9 +1109,12 @@ mod tests {
     #[test]
     fn codex_events_map_to_steps_output_and_usage() {
         let mut st = StreamState::default();
-        // 未知形状一律忽略（thread.started / turn.started / reasoning 等不产步骤）
+        // thread.started（T-119 实证首轮首事件）：thread_id 提取为恢复锚，不产步骤
         assert!(parse_codex_event(&json!({"type":"thread.started","thread_id":"t1"}), &mut st).is_none());
+        assert_eq!(st.session_id.as_deref(), Some("t1"), "恢复锚取自 thread.started");
+        // 未知形状一律忽略（turn.started / reasoning 等不产步骤、不碰锚）
         assert!(parse_codex_event(&json!({"type":"turn.started"}), &mut st).is_none());
+        assert_eq!(st.session_id.as_deref(), Some("t1"), "其余事件不覆盖锚");
         assert!(parse_codex_event(&json!({"type":"item.completed","item":{"type":"reasoning","text":"想"}}), &mut st).is_none());
 
         // 命令执行步骤（command 为字符串或 argv 数组都认）

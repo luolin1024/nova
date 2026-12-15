@@ -2,8 +2,9 @@
  * 插件注册表 v1（ADR-056/057、33-插件规范 §3/§4/§5）。
  * 这里是纯逻辑：Manifest v1 校验、bundled 官方插件目录（三件）、启停状态（settings 惯例持久化）。
  * 视图组件装配在 `src/plugins/`（官方插件目录：manifest + 视图包装）；本文件不 import 任何组件，
- * node --test 可直接单测（33 规范 §7 W-P1）。
+ * node --test 可直接单测（33 规范 §7 W-P1）。类型从 `plugins/manifest` 只取型不引运行时。
  */
+import type { PluginInfo } from './plugins/manifest'
 
 /** 顶层插件视图键（s.view 的插件子集；knowledge/home 是核心视图，不归插件）。hub 已迁沙箱包（T-121 ④），不再是官方视图键 */
 export type PluginViewKey = 'projects' | 'automation' | 'messaging'
@@ -212,21 +213,56 @@ export const OFFICIAL_PLUGINS: OfficialPluginEntry[] = [
 /** Work OS 主页（核心能力，非插件）：经同一贡献管线进顶栏（PRD §7.3「官方三插件即此形态」） */
 export const HOME_CONTRIBUTION: ContributedView & { key: 'home' } = { view: 'home', label: '主页', icon: 'home', order: 13, key: 'home' }
 
+/** 沙箱清单的顶栏视图贡献 → 注册表口径（T-122）：Rust 侧只透传不校验形状，这里容错归一——畸形声明 = 无贡献不炸 */
+function sandboxContributionViews(p: { contributions?: unknown }): ContributedView[] {
+  const c: unknown = p.contributions
+  if (c === null || typeof c !== 'object' || !('views' in c)) return []
+  const raw: unknown = (c as Record<string, unknown>).views
+  if (!Array.isArray(raw)) return []
+  const out: ContributedView[] = []
+  for (const item of raw) {
+    const view = strField(item, 'id')
+    const label = strField(item, 'title')
+    if (!view || !label) continue
+    const icon = strField(item, 'icon')
+    out.push(icon ? { view, label, icon } : { view, label })
+  }
+  return out
+}
+
+/** 贡献入口的宿主面（T-122）：沙箱贡献 = 插件抽屉（openPluginPanel）；官方/核心贡献 = 顶栏工具标签 */
+export function isPanelContribution(c: { pluginId: string | null }): boolean {
+  return c.pluginId !== null && !c.pluginId.startsWith('official.')
+}
+
 /**
- * 顶栏视图贡献聚合（贡献点 v0 的 registry 侧）：核心主页贡献 + 启用插件的 manifest 声明，
- * 按 order 稳定排序。停用插件 → 其声明消失（33 规范 §4 生命周期联动）。
- * manifests = 安装目录清单（manifest.contributes 已过 validateManifestV1 校验）。
+ * 顶栏视图贡献聚合（贡献点 v0 的 registry 侧 + T-122 沙箱汇入）：核心主页贡献 + 启用插件的 manifest 声明
+ * + 启用的已装沙箱插件 contributions.views，按 order 稳定排序。停用/卸载插件 → 其声明消失（33 规范 §4 生命周期联动）。
+ * manifests = 官方内置清单（contributes 已过校验）；sandbox = 安装目录清单（plugin_list 返回，已启用标志随行）。
  */
 export function contributedViews(
   settings: { official_plugins?: Record<string, boolean> },
   manifests: { id: string; contributes?: { views?: ContributedView[] } }[],
+  sandbox: Pick<PluginInfo, 'id' | 'enabled' | 'contributions'>[] = [],
 ): (ContributedView & { pluginId: string | null })[] {
   const out: (ContributedView & { pluginId: string | null })[] = [{ ...HOME_CONTRIBUTION, pluginId: null }]
   for (const m of manifests) {
     if (!officialEnabled(settings, m.id)) continue
     for (const v of m.contributes?.views ?? []) out.push({ ...v, pluginId: m.id })
   }
-  return out.sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.view.localeCompare(b.view))
+  // 沙箱视图贡献（T-122）：启用插件归一汇入（{id,title,icon} → {view,label,icon}）；停用/卸载 → s.plugins 刷新后自然消失
+  for (const p of sandbox) {
+    if (!p.enabled) continue
+    for (const v of sandboxContributionViews(p)) out.push({ ...v, pluginId: p.id })
+  }
+  // 重名仲裁（T-122）：同名 view 键先入者胜——核心主页/官方内置在前，沙箱声明让位
+  const seen = new Set<string>()
+  const merged = out.filter(c => {
+    if (seen.has(c.view)) return false
+    seen.add(c.view)
+    return true
+  })
+  return merged.sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.view.localeCompare(b.view))
 }
 /**
  * 命令贡献聚合（贡献点 v1，T-55）：启用插件的 manifest 声明，保声明顺序；停用即摘除。
