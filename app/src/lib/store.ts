@@ -470,8 +470,9 @@ export function setEditor(handle: { flush(): Promise<string>; syncBaseline?(mark
 
 /**
  * 最近打开的 md 笔记（预览视图「插入链接」的目标）；没有 = 按钮禁用（PRD：无激活笔记时禁用）。
- * 复修③：主流程「开 md → 单击 png」是 navigate（同标签换路径），md 笔记不在任何 t.path 里，
- * 只在各标签的 history 栈里——按「最近访问」回退：活动标签栈从当前 index 倒扫，其余标签随后。
+ * T-128②：打开统一为「未开新建」后各签 history 只剩单项，标签序 ≠ 最近访问——按本会话
+ * 最近激活序列（recentDocPaths）取「仍开着的最近 md」；重启后 recentOpens 兜底；两者都无迹
+ * （会话恢复未走 load 的标签）再按标签序扫 history。
  */
 export function lastNotePath(): string | null {
   const isMd = (p: string) => !!p && !previewKind(p, state.settings.visible_types)
@@ -528,7 +529,7 @@ export function openFind(): void {
   set(s => ({ findOpen: true, findSeq: s.findSeq + 1 }))
 }
 
-/** 关闭文内查找浮层（Esc / 关闭钮）：高亮由 DocFind 卸载时的 clearFind 撤掉 */
+/** 关闭文内查找浮层（Esc / 关闭钮）：高亮由 App 的 onClose 通道（editorFind.clearFind）撤掉 */
 export function closeFind(): void {
   set({ findOpen: false })
 }
@@ -849,30 +850,24 @@ async function load(tab: Tab, focus = true): Promise<void> {
   settle(tab, r, { focusEditor: focus })
 }
 
-/** Chrome 式：新导航截断前进记录 */
-function navigate(tab: Tab, path: string): Tab {
-  const history = [...tab.history.slice(0, tab.index + 1), path].slice(-HISTORY_MAX)
-  return { ...tab, path, history, index: history.length - 1 }
-}
-
 /**
- * 打开笔记。newTab = true（目录 / 搜索 / 图谱）：同路径标签已存在就聚焦，否则新开；
- * newTab = false（反链 / 双链 / 日志流 / 坞交接）：替换当前标签并写入历史，目标已在别的标签里则切过去。
+ * 打开笔记（唯一入口）。语义统一（T-128①）：同路径的文档签已存在 → 激活它（含它自己的历史定位），
+ * 不存在 → 新建文档签。不再有「替换当前标签」的导航分支（旧分支会让图谱「开笔记 + 关图谱签」
+ * 的关签竞态顶掉装载——closeTab 与 load 抢 navSeq，笔记永远打不开）。
+ * newTab 参数仅为既有调用方保留，统一后不再分流。
  * focusEditor = false 时焦点留在原处（目录树里用键盘打开，↑↓ 要能继续走）。
  * source：来自搜索/图谱/语义检索时记 30 分钟闭环窗口（F8，查询词与目标文件名不采集）。
  */
-export async function openPath(path: string, newTab: boolean, focusEditor = true, source?: 'search' | 'graph' | 'semantic'): Promise<void> {
+export async function openPath(path: string, _newTab?: boolean, focusEditor = true, source?: 'search' | 'graph' | 'semantic'): Promise<void> {
   if (source) telemetry.noteOpen()
   // 最近打开（SRCH-HIST-01）：工具伪标签与 Web 标签不算笔记，不记
   if (!isToolPath(path) && !isWebPath(path)) rememberRecentOpen(path)
   const open = state.tabs.find(t => t.path === path)
   if (open) {
-    if (newTab || open.id !== state.activeId) await activateTab(open.id)
+    if (open.id !== state.activeId) await activateTab(open.id)
     return
   }
-  const cur = activeTab(state)
-  if (newTab || !cur || isToolPath(cur.path)) await load({ id: ++idSeq, path, history: [path], index: 0 }, focusEditor)
-  else await load(navigate(cur, path), focusEditor)
+  await load({ id: ++idSeq, path, history: [path], index: 0 }, focusEditor)
 }
 
 /** 库内绝对路径 → 库内相对路径（'/' 分隔）；越出库根返回 null。Windows 大小写不敏感按分隔符接界 */
@@ -938,13 +933,8 @@ export async function openWebTab(url: string): Promise<void> {
     return
   }
   const { key } = await backend.webOpen(url, state.root)
-  // 竞态收口：主进程 open() 在 invoke 返回前就开始 loadURL 并推首帧事件——onWebState 的
-  // 未知键采纳可能已把本视图建成标签（webTabs 里已有该 key）。有则直接聚焦它，不再建第二条
-  const adopted = state.tabs.find(t => state.webTabs[t.id]?.key === key)
-  if (adopted) {
-    if (adopted.id !== state.activeId) await activateTab(adopted.id)
-    return
-  }
+  // invoke 返回前主进程可能已推首帧事件：onWebState 只镜像已知 key，未知 key（含这些首帧）
+  // 被忽略——本窗建标签收口在这里，不会出第二条
   const tab: Tab = { id: ++idSeq, path: WEB_PREFIX + url, history: [WEB_PREFIX + url], index: 0 }
   set(cur => ({ webTabs: { ...cur.webTabs, [tab.id]: { key, url, loading: true, title: webLabel(url), canBack: false, canForward: false, annotOn: false } } }))
   await load(tab)
@@ -1002,18 +992,13 @@ export async function importWebAnnotations(): Promise<void> {
     toast(`划线入库失败：${e instanceof Error ? e.message : String(e)}`)
   }
 }
-/** 主进程 web://state 推送：已知 key 镜像会话态 + 标签 path 跟随（标签条显示名联动）；
- *  未知 key = 主进程自开的标签（target=_blank / window.open）——采纳为新标签并聚焦 */
+
+/** 主进程 web://state 推送：只镜像本窗已知 key 的会话态 + 标签 path 跟随（标签条显示名联动）。
+ *  未知 key 忽略（T-136①分窗口径）：web 视图是窗私有的，本窗收到的未知 key 只可能是
+ *  close 尾流或采纳前的首帧——按旧逻辑全窗广播采纳会造出指向已死视图的幻影标签 */
 export function onWebState(s: WebTabState): void {
   const id = Number(Object.keys(state.webTabs).find(k => state.webTabs[Number(k)].key === s.key) ?? NaN)
-  if (Number.isNaN(id)) {
-    // loadURL 定址前的首帧事件（url 空）不采纳：等带真地址的事件（_blank）或 openWebTab 的收口
-    if (!s.url) return
-    const tab: Tab = { id: ++idSeq, path: WEB_PREFIX + s.url, history: [WEB_PREFIX + s.url], index: 0 }
-    set(cur => ({ webTabs: { ...cur.webTabs, [tab.id]: s } }))
-    void load(tab)
-    return
-  }
+  if (Number.isNaN(id)) return
   const next = WEB_PREFIX + s.url
   set(cur => ({
     webTabs: { ...cur.webTabs, [id]: s },
@@ -1152,6 +1137,12 @@ export async function overwrite(): Promise<void> {
 
 let booted = false
 
+/** 窗口标题跟随库身份（T-128④）：frameless 窗口的标题由页面 document.title 承载，任务栏/dock 随之正确。
+ * 无库（选库界面）= 「Nova」；开库 / 切库在库身份落定处调用 */
+function applyWinTitle(): void {
+  document.title = state.root ? `${vaultName(state.root)} — Nova` : 'Nova'
+}
+
 /** 启动：读设置 → 有上次的库就直接打开（pick=true 跳过恢复：T-125 任务栏「新建窗口」
  * 的旗标窗 ?pick=1 落在选库界面，不自动开上库） */
 export async function boot(pick = false): Promise<void> {
@@ -1182,7 +1173,10 @@ export async function boot(pick = false): Promise<void> {
       .catch(() => {})
   }
   if (settings.last_vault && !pick) await openVault(settings.last_vault)
-  else set({ booted: true })
+  else {
+    set({ booted: true })
+    applyWinTitle()
+  }
   // 插件清单装载（ADR-052）；启用的插件随后由 PluginPanel 建立桥会话
   void loadPlugins()
   // app_started（consent 未决时先积压，同意后补发）+ 已结束周的 weekly_rollup（未同意时不发）
@@ -1255,8 +1249,18 @@ export async function openVault(root: string, origin?: 'sample_library'): Promis
     set({ booted: true })
     return
   }
-  // 容量门：open 只回摘要（协议铁律「无全量端点」），清单走 list_notes 分页按需拉取
-  const metas = await backend.listNotesAll(root)
+  // 容量门：open 只回摘要（协议铁律「无全量端点」），清单走 list_notes 分页按需拉取。
+  // 分页清单中途失败（T-135①）与 open_vault 失败同口径收口：提示 + booted 置位后退出，
+  // 不整链拒绝——booted 不置位会卡在无提示的空白首屏
+  let metas: NoteMeta[]
+  try {
+    metas = await backend.listNotesAll(root)
+  } catch {
+    telemetry.indexFailed()
+    toast(`无法读取知识库「${vaultName(root)}」的笔记清单，请重新打开`)
+    set({ booted: true })
+    return
+  }
   if (seq !== navSeq) return
   // 会话清单先落镜像（AI 会话模式列表与坞历史下拉同源）
   const convs = await backend.aiConversations(root).catch(() => [])
@@ -1293,6 +1297,8 @@ export async function openVault(root: string, origin?: 'sample_library'): Promis
   })
   // 容量门④：扫描在途且首屏无内容可落（冷库）→ 不落空标签，等 vault-scan-done 回真值再落兜底
   if (activeTab || !opened.scan_in_progress) settle(activeTab, r, { tabs, focusEditor: true })
+  // 窗口标题跟随库身份（T-128④）：root 已落定（失败早退路径不动标题，保持旧库）
+  applyWinTitle()
   // origin 由调用方显式给定（裁定：telemetry 不做推断）：示例库入口传 sample_library；
   // 打开已有内容 = opened_existing；空文件夹落成新库 = created_new
   telemetry.libraryOpened(metas.length, origin ?? (metas.length > 0 ? 'opened_existing' : 'created_new'))
@@ -1705,8 +1711,10 @@ export async function renamePath(path: string, next: string): Promise<void> {
   if (!s.root || path === next) return
   // S11①：改名前一律 flush，不再只看「活动标签是不是被改名的那篇」。后端改名时会改写正开着
   // 的别的笔记（反链改写），它们的未保存输入若不先落盘，随后要么进冲突、要么随重读丢失。
-  // 落不了盘（冲突 / 序列化失败）就不改名。
+  // 分屏正显的文档同理（T-135③）：改名后 SplitPane 按 [root,path] 重载盘上内容，不先落盘
+  // 就会把分屏里未保存的输入静默覆盖掉。落不了盘（冲突 / 序列化失败）就不改名。
   if (!(await flush())) throw new Error('有未保存的更改，改名已取消')
+  if (!(await flushPane())) throw new Error('有未保存的更改，改名已取消')
   await backend.renamePath(s.root, path, next)
   await sync()
   // 打开着的标签跟着改路径，历史记录一并改写

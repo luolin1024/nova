@@ -57,8 +57,6 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
   onOpenRef.current = onOpen
   const onRecreateRef = useRef(onRecreate)
   onRecreateRef.current = onRecreate
-  const onCloseRef = useRef(onClose)
-  onCloseRef.current = onClose
 
   useEffect(() => {
     let alive = true
@@ -250,14 +248,10 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
           timeMax: timeMaxRef.current,
         }) && (!searchTextRef.current || matches(n.title, searchTextRef.current)),
       timeline: () => axisRef.current,
-      onOpen: p => {
-        onOpenRef.current(p)
-        onCloseRef.current()
-      },
-      onRecreate: p => {
-        onRecreateRef.current(p)
-        onCloseRef.current()
-      },
+      // 节点打开 / 悬空重建只上报（T-128①）：收图谱签由 App 在笔记签就位后显式收口——
+      // 引擎里「先开笔记再同步关签」会与装载竞态（关签的 navSeq 顶掉装载，笔记打不开）
+      onOpen: p => onOpenRef.current(p),
+      onRecreate: p => onRecreateRef.current(p),
     })
     apiRef.current = { fit: () => engine.fit(), reset: () => engine.reset(), toggle: () => engine.toggle() }
     return () => engine.destroy()

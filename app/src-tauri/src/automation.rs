@@ -68,12 +68,55 @@ fn notify(app: &App, root: &str, event_type: &str) {
     app.emit_value("automation-event", serde_json::json!({ "root": root, "type": event_type }));
 }
 
+/// 后台执行并发帽（RvRust #9）：批量事件（一次大批量文件改动 / 连环存盘 = 一串 run）不再
+/// 一 run 一线程地无上限并发 AI 调用——同时至多 [`RUN_CONCURRENCY`] 个后台 run 在跑，其余排队。
+/// 闸挡在 created→running 之前：排队行保持 created（登记与推送不受影响），执行段才开始占 AI 并发。
+/// 手动运行走命令线程同步执行，不经此闸（用户单点单跑）。
+const RUN_CONCURRENCY: usize = 4;
+
+/// 并发闸：Mutex 计数 + Condvar 排队；permit Drop 自动归还（执行线程 panic 不漏额度）
+struct RunGate {
+    max: usize,
+    live: std::sync::Mutex<usize>,
+    idle: std::sync::Condvar,
+}
+
+impl RunGate {
+    fn new(max: usize) -> Self {
+        Self { max, live: std::sync::Mutex::new(0), idle: std::sync::Condvar::new() }
+    }
+    fn acquire(&self) -> GatePermit<'_> {
+        let mut live = crate::util::lock(&self.live);
+        while *live >= self.max {
+            live = self.idle.wait(live).unwrap_or_else(|e| e.into_inner());
+        }
+        *live += 1;
+        GatePermit { gate: self }
+    }
+}
+
+/// acquire 返回的额度凭证：Drop = 归还并唤醒一个排队线程
+struct GatePermit<'a> {
+    gate: &'a RunGate,
+}
+
+impl Drop for GatePermit<'_> {
+    fn drop(&mut self) {
+        *crate::util::lock(&self.gate.live) -= 1;
+        self.gate.idle.notify_one();
+    }
+}
+
+static RUN_GATE: std::sync::LazyLock<RunGate> = std::sync::LazyLock::new(|| RunGate::new(RUN_CONCURRENCY));
+
 /// 事件触发的后台执行：created → running 后进运行时。线程内失败落 run.error，不外抛
 fn spawn_execute(app: &App, rt: crate::ai::AiRt, root: &str, run_id: &str) {
     let app = app.clone();
     let root = root.to_string();
     let run_id = run_id.to_string();
     std::thread::spawn(move || {
+        // 并发帽先于 created→running：排队期 run 保持 created，执行段才占 AI 并发
+        let _permit = RUN_GATE.acquire();
         // created→running 失败不能让 run 永卡 created（僵尸状态机，docs/error-handling.md）：error 留痕 + 尽力落 cancelled 终态（状态机无 created→failed）
         if let Err(e) = app.db().with(&root, |c| set_run_state(c, &root, &run_id, "running")) {
             tracing::error!("automation run {run_id} created→running 失败：{e}");
@@ -216,6 +259,10 @@ pub fn schedule_tick(conn: &Connection, root: &str, now: i64) -> Res<Vec<String>
             continue;
         }
         let Ok(expr) = parse_schedule(&def.trigger.schedule) else { continue };
+        // 补跑待决（T-130①）：启动扫描发现过期时登记，用户在提示卡选 [补跑一次/跳过] 前心跳不自动补
+        if crate::util::lock(&CATCHUP_PENDING).contains(&(root.to_string(), workflow_id.clone())) {
+            continue;
+        }
         let last = last_run.unwrap_or(created_at);
         if expr.next_after(last) > now {
             continue;
@@ -233,6 +280,133 @@ pub fn scheduler_fire(app: &App, root: &str, now: i64) {
         Ok(_) => {}
         Err(e) => tracing::warn!("schedule tick: {e}"),
     }
+}
+
+// ---------- T-130①：补跑（调度=应用运行期；启动发现错过 → 提示卡 [补跑一次/跳过]，不风暴） ----------
+
+/// 提示卡事件（Rust → 前端）：payload = { root, workflow_id, name }；补跑/跳过后前端摘卡
+pub const CATCHUP_EVENT: &str = "automation-catchup";
+
+/// 错过待决表 (root, workflow_id)：启动扫描发现「应用关闭期间到期」的任务登记于此，调度心跳
+/// 跳过（等用户决定），补跑 / 跳过后摘除。内存态：重启仍未决 = 重扫重提示（一次一张不风暴）。
+static CATCHUP_PENDING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<(String, String)>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+
+/// 启动错过扫描（watch 建立时一次，库根粒度）：锚点已过期的启用定时任务改由提示卡决定，
+/// 心跳不再自动补跑。错过多个周期仍只提示一次（与 schedule_tick 的防风暴同口径）。
+pub fn catchup_scan(app: &App, root: &str) {
+    let due = match app.db().with_read(root, |c| catchup_due(c, root, now_secs())) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!("catchup scan: {e}");
+            return;
+        }
+    };
+    {
+        let mut pending = crate::util::lock(&CATCHUP_PENDING);
+        for (wf, _) in &due {
+            pending.insert((root.to_string(), wf.clone()));
+        }
+    }
+    for (wf, name) in due {
+        app.emit_value(CATCHUP_EVENT, serde_json::json!({ "root": root, "workflow_id": wf, "name": name }));
+    }
+}
+
+/// 锚点已过期（next_after(锚点) <= now）的启用定时任务 (id, name)：锚点 = 上次 schedule 运行
+/// created_at（没有则工作流创建时间，与 schedule_tick 同口径）
+fn catchup_due(conn: &Connection, root: &str, now: i64) -> Res<Vec<(String, String)>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT w.id, w.name, w.definition_json, w.created_at,
+                    (SELECT MAX(r.created_at) FROM workflow_runs r WHERE r.workflow_id = w.id AND r.trigger_kind = 'schedule')
+             FROM workflows w WHERE w.vault_root = ?1 AND w.enabled = 1",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([root], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, Option<i64>>(4)?))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut due = Vec::new();
+    for row in rows {
+        let (id, name, def_json, created_at, last_run) = row.map_err(|e| e.to_string())?;
+        let Ok(def) = serde_json::from_str::<WorkflowDef>(&def_json) else { continue };
+        if def.trigger.kind != "schedule" {
+            continue;
+        }
+        let Ok(expr) = parse_schedule(&def.trigger.schedule) else { continue };
+        if expr.next_after(last_run.unwrap_or(created_at)) <= now {
+            due.push((id, name));
+        }
+    }
+    Ok(due)
+}
+
+/// 补跑待决项（视图挂载恢复）：命名结构而非元组——元组经 serde 序列化成 JSON 数组，
+/// 前端契约是 `{ workflow_id, name }` 对象（AC10b 实证：元组→卡片任务名渲染为空）。
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CatchupItem {
+    pub workflow_id: String,
+    pub name: String,
+}
+
+/// 补跑待决清单（视图挂载恢复用）：待决表的该库根条目 join 任务名（已删任务跳过）。
+/// 提示卡是组件态：视图重挂载据此恢复，待决不因切页丢失
+pub fn catchup_pending(conn: &Connection, root: &str) -> Res<Vec<CatchupItem>> {
+    let pending = crate::util::lock(&CATCHUP_PENDING).clone();
+    let mut out = Vec::new();
+    for (r, wf) in &pending {
+        if r != root {
+            continue;
+        }
+        if let Ok(Some(row)) = get_workflow_row(conn, wf) {
+            out.push(CatchupItem { workflow_id: wf.clone(), name: row.name });
+        }
+    }
+    Ok(out)
+}
+
+/// 补跑一次（提示卡 [补跑一次]）：摘待决 → 为目标任务补一条 schedule 运行并转后台执行。
+/// 按目标 id 精确登记（schedule.due 事件的通用分派会命中全部到期定时工作流，这里不撒网）
+pub fn catchup_run(app: &App, root: &str, workflow_id: &str) -> Res<Vec<String>> {
+    crate::util::lock(&CATCHUP_PENDING).remove(&(root.to_string(), workflow_id.to_string()));
+    let runs = app.db().with(root, |c| -> Res<Vec<String>> {
+        let ev = record_event(c, root, EVT_SCHEDULE_DUE, "catchup", serde_json::json!({ "workflow_id": workflow_id, "missed": true }), workflow_id)?;
+        let row = get_workflow_row(c, workflow_id)?.ok_or_else(|| format!("工作流不存在：{workflow_id}"))?;
+        if !row.enabled {
+            return Err(DISABLED_TEXT.into());
+        }
+        if serde_json::from_str::<WorkflowDef>(&row.definition_json).map(|d| d.trigger.kind != "schedule").unwrap_or(true) {
+            return Err("该任务不是定时任务，没有可补跑的到期".into());
+        }
+        let id = new_id("wrun");
+        let now = now_secs();
+        c.execute(
+            "INSERT INTO workflow_runs (id, vault_root, workflow_id, trigger_kind, event_id, state, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'schedule', ?4, 'created', ?5, ?5)",
+            params![id, root, workflow_id, ev, now],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(vec![id])
+    })?;
+    launch_runs(app, root, EVT_SCHEDULE_DUE, &runs);
+    Ok(runs)
+}
+
+/// 跳过（提示卡 [跳过]）：摘待决 + 落一条 cancelled 的 schedule 运行行——锚点随之前移
+/// （schedule_tick 锚点 = MAX(schedule 运行 created_at)），下次到期照常触发；运行历史留「已取消」痕迹。
+pub fn catchup_skip(conn: &Connection, root: &str, workflow_id: &str) -> Res<()> {
+    crate::util::lock(&CATCHUP_PENDING).remove(&(root.to_string(), workflow_id.to_string()));
+    let now = now_secs();
+    let id = new_id("wrun");
+    conn.execute(
+        "INSERT INTO workflow_runs (id, vault_root, workflow_id, trigger_kind, event_id, state, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'schedule', '', 'cancelled', ?4, ?4)",
+        params![id, root, workflow_id, now],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// 文件触发收尾（watch.rs 防抖批次回填）：路径已经过监听器同款压制（is_self_write /
@@ -479,6 +653,20 @@ pub fn validate_def(def: &WorkflowDef) -> Res<()> {
         }
         if n.retry.max_attempts < 0 {
             return Err("重试次数不能为负".into());
+        }
+        if n.kind == "agent_execute" {
+            let rt = n.params.get("runtime").and_then(|v| v.as_str()).unwrap_or_default().trim();
+            if !rt.is_empty() && rt != "pi-sdk" && !crate::agent_gateway::AGENT_IDS.contains(&rt) {
+                return Err(format!(
+                    "Agent 执行节点 {} 的运行时无效：{rt}（nova-pi 或 {}）",
+                    n.id,
+                    crate::agent_gateway::AGENT_IDS.join(" / ")
+                ));
+            }
+            let th = n.params.get("thinking").and_then(|v| v.as_str()).unwrap_or_default().trim();
+            if !th.is_empty() && !matches!(th, "off" | "low" | "mid" | "high") {
+                return Err(format!("Agent 执行节点 {} 的思考强度只认 off / low / mid / high", n.id));
+            }
         }
         if n.kind == "loop_each" {
             loop_params(&n).map_err(|e| format!("循环节点 {} 参数无效：{e}", n.id))?;
@@ -1255,7 +1443,8 @@ pub fn patch_workflow(conn: &Connection, id: &str, patch: WorkflowPatch) -> Res<
 
 /// 删除（定义 + 全部运行与节点日志一并清；三连删在写连接里，行级原子）
 pub fn delete_workflow(conn: &Connection, root: &str, id: &str) -> Res<()> {
-    let _ = root;
+    // 补跑待决一并摘除（删掉的任务不再提示）
+    crate::util::lock(&CATCHUP_PENDING).remove(&(root.to_string(), id.to_string()));
     get_workflow_row(conn, id)?.ok_or_else(|| format!("工作流不存在：{id}"))?;
     conn.execute(
         "DELETE FROM workflow_node_logs WHERE run_id IN (SELECT id FROM workflow_runs WHERE workflow_id = ?1)",
@@ -1620,7 +1809,10 @@ pub fn execute_run(app: &App, rt: Option<&crate::ai::AiRt>, root: &str, run_id: 
             Ok(_) => {
                 advance(app, root, run_id, node.next.trim())?;
                 if node.next.trim().is_empty() {
-                    notify_run_finished(app, root, &row.workflow_id, "completed", "");
+                    // 通知开关（T-130①）：agent 节点 params.notify=false = 完成不打扰（失败仍按既有口径通知）
+                    if node.params.get("notify") != Some(&serde_json::Value::Bool(false)) {
+                        notify_run_finished(app, root, &row.workflow_id, "completed", "");
+                    }
                     return get_run_with(app, root, run_id);
                 }
             }
@@ -1777,6 +1969,100 @@ fn run_steps(
     Ok(last)
 }
 
+// ---------- T-130①：agent_execute 的派发参数面（外部 CLI 走 T-114 管线；nova-pi 走前端工具环） ----------
+
+/// nova-pi（pi-sdk）执行的派发事件（Rust → 渲染层）：payload = { id, root, goal, thinking }，
+/// 前端 piRuntime 工具环跑一轮后经 automation_agent_complete 带 id 回传（脚本沙箱同构）。
+pub const AGENT_PI_EVENT: &str = "workflow-agent-request";
+/// nova-pi 回传等待上限（秒）：与外部 CLI 的看门狗同量级（工具环可能长跑）；测试形态调小
+const AGENT_PI_WAIT_SECS: u64 = 1800;
+static AGENT_PI_WAIT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(AGENT_PI_WAIT_SECS * 1000);
+
+#[cfg(test)]
+fn set_agent_pi_wait_ms(ms: u64) {
+    AGENT_PI_WAIT_MS.store(ms, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 回传登记表（每次执行生成唯一 id）
+static AGENT_PI_WAITERS: std::sync::LazyLock<std::sync::Mutex<HashMap<String, std::sync::mpsc::Sender<(bool, String, String)>>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+/// 渲染层回传 nova-pi 结果（dispatch automation_agent_complete）：有在等的节点投递返回 true；
+/// 无（超时已放弃 / 重复回传）= false 静默丢弃
+pub fn complete_agent_pi(id: &str, ok: bool, output: String, error: &str) -> bool {
+    let tx = crate::util::lock(&AGENT_PI_WAITERS).remove(id);
+    match tx {
+        Some(tx) => tx.send((ok, output, error.to_string())).is_ok(),
+        None => false,
+    }
+}
+
+/// agent_execute 的执行派发：外部 CLI（claude / codex / opencode / pi→pi-cli / omp）走
+/// agent_task（T-114/T-119 管线：只读白名单 + 运行坞卡 + 步骤流），阻塞轮询到终态取产出；
+/// nova-pi（pi-sdk）发 AGENT_PI_EVENT 交前端工具环，阻塞等回传。会话恢复锚不用于自动化任务：
+/// 每轮新会话（裁定⑥）。返回 (任务 id, 产出文本)。
+fn dispatch_agent(app: &App, root: &str, goal: &str, runtime: &str, thinking: &str, timeout_secs: u64) -> Res<(String, String)> {
+    if runtime == "pi-sdk" {
+        let output = pi_turn_via_frontend(app, root, goal, thinking)?;
+        return Ok((String::new(), output));
+    }
+    // settings 口径 'pi' = 系统 pi CLI，网关注册名 pi-cli（前端 gatewayIdOf 同映射）
+    let runtime = if runtime == "pi" { "pi-cli" } else { runtime };
+    let task = crate::agent_task::spawn(app, root, goal, runtime, timeout_secs, "task", None)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs + 60);
+    loop {
+        if let Some(v) = crate::agent_task::status(&task.id) {
+            match v.state.as_str() {
+                "done" => return Ok((task.id, v.output)),
+                "failed" | "killed" => {
+                    return Err(if v.error.is_empty() { format!("Agent 执行未完成（{}）", v.state) } else { v.error })
+                }
+                _ => {}
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(format!("Agent 执行超过 {}s 未完成，已放弃等待（看门狗随后会停掉该任务）", timeout_secs));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+/// nova-pi（pi-sdk）执行：Rust 不代跑 pi 工具环——发 AGENT_PI_EVENT 给渲染层（piRuntime 跑一轮，
+/// thinking = 任务卡选择的思考强度，随轮映射模型条目），阻塞等 automation_agent_complete 回传。
+/// 壳不在（遗留形态 / 单元测试）或超时未回传 = 节点错误。
+fn pi_turn_via_frontend(app: &App, root: &str, goal: &str, thinking: &str) -> Res<String> {
+    let id = new_id("wag");
+    let (tx, rx) = std::sync::mpsc::channel::<(bool, String, String)>();
+    crate::util::lock(&AGENT_PI_WAITERS).insert(id.clone(), tx);
+    app.emit_value(AGENT_PI_EVENT, serde_json::json!({ "id": id, "root": root, "goal": goal, "thinking": thinking }));
+    let wait = std::time::Duration::from_millis(AGENT_PI_WAIT_MS.load(std::sync::atomic::Ordering::Relaxed));
+    match rx.recv_timeout(wait) {
+        Ok((true, output, _)) => Ok(output),
+        Ok((false, _, error)) => Err(if error.is_empty() { "nova-pi 执行失败".into() } else { error }),
+        Err(_) => {
+            crate::util::lock(&AGENT_PI_WAITERS).remove(&id);
+            Err(format!("nova-pi 执行在 {}s 内未回传结果（需要桌面壳渲染层执行；或任务超过上限已放弃）", wait.as_secs()))
+        }
+    }
+}
+
+/// agent_execute 的产物落盘（T-130①）：单文件 = <output_dir>/<日期>.md（同日重跑自动加序号）。
+/// Nova 写盘（创建任务即授权，合规则 9(3)）；agent 保持只读白名单，Nova 只写这一个产物文件。
+/// 沿 save_knowledge 落盘语义：safe_join 防越界 → 唯一化路径 → 自写标记 → 原子写 → 同步索引。
+fn write_artifact(app: &App, root: &str, dir: &str, content: &str) -> Res<String> {
+    let dir = dir.trim().trim_matches('/');
+    if dir.is_empty() {
+        return Err("输出目录不能为空".into());
+    }
+    let rel = format!("{}/{}.md", dir, chrono::Local::now().format("%Y-%m-%d"));
+    let full = crate::vault::unique_path(safe_join(std::path::Path::new(root), &rel)?);
+    let rel = rel_path(std::path::Path::new(root), &full);
+    app.mark_self_write(&full);
+    crate::notes::write_atomic(&full, content.as_bytes())?;
+    crate::index::index_paths(app, root, &[rel.clone()])?;
+    Ok(rel)
+}
+
 const AI_NODE_SYSTEM: &str = "你是 Nova 工作流的 AI 分析节点。直接输出分析结果正文，不写开场白。";
 
 /// rt = AI 运行时形态（壳句柄或 sidecar 的 NOVA_HOME）；None = 单元测试形态，AI/检索节点拒绝。
@@ -1831,24 +2117,29 @@ fn exec_node_once(
                 return Err("Agent 执行节点的目标不能为空".into());
             }
             let runtime_raw = text_of("runtime");
+            // 空缺省保持旧口径 claude（卡片任务显式带 runtime；nova-pi = pi-sdk 走前端工具环）
             let runtime = if runtime_raw.is_empty() { "claude" } else { runtime_raw.as_str() };
-            if runtime != "claude" {
-                return Err("自动化 Agent 执行节点仅支持 claude 运行时（pi 由前端工具环驱动，无法在后端代跑）".into());
+            if runtime != "pi-sdk" && !crate::agent_gateway::AGENT_IDS.contains(&runtime) {
+                return Err(format!("未知运行时：{runtime}（nova-pi 或 {}）", crate::agent_gateway::AGENT_IDS.join(" / ")));
             }
-            let project_id = text_of("project_id");
-            let task_id = text_of("task_id");
-            // 既有链：create_run →（自动化代行计划闸门）approve → execute 等待执行段完成
-            let run = app.db().with(root, |c| crate::orchestrator::create_run(c, root, &project_id, &task_id, &goal, runtime))?;
-            app.db().with(root, |c| {
-                c.execute(
-                    "UPDATE agent_runs SET state = 'waiting_approval', updated_at = ?2 WHERE id = ?1 AND state = 'created'",
-                    params![run.id, now_secs()],
-                )
-                .map_err(|e| e.to_string())?;
-                crate::orchestrator::approve_plan(c, root, &run.id, None)
-            })?;
-            let done = crate::orchestrator::execute_claude(app, root, &run.id)?;
-            Ok(serde_json::json!({ "run_id": run.id, "state": done.state }))
+            let thinking = text_of("thinking");
+            let timeout_secs = match input.get("timeout_secs") {
+                Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(0),
+                Some(serde_json::Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
+                _ => 0,
+            };
+            let timeout_secs = if timeout_secs > 0 { timeout_secs as u64 } else { crate::agent_task::RUN_TIMEOUT_SECS };
+            let (task_id, output) = dispatch_agent(app, root, &goal, runtime, &thinking, timeout_secs)?;
+            let mut out = serde_json::json!({ "run_id": task_id, "state": "done", "text": output });
+            // 产物落盘（输出目录参数在位时）：自动化/<任务名>/<日期>.md，Nova 唯一写盘（agent 只读白名单）
+            let dir = text_of("output_dir");
+            if !dir.is_empty() {
+                if output.trim().is_empty() {
+                    return Err("Agent 未产出文本，产物未写".into());
+                }
+                out["path"] = serde_json::Value::String(write_artifact(app, root, &dir, &output)?);
+            }
+            Ok(out)
         }
         "save_knowledge" => {
             let content = if text_of("content").is_empty() { text_of("text") } else { text_of("content") };
@@ -3161,6 +3452,143 @@ mod tests {
         let errors = migrate_legacy_workflows(&app, &root);
         assert!(errors.iter().any(|e| e.contains("空.json")), "{errors:?}");
         assert!(dir.join(".nova").join("workflows").join("空.json").exists());
+    }
+
+    // ---------- RvRust #9：后台执行并发帽 ----------
+
+    #[test]
+    fn run_gate_caps_concurrent_background_runs_at_four() {
+        // 模拟批量 100 次 run 排队：同时至多 4 个在跑（= 帽值），且全部跑完（无饿死）
+        let gate = std::sync::Arc::new(RunGate::new(4));
+        let live = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let peak = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let start = std::sync::Arc::new(std::sync::Barrier::new(100));
+        let mut handles = Vec::new();
+        for _ in 0..100 {
+            let (gate, live, peak, start) = (gate.clone(), live.clone(), peak.clone(), start.clone());
+            handles.push(std::thread::spawn(move || {
+                start.wait();
+                let _permit = gate.acquire();
+                let cur = live.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                peak.fetch_max(cur, std::sync::atomic::Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                live.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(peak.load(std::sync::atomic::Ordering::SeqCst), 4, "100 个排队 run 的同时在跑数 = 帽值 4");
+    }
+
+    // ---------- T-130①：agent_execute 派发参数面 ----------
+
+    #[test]
+    fn agent_execute_params_validate_at_save() {
+        let conn = mem();
+        let mk = |runtime: &str, thinking: &str| {
+            serde_json::json!({
+                "trigger": { "type": "schedule", "schedule": "1d" },
+                "nodes": [
+                    { "id": "s1", "type": "schedule_trigger", "next": "a1" },
+                    { "id": "a1", "type": "agent_execute", "params": { "goal": "拉取资讯", "runtime": runtime, "thinking": thinking }, "next": "" }
+                ]
+            })
+        };
+        let err = create_workflow(&conn, "/v", "坏运行时", mk("bogus", "")).unwrap_err();
+        assert!(err.contains("运行时无效"), "{err}");
+        let err = create_workflow(&conn, "/v", "坏思考", mk("pi-sdk", "boost")).unwrap_err();
+        assert!(err.contains("思考强度"), "{err}");
+        create_workflow(&conn, "/v", "pi-sdk 通过", mk("pi-sdk", "mid")).unwrap();
+        create_workflow(&conn, "/v", "cli 通过", mk("codex", "")).unwrap();
+    }
+
+    #[test]
+    fn agent_pi_turn_times_out_without_shell_and_registry_roundtrips() {
+        set_agent_pi_wait_ms(50);
+        let app = App::new();
+        let err = dispatch_agent(&app, "/v", "目标", "pi-sdk", "", 600).unwrap_err();
+        assert!(err.contains("未回传"), "{err}");
+        // 回传给已放弃的 id = false（登记表已清；未知 id 同样静默丢弃）
+        assert!(!complete_agent_pi("wag-none", true, "x".into(), ""));
+    }
+
+    #[test]
+    fn agent_execute_artifact_lands_as_single_date_file() {
+        let dir = crate::util::test_dir("auto-agent-artifact");
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        app.grant(&root);
+        let rel = write_artifact(&app, &root, "自动化/市场资讯", "# 笔记").unwrap();
+        assert!(rel.starts_with("自动化/市场资讯/") && rel.ends_with(".md"), "{rel}");
+        assert!(dir.join(&rel).is_file(), "产物文件落盘：{rel}");
+        // 同日再跑：唯一化，不覆盖
+        let rel2 = write_artifact(&app, &root, "自动化/市场资讯", "# 笔记二").unwrap();
+        assert_ne!(rel, rel2);
+        assert!(dir.join(&rel2).is_file());
+    }
+
+    // ---------- T-130①：补跑（启动错过 → 提示卡） ----------
+
+    /// 建一个每日定时任务并拨到过期（锚点 = 工作流 created_at，前移两天）
+    fn overdue_daily_wf(conn: &Connection, root: &str, name: &str) -> String {
+        let id = create_workflow(
+            conn,
+            root,
+            name,
+            serde_json::json!({
+                "trigger": { "type": "schedule", "schedule": "1d" },
+                "nodes": [
+                    { "id": "s1", "type": "schedule_trigger", "next": "a1" },
+                    { "id": "a1", "type": "agent_execute", "params": { "goal": "拉取资讯", "runtime": "pi-sdk" }, "next": "" }
+                ]
+            }),
+        )
+        .unwrap()
+        .id;
+        conn.execute("UPDATE workflows SET created_at = ?2 WHERE id = ?1", params![id, now_secs() - 2 * 86400]).unwrap();
+        id
+    }
+
+    #[test]
+    fn catchup_scan_gates_the_tick_and_run_or_skip_resolves_it() {
+        let dir = crate::util::test_dir("auto-catchup");
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        app.grant(&root);
+        let run_wf = app.db().with(&root, |c| Ok::<String, String>(overdue_daily_wf(c, &root, "补跑日报"))).unwrap();
+        let skip_wf = app.db().with(&root, |c| Ok::<String, String>(overdue_daily_wf(c, &root, "跳过日报"))).unwrap();
+
+        // 扫描：两个都过期 → 进待决；心跳被闸住，不自动补跑
+        assert_eq!(app.db().with_read(&root, |c| catchup_due(c, &root, now_secs())).unwrap().len(), 2);
+        catchup_scan(&app, &root);
+        assert!(app.db().with(&root, |c| schedule_tick(c, &root, now_secs())).unwrap().is_empty(), "待决期间心跳不补跑");
+
+        // [补跑一次]：登记一条 schedule 运行并转后台（测试形态无 AI 运行时，仅登记）+ 摘待决
+        let runs = catchup_run(&app, &root, &run_wf).unwrap();
+        assert_eq!(runs.len(), 1, "补跑恰登记一条运行");
+        let kind: String = app
+            .db()
+            .with_read(&root, |c| c.query_row("SELECT trigger_kind FROM workflow_runs WHERE id = ?1", [&runs[0]], |r| r.get(0)))
+            .unwrap();
+        assert_eq!(kind, "schedule");
+
+        // [跳过]：落一条 cancelled 的 schedule 行（锚点前移）+ 摘待决；心跳不再触发
+        app.db().with(&root, |c| catchup_skip(c, &root, &skip_wf)).unwrap();
+        let cancelled: i64 = app
+            .db()
+            .with_read(&root, |c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM workflow_runs WHERE workflow_id = ?1 AND trigger_kind = 'schedule' AND state = 'cancelled'",
+                    [&skip_wf],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(cancelled, 1, "跳过留痕：一条 cancelled 的 schedule 行");
+        assert!(app.db().with(&root, |c| schedule_tick(c, &root, now_secs())).unwrap().is_empty(), "跳过后锚点已前移，心跳不触发");
     }
 
     /// AC10b 回归锁（重启场景，FuncTest 实证缺口）：上一进程建每分钟任务并 T0 真触发（schedule

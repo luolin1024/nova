@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { backend, type SkillView } from '../../lib/backend'
+import type { SkillCandidate } from '../../lib/generated/SkillCandidate'
+import type { SkillsScan } from '../../lib/generated/SkillsScan'
 import { enabledSkills } from '../../lib/skills'
 import { cls, toast } from '../../lib/store'
 import { inputClass } from './shared'
@@ -8,7 +10,7 @@ const smallButton =
   'rounded-sm border border-line bg-paper px-2 py-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45'
 
 const primaryButton =
-  'rounded-sm border border-accent bg-accent px-2 py-1 text-caption text-accent-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:opacity-90 disabled:opacity-45'
+  'rounded-sm bg-accent-solid px-2 py-1 text-caption font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45'
 
 /** 文件页签 + textarea 的技能编辑器（T-110）：编辑对象 = <库>/.nova/skills/<id> 用户副本。
  *  保存失败（SKILL.md 缺 frontmatter/name、路径非法）toast 提示、内容不落盘 */
@@ -130,15 +132,26 @@ const ORIGIN_LABEL: Record<string, string> = {
 
 const isDirSkill = (s: SkillView) => s.origin.startsWith('vault_') || s.origin.startsWith('global_')
 
+/** 商店扫描源徽标（T-129：~/.claude/skills、~/.agents/skills、~/.codex/skills） */
+const SOURCE_LABEL: Record<string, string> = { claude: 'Claude Code', agents: 'Agents', codex: 'Codex' }
+
 /** 设置 → 扩展：技能（N3b / 14 号 §9）。本地技能只有文件夹导入（市场与签名按 ADR-052 后置）；
  *  `.pi/.agent` 目录发现的技能只读展示（零按钮），装/停/卸仅对导入技能。改动后派发
  *  nova:skills-changed，AI 坞补全面板即时重建（0m CR① 同一刷新通道）。
- *  （T-111：原「工作流」sub-tab 已并入顶栏工作流视图，页签结构随之摘除） */
+ *  （T-111：原「工作流」sub-tab 已并入顶栏工作流视图，页签结构随之摘除）
+ *  （T-129：新增「技能商店」——扫描 Claude Code / Agents / Codex 的技能目录，一键导入/全导；
+ *  内置技能可删除 = 写 removed 标记，升级与重启永不复活，商店重新导入即找回） */
 export function SkillsSection({ root }: { root: string | null }) {
   const [list, setList] = useState<{ skills: SkillView[]; errors: string[] } | null>(null)
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // T-129 技能商店：外部扫描候选 + 左列表右详情 + 一键导入/全导
+  const [storeOpen, setStoreOpen] = useState(false)
+  const [scan, setScan] = useState<SkillsScan | null>(null)
+  const [selected, setSelected] = useState<SkillCandidate | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [storeError, setStoreError] = useState<string | null>(null)
   // T-110：「有新版」徽标（内置包版本 > 副本版本），只查库级用户副本行
   const [newer, setNewer] = useState<Record<string, boolean>>({})
   const [editing, setEditing] = useState<SkillView | null>(null)
@@ -180,6 +193,38 @@ export function SkillsSection({ root }: { root: string | null }) {
       afterChange()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  /** 商店开关：首次展开才扫描（扫描源 = 用户主目录下三个 Agent 技能根） */
+  const toggleStore = () => {
+    setError(null)
+    const next = !storeOpen
+    setStoreOpen(next)
+    if (next && scan === null) {
+      backend
+        .skillsScanExternal()
+        .then(s => {
+          setScan(s)
+          setSelected(s.candidates[0] ?? null)
+        })
+        .catch(e => setStoreError(e instanceof Error ? e.message : String(e)))
+    }
+  }
+
+  /** 导入（单导传一项、全导传全部未导入项）：重复导入 = 更新，失败逐条汇总不阻断 */
+  const doImport = async (paths: string[]) => {
+    if (paths.length === 0) return
+    setImporting(true)
+    setStoreError(null)
+    try {
+      const out = await backend.skillsImport(paths)
+      if (out.errors.length > 0) setStoreError(out.errors.join('；'))
+      afterChange()
+    } catch (e) {
+      setStoreError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -261,6 +306,9 @@ export function SkillsSection({ root }: { root: string | null }) {
   }
 
   const enabled = enabledSkills(list)
+  // 已导入判定：nova 托管目录里已有该 id（商店候选 id = 导入后的技能 id）
+  const installedIds = new Set((list?.skills ?? []).filter(s => s.origin === 'installed' || s.origin === 'builtin').map(s => s.id))
+  const pendingPaths = (scan?.candidates ?? []).filter(c => !installedIds.has(c.id)).map(c => c.path)
 
   return (
     <div>
@@ -273,8 +321,108 @@ export function SkillsSection({ root }: { root: string | null }) {
           <button type="button" onClick={() => void install()} className={smallButton}>
             导入技能文件夹
           </button>
+          <button
+            type="button"
+            onClick={toggleStore}
+            aria-expanded={storeOpen}
+            className={cls(smallButton, storeOpen && 'border-accent font-medium text-accent-ink')}
+          >
+            技能商店
+          </button>
         </div>
       </div>
+
+      {storeOpen && (
+        <div className="mb-3 overflow-hidden rounded-lg border border-line bg-paper-deep">
+          <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
+            <span className="text-caption font-medium text-muted">外部技能（本机 Claude Code / Agents / Codex 的技能目录）</span>
+            <button
+              type="button"
+              onClick={() => void doImport(pendingPaths)}
+              disabled={importing || pendingPaths.length === 0}
+              title={pendingPaths.length === 0 ? '没有可导入的新技能' : `导入 ${pendingPaths.length} 个未导入的技能`}
+              className={cls(primaryButton, 'ml-auto')}
+            >
+              {importing ? '导入中…' : `全部导入${pendingPaths.length > 0 ? `（${pendingPaths.length}）` : ''}`}
+            </button>
+            <button type="button" onClick={() => setStoreOpen(false)} className={smallButton}>收起</button>
+          </div>
+          {storeError && (
+            <p role="alert" className="border-b border-line px-3 py-1.5 text-caption text-danger">{storeError}</p>
+          )}
+          {scan === null ? (
+            <p className="px-3 py-3 text-caption text-faint">正在扫描外部技能目录…</p>
+          ) : scan.candidates.length === 0 ? (
+            <p className="px-3 py-3 text-caption text-faint">
+              没有发现外部技能（~/.claude/skills、~/.agents/skills、~/.codex/skills 均为空或不存在）。
+            </p>
+          ) : (
+            <div className="flex">
+              <ul role="listbox" aria-label="外部技能候选" className="max-h-72 w-56 flex-none overflow-y-auto border-r border-line">
+                {scan.candidates.map(c => {
+                  const imported = installedIds.has(c.id)
+                  return (
+                    <li key={`${c.source}/${c.id}`}>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selected?.path === c.path}
+                        onClick={() => setSelected(c)}
+                        className={cls(
+                          'block w-full px-3 py-1.5 text-left transition-colors duration-(--nova-duration-fast) ease-standard',
+                          selected?.path === c.path ? 'bg-accent-soft text-accent-ink' : 'text-ink hover:bg-paper',
+                        )}
+                      >
+                        <span className="block truncate text-small">{c.name}</span>
+                        <span className="block truncate text-caption text-faint">
+                          {SOURCE_LABEL[c.source] ?? c.source}
+                          {c.version && ` · v${c.version}`}
+                          {imported && ' · 已导入'}
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+              <div className="min-w-0 flex-1 px-3 py-2.5">
+                {selected === null ? (
+                  <p className="text-caption text-faint">从左侧选择一个技能查看详情。</p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-body-lg font-medium text-ink">{selected.name}</span>
+                      <span className="flex-none rounded-full border border-line bg-paper px-1.5 py-0.5 text-caption text-faint">
+                        {SOURCE_LABEL[selected.source] ?? selected.source}
+                      </span>
+                      {selected.version && <span className="text-caption text-faint">v{selected.version}</span>}
+                      {installedIds.has(selected.id) && (
+                        <span className="flex-none rounded-full border border-accent bg-accent-soft px-1.5 py-0.5 text-caption font-medium text-accent-ink">
+                          已导入
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 text-small leading-relaxed text-faint">{selected.description || '（无描述）'}</p>
+                    <p className="mt-1 truncate text-caption text-faint" title={selected.path}>{selected.path}</p>
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        onClick={() => void doImport([selected.path])}
+                        disabled={importing}
+                        className={installedIds.has(selected.id) ? smallButton : primaryButton}
+                      >
+                        {importing ? '导入中…' : installedIds.has(selected.id) ? '重新导入（更新）' : '导入'}
+                      </button>
+                    </div>
+                  </>
+                )}
+                {scan.errors.length > 0 && (
+                  <p className="mt-2 text-caption text-warning">{scan.errors.length} 个目录已跳过：{scan.errors.join('；')}</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {creating && (
         <div className="mb-3 rounded-lg border border-line bg-paper-deep p-3">
@@ -300,7 +448,7 @@ export function SkillsSection({ root }: { root: string | null }) {
 
       {list !== null && list.skills.length === 0 && list.errors.length === 0 && (
         <p className="py-2 text-small leading-relaxed text-faint">
-          还没有技能。导入一个本地技能文件夹（内含 SKILL.md），或把含 SKILL.md 的文件夹放进 库/.pi/skills/（即装即用）。
+          还没有技能。打开右上「技能商店」一键导入本机 Claude Code / Agents / Codex 的技能，导入一个本地技能文件夹（内含 SKILL.md），或把含 SKILL.md 的文件夹放进 库/.pi/skills/（即装即用）。
         </p>
       )}
 
@@ -353,18 +501,17 @@ export function SkillsSection({ root }: { root: string | null }) {
               ) : (
                 <span className="ml-auto flex flex-none items-center gap-1.5">
                   <button type="button" onClick={() => void edit(s)} className={smallButton}>编辑</button>
-                  {s.origin !== 'builtin' && (
                   <button
                     type="button"
                     onClick={() => void remove(s.id)}
+                    title={s.origin === 'builtin' ? '删除内置技能：升级与重启都不会自动恢复（商店重新导入可找回）' : undefined}
                     className={cls(
                       'rounded-sm border px-2 py-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
                       confirmRemove === s.id ? 'border-danger font-medium text-danger' : 'border-line bg-paper text-muted hover:border-accent hover:text-accent-ink',
                     )}
                   >
-                    {confirmRemove === s.id ? '再点一次确认删除' : '删除'}
+                    {confirmRemove === s.id ? (s.origin === 'builtin' ? '再点一次确认删除内置' : '再点一次确认删除') : '删除'}
                   </button>
-                  )}
                   <label className="text-caption text-muted">
                     <input type="checkbox" checked={s.enabled} onChange={() => void toggle(s)} className="ml-1 accent-(--nova-color-accent-default)" />
                     {s.enabled ? '已启用' : '已停用'}
@@ -384,7 +531,7 @@ export function SkillsSection({ root }: { root: string | null }) {
       </div>
       <p className="pt-2 text-caption text-faint">
         技能只产出提示词与工具白名单，不运行任何脚本；在 AI 坞输入 / 唤起，选中的技能只在那一轮生效，白名单外的工具本轮不可调用，
-        写类工具仍会逐次确认。当前 {enabled.length} 个已启用。
+        写类工具仍会逐次确认。当前 {enabled.length} 个已启用。删除内置技能后升级与重启都不会自动恢复；外部技能可随时在「技能商店」重新导入。
       </p>
       {editing && root && (
         <SkillEditor root={root} skill={editing} onClose={() => setEditing(null)} onChanged={afterChange} />

@@ -1,7 +1,9 @@
 // 运行：node --test src/lib/webStore.test.ts
 //
-// 网页伪标签会话态（REBUILD-PLAN v2 阶段 1）：web://state 镜像/采纳、closeTab 释放。
-// 仓库 node --test 口径（openLink.test.ts 同款）：补 .ts 后缀 resolve 钩子 + 浏览器最小存根。
+// 网页伪标签会话态（REBUILD-PLAN v2 阶段 1）：web://state 只镜像本窗已知 key（T-136①
+// 分窗口径：web 视图是窗私有的，未知 key 忽略——采纳会造出指向已死视图的幻影标签）、
+// closeTab 释放。仓库 node --test 口径（openLink.test.ts 同款）：补 .ts 后缀 resolve 钩子 +
+// 浏览器最小存根。
 import { register } from 'node:module'
 register(
   'data:text/javascript,' +
@@ -37,35 +39,33 @@ const { demo } = await import('./demo.ts')
 
 const webTabs = () => store.getState().tabs.filter(t => t.path.startsWith('web:'))
 
-/** store 异步 settle 轮询（store.test.ts 同款 10ms 步进，非固定等待） */
-async function until(check: () => boolean, ticks = 100): Promise<void> {
-  for (let i = 0; i < ticks && !check(); i++) await new Promise(r => setTimeout(r, 10))
-  assert.ok(check(), '条件在时限内未满足')
-}
-
-test('web 会话态：未知 key 采纳新标签并聚焦 / 已知 key 镜像 + path 跟随 / 关标签释放', async () => {
+test('web 会话态（T-136①分窗口径）：已知 key 镜像 + path 跟随；未知 key 忽略；关标签释放', async () => {
   await store.openVault(demo.root)
   const before = store.getState().tabs.length
 
-  // 未知 key = 主进程自开（target=_blank）：采纳为新标签并聚焦
-  store.onWebState({ key: 'w1', url: 'https://x.com/a', loading: true, title: '', canBack: false, canForward: false })
-  await until(() => store.getState().tabs.length === before + 1)
-  assert.equal(store.getState().activeId, webTabs()[0]?.id, '采纳的标签成为活跃标签')
-  assert.equal(webTabs()[0]?.path, 'web:https://x.com/a')
+  // 开网页标签：本窗建标签收口在 openWebTab（demo 后端返回伪 key，无真实视图）
+  await store.openWebTab('https://x.com/a')
+  const tab = webTabs()[0]!
+  const key = store.getState().webTabs[tab.id]!.key
+  assert.ok(key, 'webOpen 已返回视图句柄 key')
 
   // 已知 key：镜像会话态 + 标签 path 跟随（标签条显示名联动）
-  store.onWebState({ key: 'w1', url: 'https://x.com/b', loading: false, title: 'B', canBack: true, canForward: false })
-  const id = webTabs()[0]!.id
-  assert.equal(store.getState().webTabs[id]?.url, 'https://x.com/b')
-  assert.equal(store.getState().webTabs[id]?.canBack, true)
+  store.onWebState({ key, url: 'https://x.com/b', loading: false, title: 'B', canBack: true, canForward: false })
+  assert.equal(store.getState().webTabs[tab.id]?.url, 'https://x.com/b')
+  assert.equal(store.getState().webTabs[tab.id]?.canBack, true)
   assert.equal(webTabs()[0]?.path, 'web:https://x.com/b')
   assert.equal(webTabs()[0]?.history.length, 1, '导航不写标签级 history（视图内前进后退）')
 
-  // 采纳第二个标签后关第一个：webTabs 条目随标签一起释放
-  store.onWebState({ key: 'w2', url: 'https://y.com', loading: false, title: '', canBack: false, canForward: false })
-  await until(() => store.getState().tabs.length === before + 2)
-  await store.closeTab(webTabs()[0]!.id)
-  assert.equal(store.getState().webTabs[id], undefined, 'webTabs 条目已释放')
+  // 未知 key（他窗视图 / close 尾流 / 建标签前首帧）：忽略，不采纳成幻影死标签
+  store.onWebState({ key: 'w-other-window', url: 'https://y.com', loading: false, title: '', canBack: false, canForward: false })
+  assert.equal(store.getState().tabs.length, before + 1, '未知 key 不建标签')
+  assert.equal(webTabs().length, 1)
+
+  // 关标签：webTabs 条目随标签一起释放；释放后同 key 事件也不再镜像
+  await store.closeTab(tab.id)
+  assert.equal(store.getState().webTabs[tab.id], undefined, 'webTabs 条目已释放')
+  store.onWebState({ key, url: 'https://x.com/c', loading: false, title: 'C', canBack: false, canForward: false })
+  assert.equal(store.getState().tabs.length, before, '释放后不复活标签')
 })
 
 test('web 采纳通道（_blank）：web://adopt 建签建条目，后续 web://state 常规镜像', async () => {

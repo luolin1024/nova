@@ -88,7 +88,7 @@ export class WebTabs {
       const save = uniquePath(path.join(dir, item.getFilename()))
       item.setSavePath(save)
       item.once('done', (_e, state) => {
-        this.deps.hub.broadcast('web://toast', {
+        this.emit('web://toast', {
           text: state === 'completed' ? `下载完成 → ${save}` : `下载未完成（${state}）：${item.getFilename()}`,
         })
       })
@@ -168,7 +168,7 @@ export class WebTabs {
     return { key }
   }
 
-  /** 主进程自开的标签（_blank）：广播 web://state，前端按未知 key 采纳为新标签 */
+  /** 主进程自开的标签（_blank）：显式采纳通道（web://adopt 建签）+ 状态只推宿主窗（分窗口径） */
   private async openChild(url: string, parentKey?: string): Promise<void> {
     const { key } = this.open(url, parentKey ? this.roots.get(parentKey) : undefined)
     await onceSettled(this.views.get(key)?.webContents ?? null)
@@ -190,10 +190,17 @@ export class WebTabs {
     view.webContents.on('page-title-updated', push)
   }
 
+  /** 宿主窗定向投递（T-136①分窗口径）：web 视图是窗私有的，state/toast 只进宿主窗——
+   *  全窗广播会让别的窗把不认识的 key 采纳成幻影死标签 */
+  private emit(event: string, payload: unknown): void {
+    if (!this.win || this.win.isDestroyed()) return
+    this.deps.hub.broadcastTo(this.win.webContents, event, payload)
+  }
+
   private pushState(key: string): void {
     const wc = this.views.get(key)?.webContents
     if (!wc || wc.isDestroyed()) return
-    this.deps.hub.broadcast('web://state', {
+    this.emit('web://state', {
       key,
       url: wc.getURL(),
       loading: wc.isLoading(),

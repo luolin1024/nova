@@ -8,7 +8,7 @@ import { midTruncate, readRailWide, writeRailWide } from '../lib/railWide'
 interface Props {
   /** 激活标签的工具 kind（统一标签页架构 2026-12-10）：笔记/网页标签 = null；钮高亮由它驱动 */
   activeTool: string | null
-  /** 工具钮（AI助手/工作流/任务清单/全局图谱/贡献视图）：开对应 kind 的标签（单实例，已有即聚焦） */
+  /** 工具钮（AI助手/自动化/任务清单/全局图谱/贡献视图）：开对应 kind 的标签（单实例，已有即聚焦） */
   onTool(kind: string): void
   /** 「知识库」钮：确保一个笔记标签被呈现（有→聚焦，无→主页兜底）；列1 收起态顺带展开 */
   onKnowledge(): void
@@ -90,7 +90,7 @@ function ModeButton({
 /**
  * 模式栏（统一标签页架构 2026-12-10 负责人裁定）：46px 纯图标、贴顶、无文字；
  * 顶部 App logo 点开为带标题宽栏（布局七件 5/6：每钮图标+标题，内容区被推挤右移，logo 自身即收起钮）。
- * 六钮全部改开标签：知识库 / AI助手 / 工作流 / 任务清单 / 全局图谱 + 贡献区（已启用插件的 manifest 声明，
+ * 六钮全部改开标签：知识库 / AI助手 / 自动化 / 任务清单 / 全局图谱 + 贡献区（已启用插件的 manifest 声明，
  * 停用插件图标消失）——点击 = 标签条新开对应 kind 的标签（单实例：已有即聚焦不重复开）。
  * 底栏「📚 切换知识库」（PRD §11.6，任何模式 ≤1s 切库）与设置语义不变（插件管理在设置内）。
  */
@@ -157,7 +157,7 @@ export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSetti
           <path d="M2.5 5A1.5 1.5 0 0 1 4 3.5h8A1.5 1.5 0 0 1 13.5 5v4a1.5 1.5 0 0 1-1.5 1.5H7.5l-3.4 2.7A.5.5 0 0 1 3.3 13l.2-2.5H4A1.5 1.5 0 0 1 2.5 9z" />
         </svg>
       </ModeButton>
-      <ModeButton wide={wide} on={activeTool === 'timers'} label="工作流" onClick={() => onTool('timers')}>
+      <ModeButton wide={wide} on={activeTool === 'timers'} label="自动化" onClick={() => onTool('timers')}>
         <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="9" r="5.2" />
           <path d="M8 6.5V9l2 1.4M6 1.8h4M8 1.8v2" />

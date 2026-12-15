@@ -15,7 +15,8 @@ import { mermaidDecorations } from './editorMermaid'
 import { tocDecorations } from './editorToc'
 import { footnoteJumpDecorations } from './editorFootnote'
 import { attachDialogPreview } from './editorDialogPreview'
-import { clearFind, findDecorations, forgetFindView } from './editorFind'
+import { findDecorations, forgetFindView, registerFindView } from './editorFind'
+import { tabUiOf, tabUiSave } from '../lib/tabUi'
 import { novaFormat, novaFormatCss, novaFormatConfig, COLOR_PRESETS, HIGHLIGHT_PRESETS } from '../lib/formatExt'
 import { splitFrontmatter } from '../lib/frontmatter'
 import { aiProgressText } from '../lib/aiPanel'
@@ -970,6 +971,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       timer = window.setTimeout(flush, REPORT_INTERVAL)
     }
 
+    // per-tab UI 状态②（T-128）：光标/选区偏移随选区事务防抖记录（滚动由 App 的滚动容器记录）。
+    // 恢复在装载完成处（create().then），这里只记。键 = 库根|路径（本 effect 里的 root 是 DOM 容器，
+    // 库根走 vaultRootRef）
+    const saveSel = () => {
+      const v = viewRef.current
+      if (!ready || !v || !vaultRootRef.current) return
+      tabUiSave(vaultRootRef.current, path, { anchor: v.state.selection.anchor, head: v.state.selection.head })
+    }
     // 拖柄拖动（Crepe BlockService → PM 原生 BlockDrag）：dropCursor 画出落点插入指示
     const dropCursorPlugin = $prose(() => dropCursor())
     // T-88：别篇文档拖来的块落进本编辑器时不走 PM 原生跨视图复制插入——块移动写盘与 AI 写盘
@@ -1065,10 +1074,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
               },
             },
           },
-          // 不保存状态，只为在事务进入文档时拿到 docChanged 通知
+          // 不保存状态，只为在事务进入文档时拿到 docChanged / selectionSet 通知
           state: {
             init: () => null,
             apply: tr => {
+              if (tr.selectionSet) saveSel()
               if (tr.docChanged) schedule()
               return null
             },
@@ -1181,6 +1191,23 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
         // 恢复结果覆写成 {1,1}（画出来的选区一闪即逝、记录跟着被冲掉）。先 focus 让浏览器的
         // caret 写入发生在恢复 dispatch 之前，PM 画出的恢复选区即 DOM 终态，异步事件读到一致值
         if (autoFocusRef.current) viewRef.current.focus()
+        // per-tab UI 状态②：恢复这篇自己的光标/选区（保存的是文档坐标，按当前文档钳回边界）
+        const savedUi = vaultRootRef.current ? tabUiOf(vaultRootRef.current, path) : null
+        const view0 = viewRef.current
+        if (savedUi && view0 && savedUi.anchor >= 0) {
+          const size = view0.state.doc.content.size
+          try {
+            view0.dispatch(
+              view0.state.tr.setSelection(
+                TextSelection.create(view0.state.doc, Math.min(savedUi.anchor, size), Math.min(Math.max(savedUi.head, 0), size)),
+              ),
+            )
+          } catch {
+            // 保存的偏移落在新文档结构之外：按默认光标装载，不拦装载
+          }
+        }
+        // 视图按文档路径登记查找键（per-tab②）：本篇自己的查找态立即生效（装饰/统计/浮层跟进）
+        if (viewRef.current) registerFindView(viewRef.current, path)
         // 胶囊点击 → 按标题打开目标笔记（A2：按视图登记，多窗格互不串线；注销随 forgetWikiView）。
         // 必须在 viewRef 赋值之后：handler 以视图为键，装早了会静默不注册（双链点击失效的根因）
         if (viewRef.current) setWikiOpenHandler(viewRef.current, name => onOpenTitleRef.current?.(name))
@@ -1208,8 +1235,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       parserRef.current = null
       serializerRef.current = null
       window.clearTimeout(timer)
-      // 换文档重建时清掉上一篇的查找高亮
-      clearFind()
+      // 查找高亮不在这里清（per-tab②）：切签时本篇的查找态留着切回恢复，装饰随视图销毁自然消失；
+      // 关浮层时的统一清除在 App 的 DocFind onClose（editorFind.clearFind）
       detachDialogPreview()
       if (ready) forgetWikiView(crepe.editor.action(ctx => ctx.get(editorViewCtx)))
       if (view) forgetFindView(view)

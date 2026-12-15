@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { backend, onMcpState, type McpServerConfig, type McpServerView } from '../../lib/backend'
+import type { McpCandidate } from '../../lib/generated/McpCandidate'
+import type { McpScan } from '../../lib/generated/McpScan'
 import { argsToText, commandError, emptyServer, envToText, grantLabel, parseArgLines, parseEnvLines, stateBadgeClass, stateLabel, urlError, type McpGrant } from '../../lib/mcp'
 import { cls } from '../../lib/store'
 import { inputClass } from './shared'
@@ -37,6 +39,101 @@ const toConfig = (d: Draft): McpServerConfig => ({
   enabled: d.enabled,
   allowed_tools: {},
 })
+
+/** 商店扫描源徽标（T-129：~/.claude.json 的 mcpServers、~/.codex/config.toml 的 mcp_servers） */
+const SOURCE_LABEL: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' }
+
+/** 外部配置导入卡（T-129）：候选行 = 名称 + 来源 + 连接方式；导入/更新一键，凭据不回显（Rust 端直读落盘） */
+function ImportCard({ servers, onImported }: { servers: McpServerView[]; onImported(views: McpServerView[]): void }) {
+  const [scan, setScan] = useState<McpScan | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    backend
+      .mcpScanExternal()
+      .then(setScan)
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+  }, [])
+
+  const imported = (name: string) => servers.some(s => s.name === name)
+  const pending = (scan?.candidates ?? []).filter(c => !imported(c.name))
+
+  const doImport = async (list: McpCandidate[]) => {
+    if (list.length === 0) return
+    setImporting(true)
+    setError(null)
+    try {
+      let views: McpServerView[] = servers
+      for (const c of list) {
+        views = await backend.mcpImportExternal(c.source, c.name)
+      }
+      onImported(views)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  return (
+    <div className="mb-3 rounded-md border border-line bg-paper-deep p-3" role="group" aria-label="导入外部 MCP 配置">
+      <div className="flex items-center gap-1.5 pb-1">
+        <span className="text-caption font-medium text-muted">外部配置（Claude Code / Codex 里已配好的 MCP 服务器）</span>
+        <button
+          type="button"
+          onClick={() => void doImport(pending)}
+          disabled={importing || pending.length === 0}
+          title={pending.length === 0 ? '没有可导入的新服务器' : `导入 ${pending.length} 个未导入的服务器`}
+          className="ml-auto rounded-sm bg-accent-solid px-2 py-1 text-caption font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45"
+        >
+          {importing ? '导入中…' : `全部导入${pending.length > 0 ? `（${pending.length}）` : ''}`}
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="pb-1 text-caption text-danger">{error}</p>
+      )}
+      {scan === null ? (
+        <p className="py-1 text-caption text-faint">正在扫描外部配置…</p>
+      ) : scan.candidates.length === 0 ? (
+        <p className="py-1 text-caption text-faint">没有发现外部 MCP 配置（~/.claude.json 与 ~/.codex/config.toml 均无 mcpServers 段或不存在）。</p>
+      ) : (
+        <ul aria-label="外部 MCP 配置候选" className="space-y-1">
+          {scan.candidates.map(c => {
+            const done = imported(c.name)
+            return (
+              <li key={`${c.source}/${c.name}`} className="flex items-center gap-2">
+                <span className="min-w-0 truncate text-small text-ink">{c.name}</span>
+                <span className="flex-none rounded-full border border-line bg-paper px-1.5 py-0.5 text-caption text-faint">{SOURCE_LABEL[c.source] ?? c.source}</span>
+                <span className="min-w-0 flex-1 truncate text-caption text-faint" title={c.transport === 'http' ? c.url : [c.command, ...c.args].join(' ')}>
+                  {c.transport === 'http' ? c.url : [c.command, ...c.args].join(' ')}
+                </span>
+                {done ? (
+                  <span className="flex-none rounded-full border border-accent bg-accent-soft px-1.5 py-0.5 text-caption font-medium text-accent-ink">已导入</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void doImport([c])}
+                    disabled={importing}
+                    className="flex-none rounded-sm border border-line bg-paper px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45"
+                  >
+                    导入
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {scan !== null && scan.errors.length > 0 && (
+        <p className="pt-1 text-caption text-warning">{scan.errors.length} 条已跳过：{scan.errors.join('；')}</p>
+      )}
+      {scan !== null && scan.candidates.length > 0 && (
+        <p className="pt-1 text-caption text-faint">导入后默认停用（启用才会连接）；重复导入 = 更新连接参数，已授权的工具与启停状态保留。</p>
+      )}
+    </div>
+  )
+}
 
 function draftError(d: Draft): string | null {
   if (!d.name.trim()) return '名称不能为空'
@@ -298,14 +395,28 @@ export function McpSection() {
     }
   }
 
+  const [importOpen, setImportOpen] = useState(false)
+
   return (
     <div>
       <div className="flex items-center justify-between pb-2 pt-1">
         <h3 className="text-label font-semibold text-faint">MCP 服务器（连接外部工具给 AI 用）</h3>
-        <button type="button" onClick={() => setEditing(null)} className={smallButton}>
-          添加服务器
-        </button>
+        <div className="flex flex-none items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setImportOpen(v => !v)}
+            aria-expanded={importOpen}
+            className={cls(smallButton, importOpen && 'border-accent font-medium text-accent-ink')}
+          >
+            导入外部配置
+          </button>
+          <button type="button" onClick={() => setEditing(null)} className={smallButton}>
+            添加服务器
+          </button>
+        </div>
       </div>
+
+      {importOpen && servers !== null && <ImportCard servers={servers} onImported={setServers} />}
 
       {editing !== undefined && (
         <ServerForm base={base} initial={editing} onSaved={setServers} onClose={() => setEditing(undefined)} />

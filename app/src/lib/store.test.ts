@@ -666,14 +666,15 @@ test('快速新建（复修①）：根级激活笔记 Ctrl+N 落 pages 兜底�
   assert.ok(store.getState().tabs.some(t => t.path === 'pages/未命名 2.md'), '子目录激活 → 同目录')
 })
 
-test('lastNotePath（复修③）：navigate 进预览后从 history 回退取最近 md，插入链接主流程不再禁用', async () => {
+test('lastNotePath（复修③）：预览后从各标签 history 回退取最近 md，插入链接主流程不再禁用', async () => {
   await store.openVault(demo.root)
-  // 主流程：开 md → 单击 png（newTab=false，同标签 navigate，md 退到 history 栈）
+  // 主流程：开 md → 单击 png（openPath 统一语义 = 未开新建：png 得到自己的签并被激活，
+  // md 留在自己的标签里——回退扫描从各标签 history 取到它）
   await store.openPath('pages/卡片笔记写作法.md', true)
   await store.openPath('pics/截图.png', false)
   const active = store.getState().tabs.find(t => t.id === store.getState().activeId)
   assert.equal(active?.path, 'pics/截图.png', '前置：活动标签已是预览文件')
-  assert.equal(store.lastNotePath(), 'pages/卡片笔记写作法.md', '从 history 回退取到最近 md（按钮不再必禁用）')
+  assert.equal(store.lastNotePath(), 'pages/卡片笔记写作法.md', '从标签 history 回退取到最近 md（按钮不再必禁用）')
   // 无 md 足迹：仍为 null（按钮禁用口径不变）
   for (const id of store.getState().tabs.map(t => t.id)) await store.closeTab(id)
   await until(() => store.getState().tabs.length === 0)
