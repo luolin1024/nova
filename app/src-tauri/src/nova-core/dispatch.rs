@@ -598,6 +598,23 @@ fn ai_retrieve(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     to_value(ai::retrieve_dir(app, home, &root, &query, k))
 }
 
+/// recommend_location（W4Rec）：AI 推荐存放位置（本地向量检索 → 目录聚合 → 两条理由；不出网、只读）
+fn recommend_location(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let title = param_opt_str(p, "title");
+    let content_hint = param_opt_str(p, "content_hint");
+    let exclude = param_opt_str(p, "exclude");
+    to_value(ai::recommend::recommend_location_dir(
+        app,
+        home,
+        &root,
+        title.as_deref(),
+        content_hint.as_deref(),
+        exclude.as_deref(),
+    ))
+}
+
 /// ai_conversations → ai_conversations_authed；分页 {limit, offset}（铁律）
 fn ai_conversations(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
@@ -1770,6 +1787,42 @@ fn workflow_script_complete(_app: &App, _home: &Path, p: &Value) -> Result<Value
     Ok(json!({ "resolved": automation::complete_script(&id, ok, output, &error) }))
 }
 
+/// automation_catchup_run → automation::catchup_run（提示卡 [补跑一次]：摘待决 + 补一条 schedule 运行）
+fn automation_catchup_run(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let workflow_id = param_str(p, "workflow_id")?;
+    to_value(automation::catchup_run(app, &root, &workflow_id))
+}
+
+/// automation_catchup_skip → automation::catchup_skip（提示卡 [跳过]：摘待决 + 锚点前移）
+fn automation_catchup_skip(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let workflow_id = param_str(p, "workflow_id")?;
+    to_value(
+        app.db()
+            .with(&root, |c| automation::catchup_skip(c, &root, &workflow_id))
+            .map(|_| true),
+    )
+}
+
+/// automation_catchup_pending → automation::catchup_pending（视图挂载恢复提示卡：待决任务 + 名称）
+fn automation_catchup_pending(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    to_value(app.db().with_read(&root, |c| automation::catchup_pending(c, &root)))
+}
+
+/// automation_agent_complete → automation::complete_agent_pi（渲染层 pi 工具轮回传；id 对不上 = 静默丢弃）
+fn automation_agent_complete(_app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let id = param_str(p, "id")?;
+    let ok = param_bool(p, "ok")?;
+    let output = p.get("output").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let error = p.get("error").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    Ok(json!({ "resolved": automation::complete_agent_pi(&id, ok, output, &error) }))
+}
+
 /// workflow_sweep → automation::sweep_runs（启动清扫同管线）
 fn workflow_sweep(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
@@ -1940,6 +1993,27 @@ fn skills_newer_version(app: &App, _home: &Path, p: &Value) -> Result<Value, Rpc
         &param_str(p, "id")?,
     ))
 }
+
+// ---- Skills 外部商店（T-129：Claude/Agents/Codex 技能目录扫描 + 一键导入；非库内面，无 authorize）----
+
+/// skills_scan_external → skills::scan_external_dir（扫描源在用户主目录，不在 $NOVA_HOME）
+fn skills_scan_external(_app: &App, _home: &Path, _p: &Value) -> Result<Value, RpcError> {
+    to_plain(skills::scan_external_dir(&skills::user_home()?))
+}
+
+/// skills_import → skills::import_paths（单导/全导同命令；成功广播 skills-changed）
+fn skills_import(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let paths = from_param::<Vec<String>>(p, "paths")?;
+    let skills = skills::skills_dir_at(home)?;
+    let mut state = skills::load_state_dir(home);
+    let out = skills::import_paths(&paths, &skills, &mut state);
+    skills::save_state_dir(home, &state)?;
+    if !out.imported.is_empty() {
+        crate::notify("skills-changed", json!({}));
+    }
+    to_plain(out)
+}
+
 
 // ---- 插件系统 v0（ADR-052：清单校验/安装卸载 + 按插件 id 隔离的设置存储） ----
 
@@ -2454,6 +2528,23 @@ fn mcp_connect(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     to_plain(HUB.snapshot(&settings.servers))
 }
 
+// ---- MCP 外部配置商店（T-129：~/.claude.json + ~/.codex/config.toml 扫描 + 导入；无 authorize）----
+
+/// mcp_scan_external → mcp::scan_external_dir（扫描源在用户主目录）
+fn mcp_scan_external(_app: &App, _home: &Path, _p: &Value) -> Result<Value, RpcError> {
+    to_plain(mcp::scan_external_dir(&skills::user_home()?))
+}
+
+/// mcp_import_external → mcp::import_into_settings（凭据 Rust 端直读落盘）+ 运行态收敛
+fn mcp_import_external(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let (source, name) = (param_str(p, "source")?, param_str(p, "name")?);
+    let mut settings = mcp::load_settings_dir(home)?;
+    let cfg = mcp::import_into_settings(&skills::user_home()?, &mut settings, &source, &name)?;
+    mcp::save_settings_dir(home, &settings)?;
+    reconcile(home, &cfg);
+    to_plain(HUB.snapshot(&settings.servers))
+}
+
 /// mcp_set_tool_grant → 授权表落盘 + 运行连接即时生效
 fn mcp_set_tool_grant(_app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let (server, tool, grant) = (
@@ -2857,6 +2948,7 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("ai_stream", ai_stream);
     put("ai_cancel", ai_cancel);
     put("ai_retrieve", ai_retrieve);
+    put("recommend_location", recommend_location);
     put("ai_conversations", ai_conversations);
     put("ai_messages", ai_messages);
     put("ai_chat_prepare", ai_chat_prepare);
@@ -2951,6 +3043,10 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("automation_events", automation_events);
     put("automation_webhook", automation_webhook);
     put("automation_event_replay", automation_event_replay);
+    put("automation_catchup_run", automation_catchup_run);
+    put("automation_catchup_skip", automation_catchup_skip);
+    put("automation_catchup_pending", automation_catchup_pending);
+    put("automation_agent_complete", automation_agent_complete);
     // 历史版本 / 附件 / recreate_note
     put("create_version", create_version);
     put("list_versions", list_versions);
@@ -2988,6 +3084,8 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("skills_new", skills_new);
     put("skills_discard_copy", skills_discard_copy);
     put("skills_newer_version", skills_newer_version);
+    put("skills_scan_external", skills_scan_external);
+    put("skills_import", skills_import);
     put("plugin_list", plugin_list);
     put("plugin_install", plugin_install);
     put("plugin_uninstall", plugin_uninstall);
@@ -3010,6 +3108,8 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("mcp_set_tool_grant", mcp_set_tool_grant);
     put("mcp_confirm", mcp_confirm);
     put("mcp_status", mcp_status);
+    put("mcp_scan_external", mcp_scan_external);
+    put("mcp_import_external", mcp_import_external);
     put("ai_tool_execute", ai_tool_execute);
     // 账号 / 云同步 / 分享
     put("account_register", account_register);

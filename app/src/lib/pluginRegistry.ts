@@ -206,7 +206,7 @@ export interface OfficialPluginEntry {
 
 export const OFFICIAL_PLUGINS: OfficialPluginEntry[] = [
   { id: 'official.projects', name: 'Projects', version: '1.0.0', description: '项目管理与任务看板', view: 'projects', permission: 'view.projects', navLabel: '项目', contributes: { views: [{ view: 'projects', label: '项目', icon: 'projects', order: 10 }] } },
-  { id: 'official.automation', name: 'Automation', version: '1.0.0', description: '工作流引擎与执行历史', view: 'automation', permission: 'view.automation', navLabel: '工作流', contributes: { views: [] } },
+  { id: 'official.automation', name: 'Automation', version: '1.0.0', description: '自动化任务与执行历史', view: 'automation', permission: 'view.automation', navLabel: '自动化', contributes: { views: [] } },
   { id: 'official.messaging', name: 'Messaging', version: '1.0.0', description: '消息通道：飞书/QQ 机器人收发对话（凭据只存本机钥匙串，纯客户端不托管账号）', view: 'messaging', permission: 'view.messaging', navLabel: '消息通道', contributes: { views: [{ view: 'messaging', label: '消息通道', icon: 'messaging', order: 12 }] } },
 ]
 

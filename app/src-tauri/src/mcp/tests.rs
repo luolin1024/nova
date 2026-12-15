@@ -614,3 +614,90 @@ fn a_changed_tool_schema_voids_its_grant_until_reapproval() {
     assert_eq!(views[0].tools[0].grant, "read", "重授权后的授权跨重连保留");
     assert!(!views[0].tools[0].schema_changed);
 }
+
+// ---------- 外部 MCP 配置扫描 / 导入（T-129） ----------
+
+/// 摆两份外部配置：~/.claude.json（stdio + env、http+headers 拒绝条目）与 ~/.codex/config.toml
+fn write_external_configs(user: &std::path::Path) {
+    let claude = serde_json::json!({
+        "mcpServers": {
+            "codegraph": { "type": "stdio", "command": "codegraph", "args": ["serve", "--mcp"] },
+            "ops": { "type": "stdio", "command": "node", "args": ["ops.mjs"], "env": { "OPS_TOKEN": "secret" } },
+            "remote": { "type": "http", "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer x" } },
+            "nourl": { "type": "sse" }
+        }
+    });
+    std::fs::write(user.join(".claude.json"), claude.to_string()).unwrap();
+    // TOML 单引号 = 字面串：反斜杠不转义（codex Windows 配置的真实形态）
+    let codex = "\
+[mcp_servers.node_repl]
+command = 'C:\\bin\\node_repl.exe'
+args = []
+env_vars = [\"A\"]
+
+[mcp_servers.node_repl.env]
+NODE_PATH = 'C:\\node'
+";
+    std::fs::create_dir_all(user.join(".codex")).unwrap();
+    std::fs::write(user.join(".codex").join("config.toml"), codex).unwrap();
+}
+
+/// 扫描：两源候选齐全、env 不进候选（凭据不回显）、不可导入条目汇总、文件缺失整源跳过
+#[test]
+fn scan_external_lists_candidates_without_credentials() {
+    let dir = crate::util::test_dir("mcp-scan-external");
+    let user = dir.join("user");
+    std::fs::create_dir_all(&user).unwrap();
+    write_external_configs(&user);
+
+    let scan = scan_external_dir(&user);
+    let got: Vec<(String, String, String)> = scan.candidates.iter().map(|c| (c.source.clone(), c.name.clone(), c.transport.clone())).collect();
+    assert_eq!(
+        got,
+        [
+            ("claude".to_string(), "codegraph".to_string(), "stdio".to_string()),
+            ("claude".to_string(), "ops".to_string(), "stdio".to_string()),
+            ("codex".to_string(), "node_repl".to_string(), "stdio".to_string()),
+        ],
+        "两源候选按序收齐；带 headers 的 http 与缺 url 条目跳过不列"
+    );
+    assert_eq!(scan.errors, ["claude/nourl：sse 型缺 url，跳过", "claude/remote：带自定义 headers 的 http 暂不支持导入，跳过"], "不可导入逐条汇总");
+    let dump = serde_json::to_string(&scan).unwrap();
+    assert!(!dump.contains("secret") && !dump.contains("NODE_PATH"), "凭据不得进扫描候选：{dump}");
+    assert_eq!(scan.candidates[0].args, ["serve", "--mcp"], "args 原样带出");
+    assert_eq!(scan.candidates[2].command, "C:\\bin\\node_repl.exe", "codex TOML 字面串反斜杠原样");
+
+    // 文件不存在：零候选零错误（存在才列）
+    let scan = scan_external_dir(&dir.join("nobody"));
+    assert!(scan.candidates.is_empty() && scan.errors.is_empty());
+}
+
+/// 导入：新条目落 settings（env 随行、默认停用）、同名重复导入 = 更新参数并保留授权与启停
+#[test]
+fn import_into_settings_merges_and_preserves_local_state() {
+    let dir = crate::util::test_dir("mcp-import-external");
+    let user = dir.join("user");
+    std::fs::create_dir_all(&user).unwrap();
+    write_external_configs(&user);
+    let mut settings = McpSettings::default();
+
+    // 新导入：env 随行（凭据 Rust 端直读）、默认停用
+    let cfg = import_into_settings(&user, &mut settings, "claude", "ops").unwrap();
+    assert_eq!((cfg.name.as_str(), cfg.transport.as_str(), cfg.command.as_str()), ("ops", "stdio", "node"));
+    assert_eq!(cfg.env["OPS_TOKEN"], "secret");
+    assert!(!cfg.enabled, "首次导入停用（拉起外部进程由用户逐个开启）");
+
+    // 未知源 / 未知名称：显式报错
+    assert!(import_into_settings(&user, &mut settings, "gemini", "x").is_err());
+    assert!(import_into_settings(&user, &mut settings, "claude", "ghost").is_err());
+
+    // 重复导入 = 更新：本地授权与启停保留，连接参数取源新值
+    settings.servers[0].enabled = true;
+    settings.servers[0].allowed_tools.insert("run".into(), "read".into());
+    settings.servers[0].tool_hashes.insert("run".into(), "h1".into());
+    let cfg = import_into_settings(&user, &mut settings, "claude", "ops").unwrap();
+    assert!(cfg.enabled, "更新保留启停");
+    assert_eq!(cfg.allowed_tools["run"], "read", "更新保留本地授权");
+    assert_eq!(cfg.tool_hashes["run"], "h1");
+    assert_eq!(settings.servers.len(), 1, "同名不重复");
+}

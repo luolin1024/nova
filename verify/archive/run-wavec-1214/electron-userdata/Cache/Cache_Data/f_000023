@@ -1281,7 +1281,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
 									}, this),
 									/* @__PURE__ */ _jsxDEV("div", {
 										className: "py-3 text-small leading-relaxed text-muted",
-										children: "两项默认开启：数据只用于改进 Nova，数值按区间上报、不识别个人。关闭立即生效并清除本地计数，不影响任何功能。 永不上传：笔记内容、文件名、搜索词。"
+										children: "数据只用于改进 Nova，数值按区间上报、不识别个人。关闭立即生效并清除本地计数，不影响任何功能。 永不上传：笔记内容、文件名、搜索词。"
 									}, void 0, false, {
 										fileName: _jsxFileName,
 										lineNumber: 776,

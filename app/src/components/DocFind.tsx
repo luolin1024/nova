@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { cls } from '../lib/store'
-import { activePaneRect, clearFind, findStep, setFindQuery, type FindStats } from './editorFind'
+import { activePaneRect, findStateOf, findStatsNow, findStep, setFindQuery, type FindStats } from './editorFind'
 
 interface Props {
+  /** 活动签的文档路径（T-128② per-tab）：挂载即读这篇自己的查找态 */
+  findKey: string
   /** 每次加一 = 外部又按了一次 Ctrl+F：把焦点收回输入框 */
   focusSeq: number
   onClose(): void
@@ -12,17 +14,23 @@ interface Props {
  * 文内查找浮层（Ctrl+F，全局单份）：位置跟随当前激活窗格——单列 = 主区右上，双列 = 焦点所在窗格右上，
  * 切焦点跟随移动（锚点取 editorFind.activePaneRect，滚动/缩放/焦点变化时重算）。
  * Enter/Shift+Enter 与 ↑↓（键和按钮）= 下一个/上一个命中（循环）。
+ * 查找态按签（T-128②）：App 以 key={path} 重挂载浮层，挂载即读本篇自己的 {query, 命中}——
+ * 切签即切换，绝不吃别的签的；卸载不清态（切回恢复），统一清除在 App 的 onClose。
  */
-export function DocFind({ focusSeq, onClose }: Props) {
-  const [query, setQuery] = useState('')
-  const [stats, setStats] = useState<FindStats>({ total: 0, active: -1 })
+export function DocFind({ findKey, focusSeq, onClose }: Props) {
+  const [query, setQuery] = useState(() => findStateOf(findKey)?.query ?? '')
+  const [stats, setStats] = useState<FindStats>(() => findStatsNow())
   const inputRef = useRef<HTMLInputElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   /** 浮层位置（视口坐标，锚激活窗格右上）；null = 还没算出来（先不显示，避免闪到窗口右上角） */
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
 
-  // 卸载即清除装饰（切文档、关浮层都要走这里）
-  useEffect(() => clearFind(), [])
+  // 编辑器视图就绪（registerFindView）会广播：统计随之对齐本篇文档
+  useEffect(() => {
+    const bump = () => setStats(findStatsNow())
+    window.addEventListener('nova:find-refresh', bump)
+    return () => window.removeEventListener('nova:find-refresh', bump)
+  }, [])
 
   // 锚定激活窗格右上角：窗格矩形随滚动 / 缩放 / 焦点切换变化，监听这三个信号重算
   useEffect(() => {

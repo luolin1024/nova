@@ -1,10 +1,9 @@
 //! Skills 本地技能（N3b，14 号 §9 + ADR-052）：`$NOVA_HOME/skills/<id>/`，
-//! SKILL.md（frontmatter：name/description/triggers）+ manifest.json（entry 仅
 //! SKILL.md（frontmatter：name/description/triggers/pinyin）+ manifest.json（entry 仅
 //! 签名与市场按 ADR-052 后置——本期只有本地文件夹导入与设置页管理。
 //! 内置技能（W2，6 个 knowledge-*）：随包分发（resources/skills/，官方插件同款），
-//! 启动缺失即复制进 skills/——发现路径、启停、卸载语义与用户自装技能完全一致，只多一条
-//! 「内置不可卸载、可停用」（删了会随下次启动原样回来，不如明说）。
+//! 启动缺失即复制进 skills/（T-129 起：用户显式删除过的内置技能记 removed 标记，
+//! 启动跳过不再补齐——升级永不复活；重新导入同名技能即清标记）。
 //! 运行期零脚本：技能只产出提示词模板（变量替换）与 MCP 工具白名单（与授权取交集），
 //! 所有副作用仍走 MCP 的 P5 网关（写类逐次确认不因技能放宽）。
 
@@ -15,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
+use ts_rs::TS;
 
 use crate::notes;
 use crate::util::{safe_join, Res};
@@ -223,13 +223,16 @@ pub fn skills_dir_at(home: &std::path::Path) -> Res<PathBuf> {
 }
 
 /// skills-state.json 的落盘形态（T-24 起）：enabled = 启停表；versions = 已装技能版本
-/// （「包内 > 已装才覆盖升级」的判定记录，卸载同步清）。旧形态是纯 `{id: bool}`，读取先行兼容。
+/// （「包内 > 已装才覆盖升级」的判定记录，卸载同步清）。removed = 用户显式删除过的内置技能
+/// （T-129：启动补齐跳过，升级永不复活）。旧形态是纯 `{id: bool}`，读取先行兼容。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SkillsState {
     #[serde(default)]
     pub enabled: HashMap<String, bool>,
     #[serde(default)]
     pub versions: HashMap<String, String>,
+    #[serde(default)]
+    pub removed: std::collections::BTreeSet<String>,
 }
 
 pub fn load_state(handle: &tauri::AppHandle) -> SkillsState {
@@ -242,7 +245,7 @@ pub fn load_state_dir(home: &std::path::Path) -> SkillsState {
         .and_then(|bytes| {
             // 旧形态（纯 id→bool）先试：serde 默认忽略未知字段，新形态解析不会报错，顺序不能反
             if let Ok(enabled) = serde_json::from_slice::<HashMap<String, bool>>(&bytes) {
-                return Some(SkillsState { enabled, versions: HashMap::new() });
+                return Some(SkillsState { enabled, versions: HashMap::new(), removed: Default::default() });
             }
             serde_json::from_slice::<SkillsState>(&bytes).ok()
         })
@@ -589,6 +592,10 @@ pub fn ensure_builtin(src: &Path, skills: &Path, state: &mut SkillsState) -> (Ve
     let mut installed = Vec::new();
     let mut upgraded = Vec::new();
     for id in ids {
+        // T-129：用户显式删除过的内置技能（removed 标记）启动不再补齐——升级永不复活
+        if state.removed.contains(&id) {
+            continue;
+        }
         let dst = skills.join(&id);
         // 随包目录先校验再落盘：不完整的包不复制（不制造坏目录让设置页报错）
         let Ok((_, pkg)) = load_one(&src.join(&id)) else { continue };
@@ -642,6 +649,7 @@ pub fn install_from_dir(src: &Path, skills: &Path, state: &mut SkillsState) -> R
     copy_dir_all(src, &dst).map_err(|e| format!("复制技能文件失败：{e}"))?;
     state.enabled.insert(id.clone(), true);
     state.versions.insert(id.clone(), manifest.version.clone());
+    state.removed.remove(&id); // 手动重装曾删除的内置 id：清标记，恢复升级通道
     Ok(SkillView {
         enabled: true,
         id,
@@ -659,12 +667,9 @@ pub fn install_from_dir(src: &Path, skills: &Path, state: &mut SkillsState) -> R
     })
 }
 
-/// 卸载前置检查：内置技能不可卸载（可停用）；其余 id 只允许字母数字与 -_
+/// 卸载前置检查（T-129 起内置也可卸载 = 写 removed 标记）：id 只允许字母数字与 -_
 pub fn ensure_uninstallable(id: &str) -> Res<()> {
-    if BUILTIN_IDS.contains(&id) {
-        return Err("内置技能不可卸载，可在设置里停用".into());
-    }
-    if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err(format!("非法技能 id：{id}"));
     }
     Ok(())
@@ -681,6 +686,10 @@ pub fn uninstall_dir(home: &std::path::Path, id: &str) -> Res<()> {
     fs::remove_dir_all(dir.join(id)).map_err(|e| format!("删除失败：{e}"))?;
     state.enabled.remove(id);
     state.versions.remove(id);
+    // T-129：内置删除 = 写 removed 标记（启动补齐跳过，升级不复活）；普通技能不在表里，无副作用
+    if BUILTIN_IDS.contains(&id) {
+        state.removed.insert(id.to_string());
+    }
     save_state_dir(home, &state)
 }
 
@@ -708,6 +717,183 @@ pub fn install_dir(src: &std::path::Path, home: &std::path::Path) -> Res<SkillVi
     let view = install_from_dir(src, &skills, &mut state)?;
     save_state_dir(home, &state)?;
     Ok(view)
+}
+
+// ---------- 外部技能商店（T-129：Claude / Agents / Codex 技能目录扫描 + 一键导入） ----------
+
+/// 用户主目录（外部扫描源根）：Windows USERPROFILE / unix HOME；缺失 = 扫描的显式错误面
+pub fn user_home() -> Res<std::path::PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| "无法定位用户主目录（USERPROFILE / HOME 均未设置）".to_string())
+}
+
+/// 扫描源表（Owner 裁定①）：id 给商店分组与来源徽标，sub 为相对用户主目录的技能根；
+/// 目录不存在 = 该源零候选不报错（存在才列）
+pub const EXTERNAL_SOURCES: [(&str, &str); 3] =
+    [("claude", ".claude/skills"), ("agents", ".agents/skills"), ("codex", ".codex/skills")];
+
+/// 商店候选行：不含正文，导入时 Rust 端整目录复制（IPC 契约经 tests/ts_contract.rs export_all）
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct SkillCandidate {
+    /// 扫描源（EXTERNAL_SOURCES id：claude / agents / codex）
+    pub source: String,
+    /// 源目录名（导入沿用为 nova 技能 id）
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// 源技能目录绝对路径（skills_import 的入参）
+    pub path: String,
+    /// manifest 版本（无 manifest = 空）
+    pub version: String,
+}
+
+/// skills_scan_external 的返回：坏目录跳过并汇总（商店只列可导入的）
+#[derive(Default, Serialize, TS)]
+pub struct SkillsScan {
+    pub candidates: Vec<SkillCandidate>,
+    pub errors: Vec<String>,
+}
+
+/// skills_import 的返回：新导入 id 列表 + 逐条失败文案（前端导入后整表刷新，不用回传视图）
+#[derive(Default, Serialize, TS)]
+pub struct SkillsImported {
+    pub imported: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+/// 单源扫描：目录在 = 逐子目录按目录发现语义装载（manifest 可省）；坏目录汇总跳过
+fn scan_one_source(dir: &Path, source: &str) -> (Vec<SkillCandidate>, Vec<String>) {
+    let mut candidates = Vec::new();
+    let mut errors = Vec::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return (candidates, errors); // 源不存在：零候选（存在才列）
+    };
+    let mut ids: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    ids.sort();
+    for id in ids {
+        let path = dir.join(&id);
+        match load_discovered(&path) {
+            Ok((md, manifest)) => candidates.push(SkillCandidate {
+                source: source.into(),
+                id,
+                name: md.name,
+                description: md.description,
+                path: path.to_string_lossy().into_owned(),
+                version: manifest.version,
+            }),
+            Err(reason) => errors.push(format!("{source}/{id}：{reason}")),
+        }
+    }
+    (candidates, errors)
+}
+
+/// 外部技能扫描（T-114 scan_agents 同范式：每源一线程并发探测，按源序收齐）。
+/// 同 id 多源重复时先到源胜出（商店去重展示；以 nova 内是否已装为准标「已导入」）
+pub fn scan_external_dir(user: &std::path::Path) -> SkillsScan {
+    let mut out = SkillsScan::default();
+    let mut seen = std::collections::HashSet::new();
+    let handles: Vec<_> = EXTERNAL_SOURCES
+        .iter()
+        .map(|(source, sub)| {
+            let (source, dir) = (source.to_string(), user.join(sub));
+            std::thread::Builder::new()
+                .name(format!("skills-scan-{source}"))
+                .spawn(move || scan_one_source(&dir, &source))
+                .map_err(|e| e.to_string())
+        })
+        .collect();
+    for h in handles {
+        // spawn 失败（线程起不来）与 join 失败（线程 panic）都按整源失败汇总，不拖垮其他源
+        let (mut found, mut errs) = match h.and_then(|j| j.join().map_err(|_| "扫描线程崩溃".to_string())) {
+            Ok(pair) => pair,
+            Err(e) => (Vec::new(), vec![format!("技能扫描：{e}")]),
+        };
+        out.errors.append(&mut errs);
+        for c in std::mem::take(&mut found) {
+            if seen.insert(c.id.clone()) {
+                out.candidates.push(c);
+            }
+        }
+    }
+    out
+}
+
+/// 技能导入（T-129 ②）：整目录复制进 nova 托管 skills/<id>（id = 源目录名，非合法 id 字符
+/// 回落名称 slug）。重复导入 = 整目录覆盖更新（nova 内删除不回写源文件）。源可无 manifest
+/// （外部 Agent Skills 标准形态）→ 补一份缺省清单（entry = prompt/SKILL.md，目录发现同语义），
+/// 让副本走既有 load_one 管线。启用态：首次导入启用（装上即可选），重复导入保留现有启停；
+/// 曾删除的内置 id 重新导入 = 清 removed 标记恢复升级通道。
+pub fn import_dir(src: &Path, skills: &Path, state: &mut SkillsState) -> Res<SkillView> {
+    let (md, manifest) = load_discovered(src).map_err(|e| format!("技能目录不合法：{e}"))?;
+    let raw = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let id = if raw.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        raw
+    } else {
+        crate::plugin::slug_of(&md.name)
+    };
+    if id.is_empty() {
+        return Err("无法确定技能 id（目录名与技能名称都不可用）".into());
+    }
+    let dst = skills.join(&id);
+    if src == dst {
+        return Err(format!("技能「{id}」已在 nova 内，无需导入"));
+    }
+    if dst.exists() {
+        fs::remove_dir_all(&dst).map_err(|e| format!("清理旧版技能失败：{e}"))?;
+    }
+    copy_dir_all(src, &dst).map_err(|e| format!("复制技能文件失败：{e}"))?;
+    if !dst.join("manifest.json").exists() {
+        let manifest = Manifest {
+            schema_version: "1.0".into(),
+            id: id.clone(),
+            name: md.name.clone(),
+            version: String::new(),
+            entry: Entry { kind: "prompt".into(), file: "SKILL.md".into() },
+            tool_allowlist: Vec::new(),
+            inputs: Vec::new(),
+        };
+        let bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+        notes::write_atomic(&dst.join("manifest.json"), bytes.as_slice())?;
+    }
+    let enabled = state.enabled.get(&id).copied().unwrap_or(true);
+    state.enabled.insert(id.clone(), enabled);
+    state.versions.insert(id.clone(), manifest.version.clone());
+    state.removed.remove(&id);
+    Ok(SkillView {
+        enabled,
+        shadowed: false,
+        origin: "installed".into(),
+        id,
+        name: md.name,
+        description: md.description,
+        triggers: md.triggers,
+        version: manifest.version,
+        entry_type: manifest.entry.kind,
+        entry_file: manifest.entry.file,
+        tool_allowlist: manifest.tool_allowlist,
+        inputs: manifest.inputs,
+        pinyin: md.pinyin,
+    })
+}
+
+/// 批量导入（商店「全部导入」同管线）：单条失败不阻断其余，逐条汇总文案
+pub fn import_paths(paths: &[String], skills: &Path, state: &mut SkillsState) -> SkillsImported {
+    let mut out = SkillsImported::default();
+    for path in paths {
+        match import_dir(Path::new(path), skills, state) {
+            Ok(view) => out.imported.push(view.id),
+            Err(e) => out.errors.push(e),
+        }
+    }
+    out
 }
 
 /// 跨库技能同步（T-61）：把全局 skills/ 里已启用的用户技能复制进 `<root>/.nova/skills/`，
@@ -1334,10 +1520,12 @@ mod tests {
         assert!(st.versions.is_empty(), "旧形态无版本记录");
 
         st.versions.insert("knowledge-review".into(), "2.0.0".into());
+        st.removed.insert("knowledge-link".into());
         save_state_dir(&dir, &st).unwrap();
         let reloaded = load_state_dir(&dir);
         assert_eq!(reloaded.enabled["knowledge-review"], false);
         assert_eq!(reloaded.versions["knowledge-review"], "2.0.0", "新形态版本往返");
+        assert!(reloaded.removed.contains("knowledge-link"), "removed 标记往返（T-129）");
     }
 
     /// T-24：版本比较——逐数字段比，缺段补 0，非数字段按 0（后缀不算版本差）
@@ -1351,12 +1539,41 @@ mod tests {
         assert_eq!(version_cmp("", "0.0.1"), Less);
     }
 
-    /// 内置技能不可卸载、可停用；非法 id 照旧拒绝
+    /// T-129：内置技能可卸载（写 removed 标记，启动不再补齐，升级不复活）；非法 id 照旧拒绝
     #[test]
-    fn builtin_skills_cannot_be_uninstalled() {
-        assert!(ensure_uninstallable("knowledge-research").is_err());
-        assert!(ensure_uninstallable("weekly-review").is_ok());
+    fn builtin_uninstall_writes_removed_marker_and_bootstrap_skips() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources").join("skills");
+        let dir = test_dir("skills-builtin-removed");
+        let home = dir.join("home");
+        let skills = skills_dir_at(&home).unwrap();
+        assert!(ensure_uninstallable("knowledge-research").is_ok(), "内置现在可卸载");
         assert!(ensure_uninstallable("../逃逸").is_err());
+        let mut state = SkillsState::default();
+        ensure_builtin(&src, &skills, &mut state);
+        assert_eq!(state.removed.len(), 0);
+
+        // 删除内置 → 标记落盘；重启补齐跳过该 id（其余照常），目录不再出现
+        uninstall_dir(&home, "knowledge-research").unwrap();
+        let state = load_state_dir(&home);
+        assert!(state.removed.contains("knowledge-research"), "删除内置写 removed 标记");
+        assert!(!skills.join("knowledge-research").exists());
+        let mut state = load_state_dir(&home);
+        let (installed, upgraded) = ensure_builtin(&src, &skills, &mut state);
+        assert!(installed.is_empty() && upgraded.is_empty(), "已删除的内置不补齐不升级：{installed:?}");
+        assert!(!skills.join("knowledge-research").exists(), "升级永不复活");
+        assert_eq!(
+            BUILTIN_IDS.iter().filter(|id| skills.join(id).is_dir()).count(),
+            BUILTIN_IDS.len() - 1,
+            "其余内置照常在场"
+        );
+
+        // 手动重装同名 id（导入语义）→ 标记清除，升级通道恢复（包内版本更高即覆盖升级）
+        let mut state = load_state_dir(&home);
+        import_dir(&src.join("knowledge-research"), &skills, &mut state).unwrap();
+        save_state_dir(&home, &state).unwrap();
+        assert!(!load_state_dir(&home).removed.contains("knowledge-research"), "重新导入清标记");
+        let (installed, upgraded) = ensure_builtin(&src, &skills, &mut state);
+        assert!(installed.is_empty() && upgraded.is_empty(), "重装来源即包内同版：{installed:?} {upgraded:?}");
     }
 
     // ---------- 目录自动发现（skills 交互重做 PRD 裁定 2/4） ----------
@@ -1789,5 +2006,81 @@ mod tests {
         );
         assert!(discard_copy_dir(root, "../逃逸").is_err(), "非法 id 拒绝");
         assert!(files_dir(root, "demo").is_err(), "副本已删，列文件报「不存在」");
+    }
+
+    // ---------- 外部技能商店（T-129：扫描 + 一键导入） ----------
+
+    /// 扫描：存在的源逐目录列候选（无 manifest 的标准 Agent Skills 形态照列）、坏目录汇总、
+    /// 不存在的源零候选不报错、同 id 多源去重先到源胜出
+    #[test]
+    fn external_scan_lists_candidates_and_dedups_by_id() {
+        let dir = test_dir("skills-scan-external");
+        let user = dir.join("user");
+        write_discovered(&user.join(".claude").join("skills"), "pdf", "【CLAUDE】{{query}}");
+        let broken = user.join(".claude").join("skills").join("broken");
+        fs::create_dir_all(&broken).unwrap();
+        fs::write(broken.join("SKILL.md"), "---\ndescription: 缺 name\n---\n").unwrap();
+        write_discovered(&user.join(".agents").join("skills"), "pdf", "【AGENTS】{{query}}");
+        write_discovered(&user.join(".agents").join("skills"), "weekly", "【AGENTS】{{query}}");
+        // .codex/skills 不存在：整源跳过，不进 errors
+
+        let scan = scan_external_dir(&user);
+        let by_source: Vec<(&str, &str)> = scan.candidates.iter().map(|c| (c.source.as_str(), c.id.as_str())).collect();
+        assert_eq!(by_source, [("claude", "pdf"), ("agents", "weekly")], "同 id 先到源胜出，坏目录不列");
+        assert!(scan.candidates.iter().all(|c| c.path.contains("skills") && c.version.is_empty()), "候选带源路径与版本");
+        assert_eq!(scan.errors, ["claude/broken：SKILL.md 缺少 frontmatter 或 name"], "坏目录汇总");
+    }
+
+    /// 导入：无 manifest 源补缺省清单（load_one 管线可装载、id = 源目录名）、首次导入启用、
+    /// 重复导入 = 覆盖更新且保留启停、删除不回写源文件、导入 nova 内自身目录被拒
+    #[test]
+    fn import_copies_synthesizes_manifest_and_updates_idempotently() {
+        let dir = test_dir("skills-import");
+        let user = dir.join("user");
+        let src = user.join(".claude").join("skills").join("weekly");
+        write_discovered(&src.parent().unwrap(), "weekly", "【SRC】{{query}}");
+        // 源带附属文件（导入 = 整目录复制）
+        fs::write(src.join("extra.txt"), "keep me").unwrap();
+        let skills = dir.join("skills");
+        fs::create_dir_all(&skills).unwrap();
+        let mut state = SkillsState::default();
+
+        let view = import_dir(&src, &skills, &mut state).unwrap();
+        assert_eq!((view.id.as_str(), view.origin.as_str(), view.enabled), ("weekly", "installed", true));
+        assert!(load_one(&skills.join("weekly")).is_ok(), "补的缺省清单让副本走既有装载管线");
+        assert!(skills.join("weekly/extra.txt").is_file(), "整目录复制");
+        // 源文件原样保留（nova 内删除不动源）
+        fs::remove_dir_all(skills.join("weekly")).unwrap();
+        assert!(src.join("SKILL.md").is_file(), "删除副本不回写源");
+
+        // 重复导入 = 更新：先停用再导，启停保留；源内容变更后导入拿到新版
+        fs::write(src.join("SKILL.md"), "---\nname: weekly\ndescription: v2\n---\n【SRC2】{{query}}").unwrap();
+        state.enabled.insert("weekly".into(), false);
+        let view = import_dir(&src, &skills, &mut state).unwrap();
+        assert!(!view.enabled, "重复导入保留现有启停");
+        assert_eq!(load_one(&skills.join("weekly")).unwrap().0.description, "v2", "覆盖更新拿到新版");
+
+        // 导入 nova 内自身目录 = 显式拒绝；坏目录（缺 SKILL.md）报不合法
+        assert!(import_dir(&skills.join("weekly"), &skills, &mut state).is_err());
+        assert!(import_dir(&user, &skills, &mut state).is_err());
+    }
+
+    /// 批量导入：成功与失败逐条汇总，失败不阻断其余
+    #[test]
+    fn import_paths_collects_errors_without_blocking() {
+        let dir = test_dir("skills-import-paths");
+        let user = dir.join("user");
+        write_discovered(&user.join(".claude").join("skills"), "one", "【ONE】{{query}}");
+        write_discovered(&user.join(".claude").join("skills"), "two", "【TWO】{{query}}");
+        let skills = dir.join("skills");
+        fs::create_dir_all(&skills).unwrap();
+        let mut state = SkillsState::default();
+        let out = import_paths(
+            &[user.join(".claude").join("skills").join("one").to_string_lossy().into_owned(), user.to_string_lossy().into_owned(), user.join(".claude").join("skills").join("two").to_string_lossy().into_owned()],
+            &skills,
+            &mut state,
+        );
+        assert_eq!(out.imported, ["one", "two"], "中间失败不阻断其余");
+        assert_eq!(out.errors.len(), 1, "失败逐条汇总：{:?}", out.errors);
     }
 }

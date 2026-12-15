@@ -5,6 +5,7 @@
 pub mod chunk;
 pub mod local;
 pub mod provider;
+pub mod recommend;
 pub mod relay;
 pub mod research;
 pub mod store;

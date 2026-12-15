@@ -40,7 +40,7 @@ function WinButton({ label, danger, pressed, viewBox = '0 0 16 16', filled, disa
 }
 /**
  * 窗口 chrome（PRD §11.7 修订五 + 2026-12-11 增列 + macOS 原生键适配）：专属盒内嵌单元，嵌在每个
- * 模式顶部行右端（知识库=标签条带行；AI 会话=会话头行右端；工作流/任务清单/贡献视图=各自头行
+ * 模式顶部行右端（知识库=标签条带行；AI 会话=会话头行右端；自动化/任务清单/贡献视图=各自头行
  * 右端）——结构上永不与任何内容重叠。键序：⛶ 面板开/收（有右槽的宿主才有）→ ⬇ 下载更新（仅在
  * 有可用更新时出现）→ 反馈 → GitHub 仓库 → 最小化/最大化/关闭。macOS 壳走 titleBarStyle hidden，
  * 最小化/最大化/关闭由系统红绿灯承担（原始按钮逻辑），整组不渲染这三键以免重复；Windows 保持
@@ -76,6 +76,10 @@ export function WindowChrome({ className, panel }: Props) {
     }).then(f => {
       if (disposed) f()
       else unlistenClose = f
+    }).catch(err => {
+      // 监听挂不上 = 壳侧关窗请求将无人应答（窗留在原地）：记日志并回报 cancel，绝不半关
+      console.error('[nova] close-requested 监听失败，关窗守卫未就绪', err)
+      void invoke('plugin:window|cancel_close').catch(() => {})
     })
     return () => {
       disposed = true
@@ -131,7 +135,17 @@ export function WindowChrome({ className, panel }: Props) {
                 <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
               )}
             </WinButton>
-            <WinButton label="关闭" danger onClick={() => void requestWindowClose({ flush, closeSplit, close: () => win.close() })}>
+            <WinButton
+              label="关闭"
+              danger
+              onClick={() =>
+                // 落盘链自身抛错（close 被拒等）：回报 cancel 让壳复位待命，窗留在原地绝不半关
+                void requestWindowClose({ flush, closeSplit, close: () => win.close() }).catch(err => {
+                  console.error('[nova] 关窗链失败，已回报取消', err)
+                  void invoke('plugin:window|cancel_close').catch(() => {})
+                })
+              }
+            >
               <path d="M4 4l8 8M12 4l-8 8" />
             </WinButton>
           </>

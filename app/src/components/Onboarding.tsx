@@ -21,6 +21,7 @@ import {
   type OnboardState,
 } from '../lib/onboarding'
 import { cls, toast, useStore } from '../lib/store'
+import { TOOL_PREFIX } from '../lib/tabLayout'
 
 export function Onboarding() {
   const s = useStore()
@@ -67,7 +68,9 @@ export function Onboarding() {
 
   // 搜索弹窗/命令面板/设置都是 z-modal 全屏浮层：开着时清单卡与气泡让位，不盖在上面（T-98①）
   const modalOpen = s.searchOpen || s.paletteOpen || s.settingsOpen
-  const showCard = shouldShowChecklist(arm, s.root, ob) && !s.focus && !modalOpen
+  // 清单卡只在知识库首屏（笔记/网页标签）置顶：工具视图（主页/自动化/AI/图谱）不被遮挡（UIUX P2-1）
+  const showCard =
+    shouldShowChecklist(arm, s.root, ob) && !s.focus && !modalOpen && (activePath === null || !activePath.startsWith(TOOL_PREFIX))
   return createPortal(
     <>
       {showCard && (

@@ -35,7 +35,6 @@ interface WinEntry {
   loaded: boolean
   /** T-99 原生关窗守卫（每窗独立；quit 链不拦） */
   approved: boolean
-  requested: boolean
 }
 const wins = new Map<number, WinEntry>()
 let lastFocused: BrowserWindow | null = null
@@ -243,7 +242,7 @@ function createWindow(opts: { root?: string; files?: string[]; pick?: boolean } 
       nodeIntegration: false,
     },
   })
-  const entry: WinEntry = { win, root: opts.root ?? null, files: opts.files ? [...opts.files] : [], loaded: false, approved: false, requested: false }
+  const entry: WinEntry = { win, root: opts.root ?? null, files: opts.files ? [...opts.files] : [], loaded: false, approved: false }
   wins.set(win.id, entry)
   if (!lastFocused || lastFocused.isDestroyed()) lastFocused = win
   win.once('ready-to-show', () => void win.show())
@@ -252,14 +251,22 @@ function createWindow(opts: { root?: string; files?: string[]; pick?: boolean } 
   })
   // 原生关窗守卫（macOS 红绿灯/Cmd+W/app.quit 的防丢稿对偶）：close 一律先拦，只向本窗
   // 广播 nova://close-requested；renderer 走 requestWindowClose 同链（flush → closeSplit）后
-  // approve_close 放行，失败 cancel_close 复位待命（窗留在原地）。
+  // approve_close 放行，失败 cancel_close 待命（窗留在原地）。
+  // 不锁存「已请求」（T-128⑦）：锁存在「close 早于渲染器监听器挂载」时把广播发进空处且永不
+  // 复位，此后每次 close 都被吞掉——X 钮失效卡死的根因。renderer 侧的落盘链幂等
+  //（flush 排队、approve/cancel 各自收口），重复广播无害。
   win.on('close', (e) => {
     const e2 = wins.get(win.id)
     if (!e2 || e2.approved || quitting) return
     e.preventDefault()
-    if (e2.requested) return // renderer 落盘链回环的 close：等 approve_close，不再重复请求
-    e2.requested = true
     hub.broadcastTo(win.webContents, 'nova://close-requested', null)
+  })
+  // 渲染器进程崩溃（T-133①）：V8 堆已死无稿可保，close 守卫的 approve/cancel 回音不会再
+  // 来——不 destroy 就是僵尸窗（连关窗都关不掉，只能杀进程）。destroy 不走 close 守卫，
+  // 'closed' 照常清 web 视图与订阅。不加守卫超时：活渲染器的 flush 排队串行通常 <1s，
+  // 定时误杀会把好窗未保存的稿一起炸掉（真挂死由用户任务管理器兜底，2026-12-15 定案口径）
+  win.webContents.on('render-process-gone', () => {
+    win.destroy()
   })
   // 窗口就绪即发初始指令（建窗带库根/文件）并路由冷启动积压路径
   win.webContents.on('did-finish-load', () => {
@@ -328,13 +335,12 @@ ipcMain.handle('nova:invoke', async (event, cmd: string, paramsJson: string) => 
           webhookPort: () => automationWebhook.port,
           closeGuard: {
             approve: () => {
-              if (!ge) return
+              if (!ge || ge.win.isDestroyed()) return
               ge.approved = true
-              ge.requested = false
               void ge.win.close()
             },
             cancel: () => {
-              if (ge) ge.requested = false
+              // 无锁存后无需复位（renderer 失败回落通道，窗原地待命）
             },
           },
         }),
@@ -419,7 +425,7 @@ function notifyAutomationRun(event: string, payload: unknown): void {
   const p = payload as { workflow?: string; state?: string; error?: string }
   if (p.state !== 'completed' && p.state !== 'failed') return
   const note = new Notification({
-    title: p.workflow ? `Nova 工作流：${p.workflow}` : 'Nova 工作流',
+    title: p.workflow ? `Nova 自动化：${p.workflow}` : 'Nova 自动化',
     body: p.state === 'completed' ? '运行完成' : `运行失败：${(p.error ?? '未知错误').slice(0, 120)}`,
   })
   note.on('click', () => {

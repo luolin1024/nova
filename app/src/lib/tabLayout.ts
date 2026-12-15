@@ -13,7 +13,7 @@ export const toolKind = (path: string): string => path.slice(TOOL_PREFIX.length)
 /** 工具标签的标题（标签条 titleOf 用）；贡献视图键不在表里时直接用键名 */
 export const TOOL_LABELS: Record<string, string> = {
   ai: 'AI助手',
-  timers: '工作流',
+  timers: '自动化',
   todos: '任务清单',
   home: '主页',
   graph: '全局图谱',

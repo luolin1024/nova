@@ -730,6 +730,215 @@ pub struct ToolBrief {
     pub parameters: Value,
 }
 
+// ---------- 外部 MCP 配置扫描 / 导入（T-129：~/.claude.json + ~/.codex/config.toml → nova 托管） ----------
+
+/// 源配置里的一条外部 Server（解析中间态）：env 只在导入路径落 nova settings（既有 DPAPI
+/// 加密面），不进扫描候选（凭据留本地，不回显明文）
+struct ExternalServer {
+    source: &'static str,
+    name: String,
+    transport: String,
+    command: String,
+    args: Vec<String>,
+    url: String,
+    env: HashMap<String, String>,
+}
+
+/// 商店候选行：env 不进候选（凭据留源文件，导入时 Rust 端直读）。IPC 契约经 tests/ts_contract.rs
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct McpCandidate {
+    /// 来源配置（claude / codex）
+    pub source: String,
+    pub name: String,
+    /// stdio / http
+    pub transport: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub url: String,
+}
+
+/// mcp_scan_external 的返回：解析失败 / 不可导入条目整条汇总（另一源照常列）
+#[derive(Default, Serialize, TS)]
+pub struct McpScan {
+    pub candidates: Vec<McpCandidate>,
+    pub errors: Vec<String>,
+}
+
+fn json_str(v: &Value, key: &str) -> String {
+    v.get(key).and_then(Value::as_str).unwrap_or_default().trim().to_string()
+}
+
+fn json_strs(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+        .unwrap_or_default()
+}
+
+fn json_env(v: &Value, key: &str) -> HashMap<String, String> {
+    v.get(key)
+        .and_then(Value::as_object)
+        .map(|m| m.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect())
+        .unwrap_or_default()
+}
+
+/// ~/.claude.json 的 mcpServers 段（文件很大，只取该键）。http/sse/ws 型统一转 http 传输；
+/// 带自定义 headers 的暂不支持（nova 配置无 headers 面），整条汇总跳过
+fn scan_claude(path: &std::path::Path) -> (Vec<ExternalServer>, Vec<String>) {
+    let mut out = Vec::new();
+    let mut errors = Vec::new();
+    let Ok(bytes) = std::fs::read(path) else {
+        return (out, errors); // 文件不存在：整源跳过（存在才列）
+    };
+    let Ok(v) = serde_json::from_slice::<Value>(&bytes) else {
+        errors.push("claude：~/.claude.json 不是合法 JSON，跳过".into());
+        return (out, errors);
+    };
+    let Some(map) = v.get("mcpServers").and_then(Value::as_object) else {
+        return (out, errors);
+    };
+    for (name, spec) in map {
+        let kind = spec.get("type").and_then(Value::as_str).unwrap_or("stdio");
+        if matches!(kind, "http" | "sse" | "ws") {
+            let url = json_str(spec, "url");
+            if url.is_empty() {
+                errors.push(format!("claude/{name}：{kind} 型缺 url，跳过"));
+            } else if spec.get("headers").and_then(Value::as_object).is_some_and(|h| !h.is_empty()) {
+                errors.push(format!("claude/{name}：带自定义 headers 的 {kind} 暂不支持导入，跳过"));
+            } else {
+                out.push(ExternalServer {
+                    source: "claude",
+                    name: name.clone(),
+                    transport: "http".into(),
+                    command: String::new(),
+                    args: Vec::new(),
+                    url,
+                    env: HashMap::new(),
+                });
+            }
+        } else {
+            let command = json_str(spec, "command");
+            if command.is_empty() {
+                errors.push(format!("claude/{name}：stdio 型缺 command，跳过"));
+                continue;
+            }
+            out.push(ExternalServer {
+                source: "claude",
+                name: name.clone(),
+                transport: "stdio".into(),
+                command,
+                args: json_strs(spec, "args"),
+                url: String::new(),
+                env: json_env(spec, "env"),
+            });
+        }
+    }
+    (out, errors)
+}
+
+/// ~/.codex/config.toml 的 mcp_servers 段：command/args/env（[mcp_servers.<name>.env] 表）或 url
+fn scan_codex(path: &std::path::Path) -> (Vec<ExternalServer>, Vec<String>) {
+    let mut out = Vec::new();
+    let mut errors = Vec::new();
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return (out, errors);
+    };
+    let Ok(v) = toml::from_str::<toml::Value>(&text) else {
+        errors.push("codex：~/.codex/config.toml 不是合法 TOML，跳过".into());
+        return (out, errors);
+    };
+    let Some(map) = v.get("mcp_servers").and_then(|t| t.as_table()) else {
+        return (out, errors);
+    };
+    for (name, spec) in map {
+        let url = spec.get("url").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
+        let command = spec.get("command").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
+        if !url.is_empty() {
+            out.push(ExternalServer {
+                source: "codex",
+                name: name.clone(),
+                transport: "http".into(),
+                command: String::new(),
+                args: Vec::new(),
+                url,
+                env: HashMap::new(),
+            });
+        } else if !command.is_empty() {
+            let args = spec
+                .get("args")
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str()).map(String::from).collect())
+                .unwrap_or_default();
+            let env = spec
+                .get("env")
+                .and_then(|v| v.as_table())
+                .map(|t| t.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect())
+                .unwrap_or_default();
+            out.push(ExternalServer { source: "codex", name: name.clone(), transport: "stdio".into(), command, args, url: String::new(), env });
+        } else {
+            errors.push(format!("codex/{name}：缺 command / url，跳过"));
+        }
+    }
+    (out, errors)
+}
+
+/// 外部 MCP 配置扫描（Owner 裁定①）：读 ~/.claude.json + ~/.codex/config.toml → 候选列表
+pub fn scan_external_dir(user: &std::path::Path) -> McpScan {
+    let mut out = McpScan::default();
+    type Parse = fn(&std::path::Path) -> (Vec<ExternalServer>, Vec<String>);
+    let sources: [(std::path::PathBuf, Parse); 2] = [
+        (user.join(".claude.json"), scan_claude),
+        (user.join(".codex").join("config.toml"), scan_codex),
+    ];
+    for (path, parse) in sources {
+        let (mut found, mut errs) = parse(&path);
+        out.errors.append(&mut errs);
+        out.candidates.extend(found.drain(..).map(|s| McpCandidate {
+            source: s.source.into(),
+            name: s.name,
+            transport: s.transport,
+            command: s.command,
+            args: s.args,
+            url: s.url,
+        }));
+    }
+    out
+}
+
+/// 导入一条外部 Server（T-129 ②）：重读源配置取 env（凭据不经过前端，落盘走既有加密面）。
+/// 同名已存在 = 更新连接参数与 env，保留本地授权（allowed_tools/tool_hashes）与启停；
+/// 首次导入停用（连接会拉起外部进程，由用户逐个开启）。返回落盘后的配置。
+pub fn import_into_settings(user: &std::path::Path, settings: &mut McpSettings, source: &str, name: &str) -> Res<McpServerConfig> {
+    type Parse = fn(&std::path::Path) -> (Vec<ExternalServer>, Vec<String>);
+    let (path, parse): (std::path::PathBuf, Parse) = match source {
+        "claude" => (user.join(".claude.json"), scan_claude),
+        "codex" => (user.join(".codex").join("config.toml"), scan_codex),
+        other => return Err(format!("未知外部配置源：{other}（仅支持 claude / codex）")),
+    };
+    let (found, _) = parse(&path);
+    let s = found.into_iter().find(|s| s.name == name).ok_or_else(|| format!("外部配置里找不到「{name}」（{source}）"))?;
+    let mut cfg = McpServerConfig {
+        name: s.name,
+        transport: s.transport,
+        command: s.command,
+        args: s.args,
+        url: s.url,
+        env: s.env,
+        ..McpServerConfig::default()
+    }
+    .sanitize();
+    cfg.validate()?;
+    if let Some(existing) = settings.servers.iter_mut().find(|s| s.name == cfg.name) {
+        cfg.enabled = existing.enabled;
+        cfg.allowed_tools = std::mem::take(&mut existing.allowed_tools);
+        cfg.tool_hashes = std::mem::take(&mut existing.tool_hashes);
+        *existing = cfg.clone();
+    } else {
+        settings.upsert(cfg.clone());
+    }
+    Ok(cfg)
+}
+
 // ---------- Tauri 命令 ----------
 
 fn hub_of(handle: &tauri::AppHandle) -> Res<tauri::State<'_, Arc<Hub>>> {

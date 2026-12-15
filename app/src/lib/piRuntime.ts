@@ -106,8 +106,11 @@ function relayFetch(state: { error: string | null }, baseUrl: string, profile: s
       resolveHead = resolve
       rejectHead = reject
     })
+    // 中继中途失败要能 error 掉流（T-136①）：controller 从 start 闭包里取不到，挂到外层
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
+        streamController = controller
         channel.onmessage = event => {
           if (event.type === 'status') {
             if (event.error) state.error = event.error
@@ -130,9 +133,15 @@ function relayFetch(state: { error: string | null }, baseUrl: string, profile: s
     const done = invoke('ai_relay', { profile, path, body: payload, streamKey, onEvent: channel }).catch(
       (e: unknown) => {
         // 传输失败 / 离线拦截 / 取消：Rust 返回的已是分类好的中文文案，记下来给错误事件用；
-        // 头未到则在此暴露，流中途则打断读取
+        // 头未到则在此暴露；流中途则 error 掉 ReadableStream——不 error 消费端读不到结束，
+        // 对话会永久挂起无提示（T-136①）
         state.error = state.error ?? (e instanceof Error ? e.message : String(e))
         rejectHead(e instanceof Error ? e : new Error(String(e)))
+        try {
+          streamController?.error(e instanceof Error ? e : new Error(String(e)))
+        } catch {
+          // 流已关闭/已 error：吞掉防二次异常
+        }
         throw e
       },
     )

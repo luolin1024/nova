@@ -7,13 +7,19 @@ import {
   EVENT_TYPE_LABELS,
   NODE_TYPES,
   TRIGGER_LABELS,
+  buildCardDefinition,
   buildDefinition,
+  cardToDraft,
   defToDraft,
+  isCardTask,
   isLinear,
+  newTaskDraft,
   nodeChain,
   nodeFields,
   nodeLabel,
   parseDomains,
+  repeatSummary,
+  scheduleExprOf,
   triggerText,
   webhookCurl,
   webhookUrl,
@@ -165,4 +171,95 @@ test('T-58 Webhook 调用面：URL 固定路径、token 走请求头不进 URL',
   assert.ok(cmd.includes("-X POST http://127.0.0.1:53112/automation/webhook"), cmd)
   assert.ok(cmd.includes("-H 'x-nova-token: wht-1'"), cmd)
   assert.ok(!cmd.includes('token='), 'token 不走查询串')
+})
+// ---------- T-130① 卡片式定时任务 ----------
+
+test('scheduleExprOf：三预设落既有 interval / cron，不做 cron 语法输入', () => {
+  assert.equal(scheduleExprOf({ repeat: 'daily', weekdays: [], intervalValue: 30, intervalUnit: 'm', time: '09:00' }), '0 9 * * *')
+  assert.equal(scheduleExprOf({ repeat: 'daily', weekdays: [], intervalValue: 30, intervalUnit: 'm', time: '7:05' }), '5 7 * * *')
+  assert.equal(scheduleExprOf({ repeat: 'weekly', weekdays: [1, 5], intervalValue: 30, intervalUnit: 'm', time: '09:00' }), '0 9 * * 1,5')
+  assert.equal(scheduleExprOf({ repeat: 'weekly', weekdays: [7, 0], intervalValue: 30, intervalUnit: 'm', time: '09:00' }), '0 9 * * 0', '周日 7 归 0')
+  assert.equal(scheduleExprOf({ repeat: 'weekly', weekdays: [], intervalValue: 30, intervalUnit: 'm', time: '09:00' }), '0 9 * * 1', '空选回落周一')
+  assert.equal(scheduleExprOf({ repeat: 'interval', weekdays: [], intervalValue: 30, intervalUnit: 'm', time: '' }), '30m')
+  assert.equal(scheduleExprOf({ repeat: 'interval', weekdays: [], intervalValue: 0, intervalUnit: 'h', time: '' }), '1h', '非法数值回落 1')
+})
+
+test('buildCardDefinition / cardToDraft 对称；产物目录授权与思考强度仅 nova-pi', () => {
+  // null = 设置无默认运行时 → 卡片默认 nova-pi
+  const draft = newTaskDraft(null, 'mid')
+  draft.name = 'AI 市场资讯'
+  draft.goal = '拉取今天的 AI 市场资讯，整理成一篇笔记'
+  draft.repeat = 'daily'
+  draft.time = '09:00'
+  const def = buildCardDefinition(draft)
+  assert.equal(def.trigger.type, 'schedule')
+  assert.equal(def.trigger.schedule, '0 9 * * *')
+  assert.deepEqual(
+    def.nodes.map(n => [n.type, n.next]),
+    [
+      ['schedule_trigger', 'a1'],
+      ['agent_execute', ''],
+    ],
+  )
+  assert.equal(def.nodes[1]!.params.goal, draft.goal)
+  assert.equal(def.nodes[1]!.params.runtime, 'pi-sdk', '设置无默认 → nova-pi')
+  assert.equal(def.nodes[1]!.params.thinking, 'mid', '默认思考强度取活跃模型条目')
+  assert.equal(def.nodes[1]!.params.output_dir, '自动化/AI 市场资讯')
+  assert.equal(def.nodes[1]!.params.notify, true)
+
+  // 外部 agent：不写 thinking（CLI 自管）
+  const cli = buildCardDefinition({ ...draft, runtime: 'codex', thinking: 'high' })
+  assert.equal('thinking' in cli.nodes[1]!.params, false)
+  assert.equal(cli.nodes[1]!.params.runtime, 'codex')
+
+  // 任务名敌对字符 → 产物目录单层
+  const hostile = buildCardDefinition({ ...draft, name: 'a/b:*c' })
+  assert.equal(hostile.nodes[1]!.params.output_dir, '自动化/a b c')
+
+  // 编辑卡还原 ↔ 重建对称（notify=false 与周选保留）
+  const back = cardToDraft('AI 市场资讯', def, null, 'off')
+  assert.equal(back.runtime, 'pi-sdk')
+  assert.equal(back.thinking, 'mid')
+  assert.equal(back.repeat, 'daily')
+  assert.equal(back.time, '09:00')
+  assert.equal(back.notify, true)
+  const weekly = buildCardDefinition({ ...draft, repeat: 'weekly', weekdays: [3, 6, 7], notify: false })
+  const backWeekly = cardToDraft('AI 市场资讯', weekly, null, 'off')
+  assert.deepEqual(backWeekly.weekdays, [0, 3, 6], '周日 7 归 0（canonical 升序）')
+  assert.equal(backWeekly.notify, false)
+})
+
+test('isCardTask：卡片形状放行，编排/分支/异形调度走高级入口', () => {
+  const card = buildCardDefinition(newTaskDraft(null, 'off'))
+  assert.equal(isCardTask(card), true)
+  assert.equal(isCardTask(null), false)
+  // 分支/回环定义不进卡片
+  const branch: WorkflowDefinition = {
+    trigger: { type: 'schedule', schedule: '0 9 * * *' },
+    nodes: [
+      { id: 's1', type: 'schedule_trigger', params: {}, retry: { max_attempts: 1 }, next: 'a1', next_false: 'a2' },
+      { id: 'a1', type: 'agent_execute', params: { goal: 'g' }, retry: { max_attempts: 1 }, next: '' },
+      { id: 'a2', type: 'save_knowledge', params: {}, retry: { max_attempts: 1 }, next: '' },
+    ],
+  }
+  assert.equal(isCardTask(branch), false)
+  // 卡片形状但调度表达式超出三预设（*/5 步长 cron）→ 高级入口
+  const exotic: WorkflowDefinition = {
+    trigger: { type: 'schedule', schedule: '*/5 * * * *' },
+    nodes: [
+      { id: 's1', type: 'schedule_trigger', params: {}, retry: { max_attempts: 1 }, next: 'a1' },
+      { id: 'a1', type: 'agent_execute', params: { goal: 'g' }, retry: { max_attempts: 1 }, next: '' },
+    ],
+  }
+  assert.equal(isCardTask(exotic), false)
+})
+
+test('repeatSummary：卡片可读的重复规则摘要', () => {
+  assert.equal(repeatSummary('0 9 * * *'), '每天 09:00')
+  assert.equal(repeatSummary('30 7 * * 1,3,5'), '每周一、周三、周五 07:30')
+  assert.equal(repeatSummary('0 9 * * 0'), '每周日 09:00')
+  assert.equal(repeatSummary('30m'), '每 30 分钟')
+  assert.equal(repeatSummary('2h'), '每 2 小时')
+  assert.equal(repeatSummary('1d'), '每 1 天')
+  assert.equal(repeatSummary('*/5 * * * *'), '定时：*/5 * * * *', '超出口径原样显示')
 })

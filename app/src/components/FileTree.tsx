@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { backend, type TreeNode } from '../lib/backend'
+import { backend, MIN_LIBRARY_NOTES, type TreeNode } from '../lib/backend'
 import { addCitation, cls, createDirIn, getState, toast } from '../lib/store'
 import { decodeBlockDrag, BLOCK_MIME } from '../lib/blockDnd'
 import { DeleteDialog } from './DeleteDialog'
@@ -7,6 +7,7 @@ import { FloatCard } from './FloatCard'
 import { SharePanel } from './SharePanel'
 import { clampMenuPos, menuItemsFor, type FileMenuAction, type FileMenuItem } from '../lib/contextMenu'
 import { rankDirs } from '../lib/noteMatch'
+import { AiSuggestBody, useAiSuggest } from './LocationSuggest'
 import { DIR_CHEVRON_PATH, dirArrowClass } from '../lib/treeArrow'
 import { attachKids, ancestorDirs, collectDirs, countKind, flatten, moveTargets, reachableDirs, shiftRange, type LazyKids } from '../lib/lazyTree'
 
@@ -56,12 +57,15 @@ const dirname = (path: string) => path.split('/').slice(0, -1).join('/')
  * 取消（FloatCard 原语）。数据面 = 已载树 + 后台翻目录游标补全（collectDirs：铁律无全量端点）。
  */
 function MoveDialog({
+  root,
   tree,
   movingPaths,
   loadDir,
   onPick,
   onClose,
 }: {
+  /** 库根（W4Rec）：AI 推荐位置的检索键 */
+  root: string
   tree: TreeNode[]
   /** 被移动对象（批量选区 = 多路径）：目标清单排除它们与它们的子树 */
   movingPaths: string[]
@@ -73,6 +77,11 @@ function MoveDialog({
   const [dirs, setDirs] = useState<string[]>(() => moveTargets(tree, movingPaths).map(d => d.path))
   const [q, setQ] = useState(() => dirname(movingPaths[0]))
   const [idx, setIdx] = useState(0)
+  // AI 推荐位置（W4Rec）：点按钮才出建议卡，不自动改输入框；信号 = 被移动笔记标题
+  const [aiOpen, setAiOpen] = useState(false)
+  const movedTitle = movingPaths.length === 1 ? stem(movingPaths[0].split('/').pop() ?? '') : undefined
+  const [ai, retryAi] = useAiSuggest(aiOpen, root, movedTitle)
+  const canAi = getState().metas.length >= MIN_LIBRARY_NOTES
   const inputRef = useRef<HTMLInputElement>(null)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -142,6 +151,23 @@ function MoveDialog({
             onChange={e => setQ(e.target.value)}
             className="mb-1.5 h-8 w-full rounded-xs border border-line bg-paper px-2 text-body text-ink outline-none placeholder:text-faint focus:border-accent"
           />
+          {canAi &&
+            (aiOpen ? (
+              <div className="mb-1.5">
+                <AiSuggestBody
+                  st={ai}
+                  onPick={d => {
+                    setAiOpen(false)
+                    setQ(d)
+                  }}
+                  onRetry={retryAi}
+                />
+              </div>
+            ) : (
+              <button type="button" onClick={() => setAiOpen(true)} className="mb-1.5 text-caption text-faint hover:text-ink">
+                AI 推荐位置
+              </button>
+            ))}
           {cands.map((d, i) => (
             <button
               key={d || '(root)'}
@@ -969,6 +995,7 @@ export const FileTree = memo(function FileTree({
       )}
       {moving !== null && (
         <MoveDialog
+          root={root}
           tree={view}
           movingPaths={moving}
           loadDir={loadDir}

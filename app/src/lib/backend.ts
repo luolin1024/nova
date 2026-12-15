@@ -6,8 +6,11 @@ import type { Entitlements } from './account'
 import { computeInfo, parseDemo } from './links'
 import { revealTarget } from './reveal'
 import type { McpConfirmEvent, McpServerConfig, McpServerView } from './mcp'
+import type { McpScan } from './generated/McpScan'
 import type { PluginInfo, PluginManifest } from './plugins/manifest'
 import type { SkillsList } from './skills'
+import type { SkillsImported } from './generated/SkillsImported'
+import type { SkillsScan } from './generated/SkillsScan'
 import type { CloudPullResponse, CloudPushResponse, CloudPushRevision, CloudStateResponse } from './sync/cloud'
 import type { ShareStatusResp } from './share'
 import type { WebAnnoList, WebTabState } from './web'
@@ -20,6 +23,15 @@ export const isTauri = '__TAURI_INTERNALS__' in window
 /** 清单项（与 index.rs 的 NoteMeta 对应；ts-rs 生成，勿手改） */
 import type { NoteMeta } from './generated/NoteMeta'
 export type { NoteMeta }
+
+/** AI 推荐存放位置（W4Rec）：dir = '' 表库根；reasons 恰好两条可读理由 */
+export interface LocationSuggest {
+  dir: string
+  reasons: string[]
+}
+
+/** 库内不足此数不出 AI 位置建议（入口隐藏）：与 Rust recommend::MIN_LIBRARY_NOTES 同口径 */
+export const MIN_LIBRARY_NOTES = 10
 
 export interface NoteRef {
   path: string
@@ -1578,6 +1590,11 @@ export const backend = {
     if (!isTauri) return Promise.resolve([])
     return invoke('ai_retrieve_authed', { root, query, k: k ?? 8 })
   },
+  /** AI 推荐存放位置（W4Rec）：本地向量检索相似笔记 → 目录聚合；null = 库太小/无信号（与 Rust recommend::MIN_LIBRARY_NOTES 同口径） */
+  recommendLocation(root: string, title?: string, contentHint?: string, exclude?: string): Promise<LocationSuggest | null> {
+    if (!isTauri) return Promise.resolve(null)
+    return invoke<LocationSuggest | null>('recommend_location', { root, title, contentHint, exclude })
+  },
   /**
    * 流式对话 / 写作。chat 先检索知识库再回答并给出引用，返回它所属的会话 id；
    * write 用于总结、改写、扩写，不检索、不落库。取消后已经收到的内容保留。
@@ -1945,6 +1962,22 @@ export const backend = {
   automationEventReplay(root: string, eventId: string): Promise<string[]> {
     return invoke<string[]>('automation_event_replay', { root, eventId })
   },
+  /** T-130① 补跑待决清单（视图挂载恢复提示卡）：待决任务 + 名称 */
+  automationCatchupPending(root: string): Promise<{ workflow_id: string; name: string }[]> {
+    return invoke<{ workflow_id: string; name: string }[]>('automation_catchup_pending', { root })
+  },
+  /** T-130① 补跑一次（提示卡按钮）：摘待决 + 为目标任务补一条 schedule 运行（登记即转后台执行） */
+  automationCatchupRun(root: string, workflowId: string): Promise<string[]> {
+    return invoke<string[]>('automation_catchup_run', { root, workflowId })
+  },
+  /** T-130① 跳过错过的一次到期：摘待决 + 锚点前移（落一条已取消的 schedule 运行） */
+  automationCatchupSkip(root: string, workflowId: string): Promise<true> {
+    return invoke<true>('automation_catchup_skip', { root, workflowId })
+  },
+  /** T-130① nova-pi 派发轮的回传（渲染层 pi 工具环跑完 automation 派发的一轮） */
+  automationAgentComplete(id: string, ok: boolean, output: string, error: string): Promise<{ resolved: boolean }> {
+    return invoke<{ resolved: boolean }>('automation_agent_complete', { id, ok, output, error })
+  },
 
   aiConversations(root: string): Promise<ConversationInfo[]> {
     if (!isTauri) return Promise.resolve([])
@@ -2281,6 +2314,19 @@ export const backend = {
     return invoke<McpSummary>('mcp_status')
   },
 
+  // ---------- MCP 商店（T-129）：外部配置扫描 + 一键导入（凭据 Rust 端直读，不回显明文） ----------
+
+  /** 外部 MCP 配置扫描（~/.claude.json 的 mcpServers + ~/.codex/config.toml 的 mcp_servers） */
+  mcpScanExternal(): Promise<McpScan> {
+    if (!isTauri) return Promise.resolve({ candidates: [], errors: [] })
+    return invoke<McpScan>('mcp_scan_external')
+  },
+  /** 导入一条（同名已存在 = 更新连接参数，保留本地授权与启停）；返回刷新后的 Server 列表 */
+  mcpImportExternal(source: string, name: string): Promise<McpServerView[]> {
+    if (!isTauri) return Promise.reject(new Error('MCP 导入需要桌面版'))
+    return invoke<McpServerView[]>('mcp_import_external', { source, name })
+  },
+
   // ---------- Skills 本地技能（N3b / 14 号 §9 + ADR-052）：文件夹导入、启停、删除 ----------
 
   /** 来源选择对话框：文件夹（含 SKILL.md 与 manifest.json） */
@@ -2347,6 +2393,19 @@ export const backend = {
   skillsNewerVersion(root: string, id: string): Promise<boolean> {
     if (!isTauri) return Promise.resolve(false)
     return invoke<boolean>('skills_newer_version', { root, id })
+  },
+
+  // ---------- 技能商店（T-129）：外部技能目录扫描 + 一键导入 ----------
+
+  /** 外部技能扫描（~/.claude/skills、~/.agents/skills、~/.codex/skills；候选不含正文） */
+  skillsScanExternal(): Promise<SkillsScan> {
+    if (!isTauri) return Promise.resolve({ candidates: [], errors: [] })
+    return invoke<SkillsScan>('skills_scan_external')
+  },
+  /** 批量导入（单导传一项）：重复导入 = 整目录覆盖更新；返回新导入 id 与逐条失败文案 */
+  skillsImport(paths: string[]): Promise<SkillsImported> {
+    if (!isTauri) return Promise.resolve({ imported: [], errors: [] })
+    return invoke<SkillsImported>('skills_import', { paths })
   },
 
   // ---------- 回收站（B11）：.trash 的列出 / 恢复 / 彻底删除 / 清空 ----------
@@ -2540,6 +2599,18 @@ export function onSkillsChanged(handler: () => void): Promise<UnlistenFn> {
 export function onAutomationEvent(handler: (payload: { root: string; type?: string }) => void): Promise<UnlistenFn> {
   if (!isTauri) return Promise.resolve(() => {})
   return listen<{ root: string; type?: string }>('automation-event', event => handler(event.payload))
+}
+/** T-130① 补跑提示卡（`automation-catchup`：启动扫描发现应用关闭期间错过的定时任务） */
+export function onAutomationCatchup(handler: (payload: { root: string; workflow_id: string; name: string }) => void): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {})
+  return listen<{ root: string; workflow_id: string; name: string }>('automation-catchup', event => handler(event.payload))
+}
+
+/** T-130① nova-pi 派发请求（`workflow-agent-request`：automation 的 agent_execute 节点交
+ * 前端 piRuntime 工具环执行一轮；automationAgent.ts 的全局驱动据此接活） */
+export function onAutomationAgentRequest(handler: (payload: { id: string; root: string; goal: string; thinking?: string }) => void): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {})
+  return listen<{ id: string; root: string; goal: string; thinking?: string }>('workflow-agent-request', event => handler(event.payload))
 }
 
 /** Agent 任务事件（`agent-task`：步骤流 + 终态收口），派活运行卡据此实时推进 */

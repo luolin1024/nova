@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   backend,
+  onAutomationCatchup,
   onAutomationEvent,
+  type AgentFound,
+  type AiStatus,
+  type AppSettings,
   type AutomationEventView,
   type NodeLogView,
   type WorkflowRunView,
@@ -10,28 +14,37 @@ import {
 } from '../../lib/backend'
 import {
   EVENT_TYPE_LABELS,
+  NOVA_PI_RUNTIME,
   NODE_STATE_LABELS,
   NODE_TYPES,
   RUN_STATE_LABELS,
+  THINKING_LEVELS,
   TRIGGER_LABELS,
+  WEEKDAY_LABELS,
+  buildCardDefinition,
   buildDefinition,
+  cardToDraft,
   defToDraft,
+  isCardTask,
   isLinear,
+  newTaskDraft,
   nodeChain,
   nodeFields,
   nodeLabel,
   parseDomains,
+  repeatSummary,
   triggerText,
   webhookCurl,
   type NodeDraft,
+  type TaskCardDraft,
   type WorkflowDraft,
 } from '../../lib/automation'
 import { enabledSkills } from '../../lib/skills'
 import { cls, toast } from '../../lib/store'
 
-/** 工作流视图（原自动化视图，T-111 统一引擎）：工作流列表（新建/编辑/启停/删除）+ 节点编辑器
- * （原有动作 + skill_step / mcp_tool / script 三类新节点表单）+ 执行历史 + 待审批入口。
- * 定义校验 / 状态机 / 事件去重全在 Rust（automation.rs），这里只读表与提交。 */
+/** 自动化视图（T-130①，原「工作流」视图）：默认 = 卡片式定时任务（列表 + 新建/编辑卡 + 运行历史 +
+ * 补跑提示卡）；步骤编排编辑器与全量工作流/执行/触发历史收进「高级」。定义校验 / 状态机 / 事件去重
+ * 全在 Rust（automation.rs），这里只读表与提交。 */
 
 interface Props {
   root: string
@@ -126,6 +139,177 @@ function DomainChips({ value, onChange }: { value: string; onChange(v: string): 
       <button type="button" onClick={add} disabled={!draft.trim()} className="rounded-sm border border-line px-1.5 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink disabled:opacity-45">
         添加
       </button>
+    </div>
+  )
+}
+
+/** 执行智能体选项：nova-pi（恒可用）+ 已扫描且启用的系统 agent（omp 待接入禁选） */
+function agentOptions(agents: AgentFound[], enabled: string[]): { id: string; name: string; disabled?: boolean }[] {
+  const on = new Set(enabled)
+  return [{ id: NOVA_PI_RUNTIME, name: 'nova-pi' }, ...agents.filter(a => on.has(a.id)).map(a => ({ id: a.id, name: a.name, disabled: a.id === 'omp' }))]
+}
+
+/** 执行智能体的展示名（卡片徽标与下拉共用；未知 id 原样显示） */
+function agentName(id: string, agents: AgentFound[]): string {
+  return id === NOVA_PI_RUNTIME ? 'nova-pi' : (agents.find(a => a.id === id)?.name ?? id)
+}
+
+/** 任务卡表单（T-130①）：描述 / 重复规则（每天 / 每周 / 自定义间隔）/ 执行时间 / 通知开关 /
+ * 执行智能体 / 思考强度（仅 nova-pi）。initial 传入 = 编辑既有卡片任务（保存走 workflowPatch），
+ * 缺省 = 新建（workflowCreate）。落库形状 = schedule_trigger → agent_execute 双节点线性链 */
+function TaskCardForm({
+  root,
+  agents,
+  enabled,
+  defaultRuntime,
+  defaultThinking,
+  initial,
+  onDone,
+}: {
+  root: string
+  agents: AgentFound[]
+  enabled: string[]
+  defaultRuntime: string | null | undefined
+  defaultThinking: string
+  initial?: WorkflowView
+  onDone(): void
+}) {
+  const [draft, setDraft] = useState<TaskCardDraft>(() =>
+    initial?.definition && isCardTask(initial.definition)
+      ? cardToDraft(initial.name, initial.definition, defaultRuntime, defaultThinking)
+      : newTaskDraft(defaultRuntime, defaultThinking),
+  )
+  const patch = (p: Partial<TaskCardDraft>) => setDraft(d => ({ ...d, ...p }))
+  const save = () => {
+    if (!draft.name.trim()) {
+      toast('任务名不能为空')
+      return
+    }
+    if (!draft.goal.trim()) {
+      toast('任务描述不能为空：写下要智能体做什么')
+      return
+    }
+    if (draft.repeat === 'weekly' && draft.weekdays.length === 0) {
+      toast('每周重复至少选一个星期')
+      return
+    }
+    const definition = buildCardDefinition(draft)
+    const fail = (e: unknown) => toast(e instanceof Error ? e.message : String(e))
+    const p = initial
+      ? backend.workflowPatch(root, initial.id, { name: draft.name.trim(), definition })
+      : backend.workflowCreate(root, draft.name.trim(), definition)
+    void p.then(onDone).catch(fail)
+  }
+  const isPi = draft.runtime === NOVA_PI_RUNTIME
+  return (
+    <div className="mb-4 rounded-md border border-line bg-panel p-3" aria-label={initial ? '编辑任务' : '新建任务'}>
+      <div className="mb-2 flex gap-2">
+        <h3 className="self-center text-label font-semibold text-faint">{initial ? '编辑任务' : '新建任务'}</h3>
+        <button type="button" onClick={onDone} className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink">
+          取消
+        </button>
+      </div>
+      <div className="mb-2 flex gap-2">
+        <input
+          value={draft.name}
+          aria-label="任务名"
+          placeholder="任务名…"
+          onChange={e => patch({ name: e.target.value })}
+          className={cls('min-w-0 flex-1', inputCls)}
+        />
+        <select value={draft.runtime} aria-label="执行智能体" onChange={e => patch({ runtime: e.target.value })} className={inputCls}>
+          {agentOptions(agents, enabled).map(a => (
+            <option key={a.id} value={a.id} disabled={a.disabled}>
+              {a.name}
+              {a.id === NOVA_PI_RUNTIME ? '（本地模型 / BYOK）' : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+      <textarea
+        rows={2}
+        value={draft.goal}
+        aria-label="任务描述"
+        placeholder="任务描述：给智能体的指令，如「拉取今天的 AI 市场资讯，整理成一篇笔记」"
+        onChange={e => patch({ goal: e.target.value })}
+        className={cls('mb-2 w-full', inputCls)}
+      />
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <label className="flex items-center gap-1 text-small text-muted">
+          重复
+          <select value={draft.repeat} aria-label="重复规则" onChange={e => patch({ repeat: e.target.value as TaskCardDraft['repeat'] })} className={inputCls}>
+            <option value="daily">每天</option>
+            <option value="weekly">每周</option>
+            <option value="interval">自定义间隔</option>
+          </select>
+        </label>
+        {draft.repeat === 'weekly' && (
+          <span className="flex items-center gap-1" aria-label="选择星期">
+            {WEEKDAY_LABELS.map((label, d) => (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={draft.weekdays.includes(d)}
+                onClick={() => patch({ weekdays: draft.weekdays.includes(d) ? draft.weekdays.filter(x => x !== d) : [...draft.weekdays, d] })}
+                className={cls(
+                  'rounded-sm border px-1.5 py-0.5 text-caption',
+                  draft.weekdays.includes(d) ? 'border-accent bg-accent-soft text-accent-ink' : 'border-line text-muted hover:border-accent hover:text-accent-ink',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
+        )}
+        {draft.repeat === 'interval' && (
+          <label className="flex items-center gap-1 text-small text-muted">
+            每
+            <input
+              type="number"
+              min={1}
+              value={draft.intervalValue}
+              aria-label="间隔数值"
+              onChange={e => patch({ intervalValue: Math.max(1, Number(e.target.value) || 1) })}
+              className="w-14 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
+            />
+            <select value={draft.intervalUnit} aria-label="间隔单位" onChange={e => patch({ intervalUnit: e.target.value as TaskCardDraft['intervalUnit'] })} className={inputCls}>
+              <option value="m">分钟</option>
+              <option value="h">小时</option>
+              <option value="d">天</option>
+            </select>
+          </label>
+        )}
+        {draft.repeat !== 'interval' && (
+          <label className="flex items-center gap-1 text-small text-muted">
+            执行时间
+            <input type="time" value={draft.time} aria-label="执行时间" onChange={e => patch({ time: e.target.value })} className={inputCls} />
+          </label>
+        )}
+        {isPi && (
+          <label className="flex items-center gap-1 text-small text-muted">
+            思考强度
+            <select value={draft.thinking} aria-label="思考强度" onChange={e => patch({ thinking: e.target.value as TaskCardDraft['thinking'] })} className={inputCls}>
+              {THINKING_LEVELS.map(t => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="flex items-center gap-1.5 text-small text-muted">
+          <input type="checkbox" checked={draft.notify} aria-label="完成时系统通知" onChange={e => patch({ notify: e.target.checked })} />
+          完成时系统通知
+        </label>
+      </div>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={save} className="rounded-sm border border-accent px-2.5 py-1 text-small font-medium text-accent-ink hover:bg-accent-soft">
+          {initial ? '保存任务' : '创建任务'}
+        </button>
+        <span className="text-caption text-faint">
+          到期由智能体执行，产物写成 自动化/{draft.name.trim() || '<任务名>'}/&lt;日期&gt;.md
+        </span>
+      </div>
     </div>
   )
 }
@@ -380,6 +564,14 @@ export function AutomationView({ root }: Props) {
   const [workflows, setWorkflows] = useState<WorkflowView[] | null>(null)
   const [runs, setRuns] = useState<WorkflowRunView[] | null>(null)
   const [events, setEvents] = useState<AutomationEventView[] | null>(null)
+  // T-130① 卡片任务：新建/编辑卡 + 卡片运行历史展开 + 补跑提示卡
+  const [taskCreating, setTaskCreating] = useState(false)
+  const [cardEditing, setCardEditing] = useState<WorkflowView | null>(null)
+  const [advanced, setAdvanced] = useState(false)
+  const [openCardRuns, setOpenCardRuns] = useState<string | null>(null)
+  const [catchups, setCatchups] = useState<{ root: string; workflow_id: string; name: string }[]>([])
+  const [settings, setSettings] = useState<AppSettings | null>(null)
+  const [ai, setAi] = useState<AiStatus | null>(null)
   const [creating, setCreating] = useState(false)
   // T-111：编辑既有工作流（线性定义才开放表单；分支/回环定义走 API 维护）
   const [editing, setEditing] = useState<WorkflowView | null>(null)
@@ -399,14 +591,33 @@ export function AutomationView({ root }: Props) {
         if (alive) setHookUrl(i.url)
       })
       .catch(() => {})
+    // 任务卡的默认值（执行智能体 = 设置默认运行时；思考强度 = 活跃模型条目 thinking）
+    void backend.getSettings().then(s => alive && setSettings(s)).catch(() => {})
+    void backend.aiStatus().then(a => alive && setAi(a)).catch(() => {})
     return () => {
       alive = false
     }
   }, [])
 
+  const cardTasks = useMemo(() => (workflows ?? []).filter(w => isCardTask(w.definition)), [workflows])
+  // 高级列表只列编排工作流：卡片任务只在上面卡片列表表示，不再同名双现（UIUX P2-2）
+  const advancedWorkflows = useMemo(() => (workflows ?? []).filter(w => !isCardTask(w.definition)), [workflows])
+  const agentRows = settings?.agents_found ?? []
+  const defaultThinking = ai?.profiles.find(p => p.id === ai?.active_profile_id)?.thinking ?? 'off'
+
   const refresh = useCallback(() => setTick(t => t + 1), [])
   useEffect(() => {
     let alive = true
+    // 补跑待决恢复（视图重挂载不丢提示卡；与事件推送合并去重）
+    void backend
+      .automationCatchupPending(root)
+      .then(list =>
+        setCatchups(cur => {
+          const ids = new Set(cur.map(x => x.workflow_id))
+          return [...cur, ...list.filter(x => !ids.has(x.workflow_id)).map(x => ({ root, workflow_id: x.workflow_id, name: x.name }))]
+        }),
+      )
+      .catch(() => {})
     void Promise.allSettled([backend.workflowList(root), backend.workflowRuns(root), backend.automationEvents(root)]).then(([w, r, e]) => {
       if (!alive) return
       const errs: string[] = []
@@ -435,15 +646,24 @@ export function AutomationView({ root }: Props) {
       .catch(() => {})
     let alive = true
     let unlisten: (() => void) | null = null
+    let unlistenCatchup: (() => void) | null = null
     void onAutomationEvent(p => {
       if (alive && (p.root === root || !p.root)) refresh()
     }).then(fn => {
       if (!alive) fn()
       else unlisten = fn
     })
+    // 补跑提示卡（T-130①）：启动扫描发现应用关闭期间错过的到期；同一任务只保留一张卡
+    void onAutomationCatchup(p => {
+      if (alive && (p.root === root || !p.root)) setCatchups(cur => (cur.some(x => x.workflow_id === p.workflow_id) ? cur : [...cur, p]))
+    }).then(fn => {
+      if (!alive) fn()
+      else unlistenCatchup = fn
+    })
     return () => {
       alive = false
       unlisten?.()
+      unlistenCatchup?.()
     }
   }, [root, refresh])
 
@@ -471,17 +691,25 @@ export function AutomationView({ root }: Props) {
   return (
     <div className="mx-auto max-w-measure px-7.5 pb-30 pt-8.5" aria-label="自动化视图">
       <div className="mb-4 flex items-baseline gap-3">
-        <h2 className="text-headline font-semibold text-ink">工作流</h2>
-        {workflows && <span className="text-small text-faint">{workflows.length} 个工作流</span>}
+        <h2 className="text-headline font-semibold text-ink">自动化</h2>
+        {workflows && <span className="text-small text-faint">{cardTasks.length} 个任务</span>}
         <button
           type="button"
           onClick={() => {
-            setEditing(null)
-            setCreating(v => !v)
+            setCardEditing(null)
+            setTaskCreating(v => !v)
           }}
           className="ml-auto rounded-sm border border-line bg-panel px-2.5 py-1 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
         >
-          新建工作流
+          新建任务
+        </button>
+        <button
+          type="button"
+          aria-expanded={advanced}
+          onClick={() => setAdvanced(v => !v)}
+          className="rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+        >
+          {advanced ? '收起高级' : '高级'}
         </button>
       </div>
 
@@ -496,25 +724,179 @@ export function AutomationView({ root }: Props) {
         </div>
       )}
 
-      {creating && (
-        <CreateForm
+      {catchups.length > 0 && (
+        <section className="mb-5" aria-label="补跑提示">
+          <h3 className="mb-2 text-small font-medium text-muted">错过的到期</h3>
+          <ul className="flex flex-col gap-1.5">
+            {catchups.map(c => (
+              <li key={c.workflow_id} className="flex flex-wrap items-center gap-2 rounded-sm border border-warning/40 bg-panel px-3 py-2">
+                <span className="min-w-0 flex-1 text-small text-ink">「{c.name}」在应用关闭期间到期——补跑一次，或跳过等下次。</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    act(
+                      backend
+                        .automationCatchupRun(root, c.workflow_id)
+                        .then(() => setCatchups(cur => cur.filter(x => x.workflow_id !== c.workflow_id))),
+                    )
+                  }
+                  className="rounded-sm border border-accent px-2.5 py-0.5 text-small font-medium text-accent-ink hover:bg-accent-soft"
+                >
+                  补跑一次
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    act(
+                      backend
+                        .automationCatchupSkip(root, c.workflow_id)
+                        .then(() => setCatchups(cur => cur.filter(x => x.workflow_id !== c.workflow_id))),
+                    )
+                  }
+                  className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-danger hover:text-danger"
+                >
+                  跳过
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {taskCreating && (
+        <TaskCardForm
           root={root}
+          agents={agentRows}
+          enabled={settings?.agents_enabled ?? []}
+          defaultRuntime={settings?.agent_default_runtime}
+          defaultThinking={defaultThinking}
           onDone={() => {
-            setCreating(false)
+            setTaskCreating(false)
             refresh()
           }}
         />
       )}
-      {editing && (
-        <CreateForm
+      {cardEditing && (
+        <TaskCardForm
           root={root}
-          initial={editing}
+          agents={agentRows}
+          enabled={settings?.agents_enabled ?? []}
+          defaultRuntime={settings?.agent_default_runtime}
+          defaultThinking={defaultThinking}
+          initial={cardEditing}
           onDone={() => {
-            setEditing(null)
+            setCardEditing(null)
             refresh()
           }}
         />
       )}
+
+      <section className="mb-5" aria-label="自动化任务">
+        <h3 className="mb-2 text-small font-medium text-muted">任务</h3>
+        {!root ? null : workflows === null ? (
+          <p className="text-small text-faint">加载中…</p>
+        ) : cardTasks.length === 0 ? (
+          <p className="text-small text-faint">
+            还没有自动化任务。点「新建任务」，写下要做什么、多久跑一次，智能体会把成果写成 自动化/&lt;任务名&gt;/&lt;日期&gt;.md。
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {cardTasks.map(w => {
+              const params = w.definition?.nodes?.[1]?.params ?? {}
+              const goal = typeof params.goal === 'string' ? params.goal : ''
+              const runtime = typeof params.runtime === 'string' && params.runtime ? params.runtime : 'claude'
+              const cardRunList = (runs ?? []).filter(r => r.workflow_id === w.id)
+              return (
+                <li key={w.id} className="rounded-sm border border-line bg-panel px-3 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={cls('h-1.5 w-1.5 rounded-full', w.enabled ? 'bg-ok' : 'bg-line')} title={w.enabled ? '启用中' : '已停用'} />
+                    <span className="min-w-0 flex-1 truncate text-small font-medium text-ink">{w.name}</span>
+                    <span className="text-caption text-faint">{repeatSummary(w.definition?.trigger?.schedule)}</span>
+                    <span className="rounded-full border border-line bg-paper-deep px-1.5 py-0.5 text-caption text-muted">{agentName(runtime, agentRows)}</span>
+                    <button
+                      type="button"
+                      onClick={() => act(backend.workflowPatch(root, w.id, { enabled: !w.enabled }))}
+                      className={cls('rounded-sm border px-2.5 py-0.5 text-small', w.enabled ? 'border-line text-muted hover:border-danger hover:text-danger' : 'border-accent text-accent-ink hover:bg-accent-soft')}
+                    >
+                      {w.enabled ? '停用' : '启用'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTaskCreating(false)
+                        setCardEditing(w)
+                      }}
+                      className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+                    >
+                      编辑
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeWorkflow(w)}
+                      className={cls('rounded-sm border px-2.5 py-0.5 text-small', confirmRemove === w.id ? 'border-danger font-medium text-danger' : 'border-line text-muted hover:border-danger hover:text-danger')}
+                    >
+                      {confirmRemove === w.id ? '再点一次确认删除' : '删除'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOpenCardRuns(cur => (cur === w.id ? null : w.id))}
+                      className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+                    >
+                      运行历史
+                    </button>
+                  </div>
+                  {goal && (
+                    <p className="mt-1 text-caption text-faint" title={goal}>
+                      {goal}
+                    </p>
+                  )}
+                  {openCardRuns === w.id && (
+                    <ul className="mt-2 flex flex-col gap-1 border-t border-line-soft pt-2" aria-label="任务运行历史">
+                      {cardRunList.length === 0 ? (
+                        <li className="text-caption text-faint">还没有运行记录。到期自动跑，或等下一次调度。</li>
+                      ) : (
+                        cardRunList.slice(0, 20).map(r => (
+                          <li key={r.id} className="flex flex-wrap items-center gap-2 text-caption">
+                            <StateChip state={r.state} />
+                            <span className="text-faint">{timeText(r.updated_at)}</span>
+                            {r.error && (
+                              <span className="min-w-0 flex-1 truncate text-danger" title={r.error}>
+                                {r.error}
+                              </span>
+                            )}
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
+
+      {advanced && (
+        <>
+          {creating && (
+            <CreateForm
+              root={root}
+              onDone={() => {
+                setCreating(false)
+                refresh()
+              }}
+            />
+          )}
+          {editing && (
+            <CreateForm
+              root={root}
+              initial={editing}
+              onDone={() => {
+                setEditing(null)
+                refresh()
+              }}
+            />
+          )}
 
       {pending.length > 0 && (
         <section className="mb-5" aria-label="待审批">
@@ -545,15 +927,27 @@ export function AutomationView({ root }: Props) {
         </section>
       )}
 
-      <section className="mb-5" aria-label="工作流列表">
-        <h3 className="mb-2 text-small font-medium text-muted">工作流</h3>
+          <section className="mb-5" aria-label="高级工作流">
+        <div className="mb-2 flex items-baseline gap-3">
+          <h3 className="text-small font-medium text-muted">高级 · 工作流编排</h3>
+          <button
+            type="button"
+            onClick={() => {
+              setCardEditing(null)
+              setCreating(v => !v)
+            }}
+            className="rounded-sm border border-line bg-panel px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+          >
+            新建工作流
+          </button>
+        </div>
         {!root ? null : workflows === null ? (
           <p className="text-small text-faint">加载中…</p>
-        ) : workflows.length === 0 ? (
-          <p className="text-small text-faint">还没有工作流。点「新建工作流」，把研究完成、文档保存这类事件接上后续动作。</p>
+        ) : advancedWorkflows.length === 0 ? (
+          <p className="text-small text-faint">还没有编排工作流。点「新建工作流」，把研究完成、文档保存这类事件接上后续动作。</p>
         ) : (
           <ul className="flex flex-col gap-1.5">
-            {workflows.map(w => (
+            {advancedWorkflows.map(w => (
               <li key={w.id} className="flex flex-wrap items-center gap-2 rounded-sm border border-line bg-panel px-3 py-2">
                 <span className="min-w-0 flex-1 truncate text-small font-medium text-ink">{w.name}</span>
                 <span className="text-caption text-faint">{triggerText(w.definition?.trigger)}</span>
@@ -710,6 +1104,8 @@ export function AutomationView({ root }: Props) {
           </ul>
         )}
       </section>
+        </>
+      )}
     </div>
   )
 }

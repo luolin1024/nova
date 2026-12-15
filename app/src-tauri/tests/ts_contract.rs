@@ -6,9 +6,11 @@
 use app_lib::ai::store::{ChunkHit, Hit};
 use app_lib::graph::GraphData;
 use app_lib::index::NoteMeta;
+use app_lib::mcp::{McpCandidate, McpScan};
 use app_lib::notes::{ReadResult, SaveResult};
 use app_lib::search::{NoteInfo, SearchHit, TagCount};
 use app_lib::settings::{AccountSettings, AiProfile, AppSettings, TabLayout};
+use app_lib::skills::{SkillCandidate, SkillsImported, SkillsScan};
 use app_lib::vault::{TrashEntry, VisibleFile};
 use app_lib::versions::VersionInfo;
 use ts_rs::{Config, TS};
@@ -37,4 +39,10 @@ fn export_ipc_contracts() {
     SaveResult::export_all(&cfg).unwrap();
     VersionInfo::export_all(&cfg).unwrap();
     GraphData::export_all(&cfg).unwrap();
+    // T-129 商店契约：外部技能 / 外部 MCP 配置的候选与导入结果
+    SkillCandidate::export_all(&cfg).unwrap();
+    SkillsScan::export_all(&cfg).unwrap();
+    SkillsImported::export_all(&cfg).unwrap();
+    McpCandidate::export_all(&cfg).unwrap();
+    McpScan::export_all(&cfg).unwrap();
 }

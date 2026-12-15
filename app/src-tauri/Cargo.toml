@@ -45,6 +45,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # frontmatter 属性解析（ADR-047）：失败时降级纯文本，不阻断入库
 serde_yaml = "0.9"
+# T-129 外部 MCP 配置扫描：解析 ~/.codex/config.toml（mcp_servers 段）
+toml = "0.9"
 rfd = "0.15"
 rusqlite = { version = "0.32", features = ["bundled"] }
 blake3 = "1"

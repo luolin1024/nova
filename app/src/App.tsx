@@ -10,6 +10,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type UIEvent as ReactUIEvent,
 } from 'react'
 import { aiRetrieveCancellable, backend, onVaultEvent, type NoteInfo, type NoteRef, type TagCount } from './lib/backend'
 import { subscribeInbound } from './lib/messaging'
@@ -31,6 +32,7 @@ import {
   closeRightTab,
   closeSplit,
   closeTab,
+  closeToolTab,
   cls,
   createByTitle,
   createDirIn,
@@ -48,6 +50,7 @@ import {
   convertLinksVault,
   flush,
   formatDoc,
+  getState,
   focusDocTab,
   go,
   handoffToKnowledge,
@@ -123,13 +126,16 @@ import { appendBlock } from './lib/blockDnd'
 import { localDateStr } from './lib/homeWidgets'
 import { isWebPath } from './lib/web'
 import { previewKind } from './lib/fileTypes'
-import { isToolPath, toolKind } from './lib/tabLayout'
+import { TOOL_PREFIX, isToolPath, toolKind } from './lib/tabLayout'
+import { clearFind } from './components/editorFind'
+import { tabUiFlush, tabUiOf, tabUiSave } from './lib/tabUi'
 import { restartOnboarding } from './lib/onboarding'
 import { AIPanel } from './components/AIPanel'
 import { AgentDock } from './components/AgentDock'
 import { requestAgentFocus } from './lib/agentTasks'
 import { ConversationList } from './components/ConversationList'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
+import { LocationPickCard } from './components/LocationSuggest'
 import { DiffView } from './components/DiffView'
 import { BrowserBar } from './components/BrowserBar'
 import { DocBar } from './components/DocBar'
@@ -174,6 +180,12 @@ import { getSession } from './lib/plugins/bridge'
 import { normalizeLedger } from './lib/sync/cloud'
 import { telemetry } from './lib/telemetry'
 
+import { ensureAutomationAgentPipe } from './lib/automationAgent'
+
+// T-130① 自动化的 nova-pi 派发驱动：App 挂载前登记全局监听（模块级单 listener，与自动化
+// 视图是否打开无关——调度=应用运行期，定时任务到期随时可能派发）
+ensureAutomationAgentPipe()
+
 // T-115 OS 开路径桥（desktop/src/preload）：main 把 argv/second-instance/open-file 的路径
 // 按目录/文件分好类送到这；浏览器/Web 壳无此桥（可选链跳过）
 declare global {
@@ -186,6 +198,9 @@ declare global {
 }
 /** 非 md 可见类型的预览视图（六项打磨）：整组件动态 import，pdf.js / mammoth / SheetJS 只进惰性 chunk */
 const FilePreview = lazy(() => import('./components/FilePreview'))
+
+/** 主列（列2）宽度下限（UIUX P1 窄窗保底）：任何窗宽下正文列不再被列1/右槽挤没 */
+const DOC_MIN_W = 320
 
 /** 三栏之间的 5px 分隔线：拖动或 ← → 调整相邻一栏的宽度，双击复位 */
 function SlotHeadButton({ label, on, onClick, children }: { label: string; on?: boolean; onClick(): void; children: ReactNode }) {
@@ -491,8 +506,18 @@ function Shell() {
   const activeSession = aiSessionOf(activeSessionKey ?? -1)
   /** 专注模式：收起除正文以外的全部区块，组件不卸载 */
   const hide = s.focus ? 'hidden' : undefined
-  /** 列1 收起（布局七件 4）：左栏连宽度分隔条整列隐藏，组件不卸载（面板态保持） */
-  const col1Hide = s.focus || s.col1Collapsed ? 'hidden' : undefined
+  /** 窗宽跟踪（UIUX P1 窄窗保底）：只在窄于「模式栏宽态+列1+主列下限」时驱动列1 强制收起 */
+  const [winW, setWinW] = useState(() => window.innerWidth)
+  useEffect(() => {
+    const onResize = () => setWinW(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  /** 列1 收起（布局七件 4）：左栏连宽度分隔条整列隐藏，组件不卸载（面板态保持）；
+   *  窄窗强制收起走同一显隐通道（不落库，恢复窗宽即还原用户自己的收起偏好）。
+   *  按模式栏宽态 168px 保守计（窄态 46px 只会更宽裕）；主列下限见 DOC_MIN_W */
+  const col1Narrow = winW < 168 + s.settings.sidebar_width + DOC_MIN_W
+  const col1Hide = s.focus || s.col1Collapsed || col1Narrow ? 'hidden' : undefined
   /** 槽激活组件（PRD §11.3）：右槽头部四组件钮驱动，comp 态显示对应组件 */
   const [panelComponent, setPanelComponent] = useState<PanelComponent>('graph')
   /** 活跃标签的浏览器会话态（非网页标签 = null）；BrowserBar 与占位块按它在位 */
@@ -547,15 +572,18 @@ function Shell() {
       unsubs.push(await subscribeInbound())
       if (disposed) return unsubs.forEach(u => u())
       // T-125 任务栏「新建窗口」：?pick=1 旗标 → boot 跳过自动恢复上库（store.boot 分流）
-      void boot(new URLSearchParams(window.location.search).has('pick')).then(() => {
-        // 遥测静默默认开（负责人 2026-12-15 国内口径，修订 9④）：不再弹任何隐私提示，开机一律
-        // granted（含存量 denied 翻回开——设置里已无开关）。consent_outcome 仍每安装至多一条。
-        telemetry.decide(true)
-        // 上次运行的崩溃待确认队列 → 弹窗确认是否上报（国内口径 T-124）
-        void backend.telemetryCrashPending().then(items => {
-          if (!disposed && items.length > 0) setCrashAsk(items)
+      void boot(new URLSearchParams(window.location.search).has('pick'))
+        .then(() => {
+          // 遥测静默默认开（负责人 2026-12-15 国内口径，修订 9④）：不再弹任何隐私提示，开机一律
+          // granted（含存量 denied 翻回开——设置里已无开关）。consent_outcome 仍每安装至多一条。
+          telemetry.decide(true)
+          // 上次运行的崩溃待确认队列 → 弹窗确认是否上报（国内口径 T-124）
+          void backend.telemetryCrashPending().then(items => {
+            if (!disposed && items.length > 0) setCrashAsk(items)
+          })
         })
-      })
+        // 启动链意外拒绝（T-135①）：至少把失败说出来，不静默吞掉留空白页
+        .catch(e => toast(`启动失败：${e instanceof Error ? e.message : String(e)}`))
     })()
     return () => {
       disposed = true
@@ -861,10 +889,47 @@ function Shell() {
   /** 悬空链接一键重建（F4）：稳定引用，图谱的 effect 不因它重跑 */
   const recreate = useCallback((target: string) => void recreateNote(target), [])
   const newVault = () => void pickVault()
+  // ---------- per-tab UI 状态（T-128②）：滚动位置 + 光标/选区按「库|路径」随签保存恢复 ----------
+  const contentColRef = useRef<HTMLDivElement>(null)
+  /** 滚动随滚动防抖记录（编辑器内容还没挂上时的钳 0 不记：会把手存的滚动位冲掉） */
+  const onContentScroll = (e: ReactUIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    if (root && path && el.scrollHeight > el.clientHeight) tabUiSave(root, path, { scroll: el.scrollTop })
+  }
+  // 切签即把上一篇的防抖待写强制落盘；新签滚动在内容就绪后有界恢复（scrollHeight 足够才落位，
+  // rAF 重试封顶不自旋）。光标/选区由编辑器装载时就地恢复（MarkdownEditor）
+  useEffect(() => {
+    tabUiFlush()
+    const el = contentColRef.current
+    if (!el || !root || !path) return
+    const saved = tabUiOf(root, path)
+    if (saved.scroll <= 0) return
+    let n = 0
+    const step = () => {
+      const max = el.scrollHeight - el.clientHeight
+      if (max >= saved.scroll || ++n >= 60) el.scrollTop = Math.min(saved.scroll, Math.max(0, max))
+      else requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }, [root, path, s.loadSeq])
+  // 关窗前把防抖待写强制落盘
+  useEffect(() => {
+    const h = () => tabUiFlush()
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [])
+  /** 图谱签只关自己（T-128①）：按工具签 path 显式摘除，永不依赖渲染闭包里的 activeId
+   *  （set 换新状态对象，闭包里的 s 会过期——读当下的 getState）。
+   *  笔记装载没成功（仍停在图谱签）就不收，图谱留在原地供重试 */
+  const closeGraphTab = useCallback(() => {
+    const st = getState()
+    const cur = st.tabs.find(t => t.id === st.activeId)
+    if (!cur || cur.path !== TOOL_PREFIX + 'graph') closeToolTab('graph')
+  }, [])
 
   // ---------- 官方插件视图（ADR-056 / 33 规范 W-P1）：经注册表动态挂载，停用即摘除 ----------
   // 工作模式重构（PRD §0.1/§11）：插件视图不再占顶栏——projects/home 经顶栏贡献图标进入；
-  // automation 视图升格为顶层「工作流」模式（T-111：数据链不变，三处合一的统一入口）。
+  // automation 视图升格为顶层「自动化」模式（T-111 统一引擎 + T-130① 卡片式任务；数据链不变）。
   const officialViews = useMemo(() => OFFICIAL_PLUGIN_VIEWS.filter(p => officialEnabled(s.settings, p.id)), [s.settings.official_plugins])
   /** 顶栏贡献区（贡献点 v0，PRD §7.3）：核心主页 + 启用插件的 manifest 声明，registry 聚合排序 */
   const contributions = useMemo(
@@ -885,7 +950,7 @@ function Shell() {
       // 工具标签（统一标签页架构 2026-12-10）：六钮全部开标签（单实例，已有即聚焦）
       { id: 'ai', label: '打开 AI 助手', hint: 'Ctrl+J', run: () => (s.focus ? toggleFocusAi() : toggleAiDock()) },
       { id: 'chat', label: '打开 AI助手', run: () => openToolTab('ai') },
-      { id: 'timers', label: '打开工作流', run: () => openToolTab('timers') },
+      { id: 'timers', label: '打开自动化', run: () => openToolTab('timers') },
       { id: 'todos', label: '打开任务清单', run: () => openToolTab('todos') },
       { id: 'onboard', label: '重看「三分钟上手」引导', run: () => restartOnboarding() },
       { id: 'vault', label: '切换知识库', run: () => toggle('vaultMenuOpen') },
@@ -1031,7 +1096,10 @@ function Shell() {
               else if (e.type === 'done') resolve(out)
               else if (e.type === 'error') {
                 failed = true
-                resolve(out || `（${e.message}）`)
+                // 错误事件不是草稿（T-136③）：占位串会被人当正常草稿开 Diff，「应用」即写进正文。
+                // resolve('') 让 aiWrite 按空串返回 null（Diff 不开）；失败与传输拒绝同口径提示
+                toast(`AI 生成失败：${e.message}。稍后重试；若连续失败，到 设置 → 智能体 检查连接`)
+                resolve('')
               }
             },
             null,
@@ -1206,7 +1274,7 @@ function Shell() {
           />
         ) : null}
         {/* 列1 宽度拖柄（负责人指令①，2026-12-10）：与右槽同一 Splitter 机制，宽度 200–420 随设置落盘；AI 标签的会话列表同宽同柄 */}
-        {root && (tool === null || tool === 'ai') && !s.focus && !s.col1Collapsed && (
+        {root && (tool === null || tool === 'ai') && !s.focus && !s.col1Collapsed && !col1Narrow && (
           <Splitter
             side="left"
             width={s.settings.sidebar_width}
@@ -1245,21 +1313,21 @@ function Shell() {
               </div>
             </div>
             <div className="flex min-h-0 min-w-0 flex-1">
-              <main className="relative flex min-w-0 flex-1 flex-col">
+              <main className="relative flex min-w-[320px] flex-1 flex-col">
           {tool === 'graph' ? (
             /* 全局图谱标签（PRD §9.6）：全屏形态；「返回编辑」/Esc 关标签回笔记；节点在笔记标签打开 */
             <GraphView
               root={root}
               indexing={s.index !== null}
-              onClose={() => {
-                if (s.activeId !== null) void closeTab(s.activeId)
-              }}
-              onOpen={p => void openPath(p, false, true, 'graph')}
-              onRecreate={recreate}
+              /* 图谱签关闭/开笔记按序收口（T-128①）：先开/激活笔记签，图谱签只关自己（按 path 显式关，
+                 旧实现 closeTab(s.activeId) 闭包过期，会卷入关签竞态把刚激活的笔记签关掉） */
+              onClose={() => closeToolTab('graph')}
+              onOpen={p => void openPath(p, false, true, 'graph').then(closeGraphTab)}
+              onRecreate={p => void recreateNote(p).then(closeGraphTab)}
               onNew={() => void newNote()}
             />
           ) : tool === 'timers' ? (
-            /* 工作流标签（PRD §0.8）：automation 视图 = 统一工作流入口 */
+            /* 自动化标签（PRD §0.8 + T-130①）：automation 视图 = 卡片式定时任务统一入口 */
             <div className="min-h-0 flex-1 overflow-y-auto">
               <AutomationView root={root} />
             </div>
@@ -1375,7 +1443,7 @@ function Shell() {
                   <span className="rounded-sm bg-panel px-3 py-1.5 text-body font-medium text-accent-ink">松开，在旁边窗格打开</span>
                 </div>
               )}
-              <div className="relative min-h-0 h-full overflow-y-auto" data-nova-content-col>
+              <div ref={contentColRef} onScroll={onContentScroll} className="relative min-h-0 h-full overflow-y-auto" data-nova-content-col>
               {path && isWebPath(path) ? (
                 /* 网页伪标签（阶段 1）：DOM 只留占位块，真页面在主进程 WebContentsView（bounds 随占位块） */
                 <div ref={webHostRef} aria-label="网页视图" className="h-full w-full" />
@@ -1827,11 +1895,17 @@ function Shell() {
         onCloudClick={() => openSettings('account')}
       />
 
-      {/* 文内查找浮层（Ctrl+F）：全局单份，位置锚在当前激活窗格（editorFind 的激活视图）右上角 */}
+      {/* 文内查找浮层（Ctrl+F）：全局单份，位置锚在当前激活窗格（editorFind 的激活视图）右上角。
+          按签重挂载（key = path）：挂载即读这篇自己的查找态（T-128② per-tab）；关闭 = 全部文档的查找态清空 */}
       {s.findOpen && (
         <DocFind
+          key={path ?? ''}
+          findKey={path ?? ''}
           focusSeq={s.findSeq}
-          onClose={closeFind}
+          onClose={() => {
+            clearFind()
+            closeFind()
+          }}
         />
       )}
 
@@ -1888,6 +1962,8 @@ function Shell() {
 
       {/* 模板选择卡（T-120⑤）：store.templatePick 非空即开（新建带模板 / 插入模板共用） */}
       {s.templatePick && <TemplatePicker pick={s.templatePick} />}
+      {/* AI 推荐位置建议卡（W4Rec）：store.locationPick 非空即开（新建笔记流程，首轮有建议才开） */}
+      {s.locationPick && <LocationPickCard pick={s.locationPick} />}
       {/* 上次运行崩溃待确认（国内口径 T-124）：发送=逐条上报错误类别；不发送=仅清队列 */}
       {crashAsk && (
         <div className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-black/40" role="presentation">

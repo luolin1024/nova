@@ -99,6 +99,9 @@ fn start(app: &App, root: &str) -> Res<Watch> {
             None
         }
     };
+    // T-130①：启动错过扫描（随 Watch 建立一次）：库根打开即查过期定时任务，发提示卡交用户决定
+    // （补跑一次 / 跳过）；待决期间调度心跳不自动补跑。失败只记日志，不影响监听。
+    automation::catchup_scan(&app, &root);
     Ok(Watch { _watcher: watcher, _thread: thread, _sched: sched, sched_stop })
 }
 

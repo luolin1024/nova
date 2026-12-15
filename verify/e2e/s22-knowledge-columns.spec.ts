@@ -3,7 +3,7 @@
 //   搜索「双链」命中 <mark> 高亮、点击打开目标；
 // ②列2 标签条：多标签同级、切换、关闭、新建；窗口三键贴顶、拖拽区不回归；
 // ③列3 小组件区：大纲/局部图谱/标签芯片 + 反链；
-// ④悬浮预览：双链 hover 3s → 浮窗 md 渲染；移开消失；点击双链 = 当前标签页替换打开，不新增窗格；
+// ④悬浮预览：双链 hover 3s → 浮窗 md 渲染；移开消失；点击双链 = 已开即激活（不新增窗格）；
 // ⑤Ctrl+J 坞↔组件切换 + 右槽头部横排钮矩阵（置值且开）+ ⛶ 开/收整个右区（rightSlotOpen 正交）；
 // ⑥📚 切库钮弹层 + 专注进出（路径行「🎯 专注」锚点，PRD §11.6-10）。
 import fs from 'node:fs'
@@ -84,12 +84,12 @@ test('s22 知识库三列：面板切换/五小图标/搜索高亮/标签条/小
     })()`)
     const marked = await until(page, `!!document.querySelector('[aria-label="全局搜索"] mark')`, 15000, 300)
     expect(marked, '搜索命中 <mark> 高亮').toBeTruthy()
-    // 点击搜索结果 = 打开目标（弹窗关、当前标签页替换：标签数不变、正文出现目标内容）
+    // 点击搜索结果 = 打开目标（弹窗关、activate-if-open：目标未开 → 新签打开，正文出现目标内容）
     const tabsBefore = await page.evaluate(`document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length`)
     await page.evaluate(`[...document.querySelectorAll('[aria-label="全局搜索"] button')].find(b => b.textContent.includes('双链入门'))?.click()`)
     const opened = await until(page, `!document.querySelector('[role="dialog"][aria-label="全局搜索"]') && document.querySelector('.ProseMirror')?.textContent.includes('链接优先于分类')`, 15000, 300)
     expect(opened, '搜索命中点击打开目标并关弹窗').toBeTruthy()
-    expect(await page.evaluate(`document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length`), '当前标签页替换打开（标签数不变）').toBe(tabsBefore)
+    expect(await page.evaluate(`document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length`), '未开 → 新签打开（标签数 +1）').toBe(tabsBefore + 1)
     // 弹窗通道：Ctrl+K 同通道开、Esc 关、点背景关
     await page.keyboard.press('Control+k')
     await until(page, `!!document.querySelector('[role="dialog"][aria-label="全局搜索"] input')`, 15000, 300)
@@ -100,15 +100,11 @@ test('s22 知识库三列：面板切换/五小图标/搜索高亮/标签条/小
     await page.evaluate(`document.querySelector('[role="dialog"][aria-label="全局搜索"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
     await until(page, `!document.querySelector('[role="dialog"][aria-label="全局搜索"]')`, 5000, 200)
 
-    // ---- B2：面包屑后退/前进（驱动标签历史栈，与 Ctrl+Alt+←/→ 同 go 通道）----
+    // ---- B2：面包屑后退/前进（与 Ctrl+Alt+←/→ 同 go 通道）。打开统一为 activate-if-open（T-128①）后
+    //     文档导航不再向标签内历史写入：每签历史只有起点，后退/前进恒处端点禁用态 ----
     expect(await page.evaluate(`!!document.querySelector('[aria-label="后退（Ctrl+Alt+←）"]') && !!document.querySelector('[aria-label="前进（Ctrl+Alt+→）"]')`), '面包屑后退/前进两钮在位').toBeTruthy()
-    await page.evaluate(`document.querySelector('[aria-label="后退（Ctrl+Alt+←）"]').click()`)
-    const wentBack = await until(page, `document.querySelector('.ProseMirror')?.textContent.includes('读完')`, 15000, 300)
-    expect(wentBack, '后退回上一路径（主页）').toBeTruthy()
-    expect(await page.evaluate(`document.querySelector('[aria-label="后退（Ctrl+Alt+←）"]').disabled`), '栈到端点后退禁用').toBeTruthy()
-    await page.evaluate(`document.querySelector('[aria-label="前进（Ctrl+Alt+→）"]').click()`)
-    const wentFwd = await until(page, `document.querySelector('.ProseMirror')?.textContent.includes('链接优先于分类')`, 15000, 300)
-    expect(wentFwd, '前进回到双链入门').toBeTruthy()
+    expect(await page.evaluate(`document.querySelector('[aria-label="后退（Ctrl+Alt+←）"]').disabled`), '单点历史栈：后退禁用').toBeTruthy()
+    expect(await page.evaluate(`document.querySelector('[aria-label="前进（Ctrl+Alt+→）"]').disabled`), '无前进栈：前进禁用').toBeTruthy()
     // 组织轴切入日志态（PRD §7.4）：列1 日期轴 + 主区先见今日笔记（不存在则新建于库根）
     await page.evaluate(`document.querySelector('[aria-label="组织轴：知识库态 / 日志态"]').click()`)
     const d = new Date()
@@ -231,7 +227,7 @@ test('s22 知识库三列：面板切换/五小图标/搜索高亮/标签条/小
     const backlinksOpen = await until(page, `document.querySelector('[aria-label="文档面板"]').textContent.includes('反向链接')`, 15000, 300)
     expect(backlinksOpen, '反链分段在右槽').toBeTruthy()
 
-    // ---- AC4：悬浮预览（hover 3s）+ 点击 = 当前标签页替换打开 ----
+    // ---- AC4：悬浮预览（hover 3s）+ 点击 = 已开即激活（T-128①：双链入门已在前面的搜索步骤开签）----
     // 回主页笔记（带已解析的 [[双链入门]] 胶囊）：搜索弹窗键盘通道（↑↓ 选中 + Enter 打开）
     await page.evaluate(`document.querySelector('[aria-label="全局搜索（Ctrl+K）"]').click()`)
     await until(page, `!!document.querySelector('[aria-label="全局搜索"] input')`, 15000, 300)
@@ -294,10 +290,10 @@ test('s22 知识库三列：面板切换/五小图标/搜索高亮/标签条/小
     await page.mouse.move(10, 10)
     await until(page, `!document.querySelector('[data-nova-hovercard]')`, 5000, 200)
     await page.evaluate(`document.querySelector('#nova-edge-pill')?.remove()`)
-    // 点击双链 = 当前标签页替换打开，不新增窗格
+    // 点击双链 = activate-if-open：目标已开 → 激活既有签，不新增窗格
     await page.click('.ProseMirror .wiki-pill')
     await until(page, `document.querySelector('.ProseMirror')?.textContent.includes('链接优先于分类')`, 15000, 300)
-    expect(await page.evaluate(`document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length`), '双链点击不新增标签（当前标签页替换打开）').toBe(tabsBeforeHover)
+    expect(await page.evaluate(`document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length`), '双链点击不新增标签（已开即激活）').toBe(tabsBeforeHover)
     expect(await page.evaluate(`!document.querySelector('[data-nova-hovercard]')`), '点击即收预览（互不干扰）').toBeTruthy()
 
     // ---- AC5：Ctrl+J 开坞 = 槽内容切换为坞（PRD §9.5）；坞无「展开为整屏」（单向交接）----
