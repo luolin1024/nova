@@ -1119,8 +1119,9 @@ export async function overwrite(): Promise<void> {
 
 let booted = false
 
-/** 启动：读设置 → 有上次的库就直接打开 */
-export async function boot(): Promise<void> {
+/** 启动：读设置 → 有上次的库就直接打开（pick=true 跳过恢复：T-125 任务栏「新建窗口」
+ * 的旗标窗 ?pick=1 落在选库界面，不自动开上库） */
+export async function boot(pick = false): Promise<void> {
   if (booted) return
   booted = true
   let settings: AppSettings
@@ -1147,7 +1148,7 @@ export async function boot(): Promise<void> {
       .then(r => saveSettings({ agents_found: r.found, agents_enabled: r.enabled, agent_default_runtime: r.default }))
       .catch(() => {})
   }
-  if (settings.last_vault) await openVault(settings.last_vault)
+  if (settings.last_vault && !pick) await openVault(settings.last_vault)
   else set({ booted: true })
   // 插件清单装载（ADR-052）；启用的插件随后由 PluginPanel 建立桥会话
   void loadPlugins()

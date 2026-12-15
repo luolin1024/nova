@@ -12,7 +12,7 @@ import { startAutomationWebhook } from './automationWebhook'
 import { handleSidecarEvent } from './workflow-sandbox'
 import { applyUpdateSource } from './updater'
 import { readSourceFrom } from './updateSource'
-import { isPathUnder, normalizeOsPath, openPathsFromArgv, parentDirOf, type OpenPaths } from './openPaths'
+import { isPathUnder, isNewWindowArgv, normalizeOsPath, openPathsFromArgv, parentDirOf, type OpenPaths } from './openPaths'
 import { resolveDistFile } from './appDist'
 
 // 窗口规格与 app/src-tauri/tauri.conf.json 一致（1280×800 / min 960×600 / decorations:false 自绘 chrome）
@@ -55,6 +55,11 @@ else {
   // 首实例——LaunchServices 不会为已运行实例再开第二个进程，这里就是唯一收口）
   app.on('open-file', (e, p) => void routeOpenPaths(openPathsFromArgv([p], process.execPath)))
   app.on('second-instance', (_e, argv) => {
+    // T-125 任务栏「新建窗口」：带旗标 = 新开选库窗（不聚焦旧窗、不路由路径）；其余照旧
+    if (isNewWindowArgv(argv)) {
+      createWindow({ pick: true })
+      return
+    }
     void routeOpenPaths(openPathsFromArgv(argv, process.execPath, __filename))
     const e = focusedEntry()
     if (e) focusWin(e.win)
@@ -219,7 +224,7 @@ const loopback = startLoopback(sidecar, novaHome)
 // T-58 Webhook 外部事件源：127.0.0.1 随机端口 loopback（automationWebhook.ts，token 比对在 Rust）
 const automationWebhook = startAutomationWebhook(sidecar, novaHome)
 
-function createWindow(opts: { root?: string; files?: string[] } = {}): BrowserWindow {
+function createWindow(opts: { root?: string; files?: string[]; pick?: boolean } = {}): BrowserWindow {
   const win = new BrowserWindow({
     ...WINDOW,
     title: 'Nova',
@@ -286,8 +291,10 @@ function createWindow(opts: { root?: string; files?: string[] } = {}): BrowserWi
     wins.delete(win.id)
     if (lastFocused === win) lastFocused = null
   })
-  if (devUrl) void win.loadURL(devUrl)
-  else void win.loadURL('nova://app/index.html')
+  // T-125「新建窗口」窗带 ?pick=1：renderer boot 见旗标跳过自动恢复上库（store.boot 分流）
+  const q = opts.pick ? '?pick=1' : ''
+  if (devUrl) void win.loadURL(devUrl + q)
+  else void win.loadURL('nova://app/index.html' + q)
   return win
 }
 
@@ -350,7 +357,22 @@ app.whenReady().then(async () => {
     return net.fetch(pathToFileURL(file).toString())
   })
   Menu.setApplicationMenu(null)
-  createWindow()
+  // T-125 冷启动直接带 --new-window（任务栏任务首启 / 命令行）：首窗即选库态
+  createWindow(isNewWindowArgv(process.argv) ? { pick: true } : {})
+  // T-125 Windows 任务栏右键「任务」区：点「新建窗口」= 二次启动 exe 带 --new-window，
+  // 首实例 second-instance 里新开选库窗（单实例锁语义不变）
+  if (process.platform === 'win32') {
+    app.setUserTasks([
+      {
+        title: '新建窗口',
+        description: '新开一个空窗口，选择要打开的知识库',
+        program: process.execPath,
+        arguments: '--new-window',
+        iconPath: process.execPath,
+        iconIndex: 0,
+      },
+    ])
+  }
   // 更新源随 settings.json 启动应用（github 默认 / gitee 镜像动态 feed；此后每次 check_update 前重放）
   void applyUpdateSource(readSourceFrom(novaHome))
   // sidecar 一次性装配：官方插件 / 内置技能补齐 + MCP autostart + 运行时 DLL 登记

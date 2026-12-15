@@ -44,6 +44,10 @@ export function openPathsFromArgv(argv: string[], exePath: string, appEntry = ''
   }
   return out
 }
+/** T-125 任务栏「新建窗口」旗标（setUserTasks 的 args / 二次启动 argv）：精确全词匹配 */
+export function isNewWindowArgv(argv: string[]): boolean {
+  return argv.includes('--new-window')
+}
 /** 库根比对用归一（std::path 语义的 Windows 面）：斜杠统一、去尾分隔符、大小写不敏感；
  * posix 只去尾分隔符（大小写敏感）。argv 路径与 renderer 上报的库根都过这里再比对 */
 export function normalizeOsPath(p: string): string {

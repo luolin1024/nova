@@ -689,3 +689,12 @@ test('toast 同文案去重（1214 修复 #6）：30s 内重复上报静默，�
   assert.equal(store.getState().toast?.text, '另一个错误', '不同文案不被去重')
   store.dismissToast()
 })
+test('T-125 boot(pick=true)：有 last_vault 也不自动恢复（任务栏「新建窗口」旗标窗停选库界面）', async () => {
+  const cur = await backend.getSettings()
+  await backend.setSettings({ ...cur, last_vault: 'D:\\nova-t125-demo' })
+  const rootBefore = store.getState().root
+  await store.boot(true)
+  assert.equal(store.getState().booted, true, 'boot 完成：渲染层停在选库界面')
+  assert.notEqual(store.getState().root, 'D:\\nova-t125-demo', '旗标窗不恢复上库（开了会把 root 切到该路径）')
+  assert.equal(store.getState().root, rootBefore, 'root 不因 boot(pick=true) 变化')
+})

@@ -1,0 +1,9 @@
+{"type":"thread.started","thread_id":"01a278c5-74a6-78e3-9371-48d25d719941"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  user (C:\\Users\\jasper.luo\\.codex\\config.toml): `disable_response_storage` is ignored."}}
+{"type":"item.completed","item":{"id":"item_1","type":"error","message":"`[features].codex_hooks` is deprecated. Use `[features].hooks` instead. (Enable it with `--enable hooks` or `[features].hooks` in config.toml. See https://developers.openai.com/codex/config-basic#feature-flags for details.)"}}
+{"type":"item.completed","item":{"id":"item_2","type":"error","message":"Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  user (C:\\Users\\jasper.luo\\.codex\\config.toml): `disable_response_storage` is ignored."}}
+{"type":"item.completed","item":{"id":"item_3","type":"error","message":"Model metadata for `gpt-6.3-astra` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_4","type":"reasoning","text":"The user asks me to recall the secret code from the beginning of this conversation. Looking back at the conversation history, the user said \"请记住这个暗号：菠萝披萨77\" (Please remember this secret code: 菠萝披萨77). I should only reply with the code itself, no other text."}}
+{"type":"item.completed","item":{"id":"item_5","type":"agent_message","text":"菠萝披萨77"}}
+{"type":"turn.completed","usage":{"input_tokens":12355,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":210,"reasoning_output_tokens":0}}

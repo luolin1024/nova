@@ -544,7 +544,8 @@ function Shell() {
       // 消息通道（T-107 A1）：渠道入站消息 → 现有对话环跑 AI → 回复发回渠道（串行队列在 messaging.ts）
       unsubs.push(await subscribeInbound())
       if (disposed) return unsubs.forEach(u => u())
-      void boot().then(() => {
+      // T-125 任务栏「新建窗口」：?pick=1 旗标 → boot 跳过自动恢复上库（store.boot 分流）
+      void boot(new URLSearchParams(window.location.search).has('pick')).then(() => {
         // 遥测静默默认开（负责人 2026-12-15 国内口径，修订 9④）：不再弹任何隐私提示，开机一律
         // granted（含存量 denied 翻回开——设置里已无开关）。consent_outcome 仍每安装至多一条。
         telemetry.decide(true)

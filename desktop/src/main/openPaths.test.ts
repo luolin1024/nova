@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { isPathUnder, normalizeOsPath, openPathsFromArgv, parentDirOf } from './openPaths.ts'
+import { isPathUnder, isNewWindowArgv, normalizeOsPath, openPathsFromArgv, parentDirOf } from './openPaths.ts'
 
 // 仓库只在 Windows 上跑壳与安装链：路径字面量 win 风格，真实盘面用临时目录
 const root = mkdtempSync(path.join(tmpdir(), 'nova-open-paths-'))
@@ -59,4 +59,11 @@ test('isPathUnder: 分隔符接界才算库内（lib-sub ≠ lib）', () => {
 test('parentDirOf: 取父目录；盘根文件父级为盘符', () => {
   assert.equal(parentDirOf('D:\\lib\\a.md'), 'D:\\lib')
   assert.equal(parentDirOf('D:\\a.md'), 'D:')
+})
+test('isNewWindowArgv: 精确全词命中 --new-window，其余开关/路径不受影响（T-125）', () => {
+  assert.equal(isNewWindowArgv(['--new-window']), true)
+  assert.equal(isNewWindowArgv([EXE, '--new-window']), true)
+  assert.equal(isNewWindowArgv([]), false)
+  assert.equal(isNewWindowArgv([dir]), false)
+  assert.equal(isNewWindowArgv(['--new-window-2', '--new_window']), false)
 })
