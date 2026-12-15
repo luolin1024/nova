@@ -1,0 +1,47 @@
+app/src/App.tsx
+  8513ad19b0eddadd 547-548
+app/src/lib/store.test.ts
+  8513ad19b0eddadd 692-700
+app/src/lib/store.ts
+  8513ad19b0eddadd 1122-1124,1151
+desktop/src/main/index.ts
+  8513ad19b0eddadd 15,58-62,227,294-297,360-375
+desktop/src/main/openPaths.test.ts
+  8513ad19b0eddadd 7,63-69
+desktop/src/main/openPaths.ts
+  8513ad19b0eddadd 47-50
+TASKS.md
+  8513ad19b0eddadd 166,168
+verify/archive/codexnet-1215/r1-events.jsonl
+  8513ad19b0eddadd 1-9
+verify/archive/codexnet-1215/r2-events.jsonl
+  8513ad19b0eddadd 1-9
+verify/archive/codexnet-1215/RESULT.md
+  8513ad19b0eddadd 1-23
+verify/archive/codexnet-1215/verify.mjs
+  8513ad19b0eddadd 1-73
+verify/archive/codexnet-verify.mjs
+  8513ad19b0eddadd 1-73
+verify/archive/t125-cdp-shot.mjs
+  8513ad19b0eddadd 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "0cd6cbc64326f707599c1e431acff0b57df2ae0a",
+  "prompts": {
+    "8513ad19b0eddadd": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2775b-c048-77fa-b345-8478b6a63cba",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 271,
+      "total_deletions": 0,
+      "accepted_lines": 271,
+      "overriden_lines": 0
+    }
+  }
+}
