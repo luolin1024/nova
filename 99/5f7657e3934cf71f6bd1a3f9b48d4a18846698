@@ -1,0 +1,23 @@
+.github/workflows/release.yml
+  892ad42d4b3e4b81 159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "995f7657e3934cf71f6bd1a3f9b48d4a18846698",
+  "prompts": {
+    "892ad42d4b3e4b81": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2775b-c048-77fa-b345-8478b6a63cba",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 11,
+      "accepted_lines": 797,
+      "overriden_lines": 0
+    }
+  }
+}
