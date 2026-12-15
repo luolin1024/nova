@@ -1,0 +1,23 @@
+TASKS.md
+  892ad42d4b3e4b81 168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "e8f942832c194049e90c6ebe0bf080bfa70b5017",
+  "prompts": {
+    "892ad42d4b3e4b81": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2775b-c048-77fa-b345-8478b6a63cba",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 2,
+      "accepted_lines": 1036,
+      "overriden_lines": 0
+    }
+  }
+}
