@@ -63,6 +63,10 @@ linux:
   target:
     - AppImage
     - deb
+  # deb 强制 maintainer 带 email（package.json author 纯名无 email 会让 electron-builder
+  # 打 deb 时退出 1）；category 供 .desktop 有效值
+  maintainer: luolin1024 <luolin1024@users.noreply.github.com>
+  category: Office
   executableArgs:
     - '%u'
   desktop:

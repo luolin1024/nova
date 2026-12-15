@@ -56,6 +56,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
+      release_type: ${{ steps.meta.outputs.release_type }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -158,29 +160,8 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
-      - name: Publish release (gh CLI)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          # T-127：三平台并行发布同一 release——upload 用 --clobber 幂等，create 竞态由 ensure-assets 兜底
-          ASSETS="desktop/release/*.exe desktop/release/*.dmg desktop/release/*.AppImage desktop/release/*.deb desktop/release/*.yml desktop/release/*.blockmap"
-          if gh release view "$TAG" --repo luolin1024/nova > /dev/null 2>&1; then
-            echo "release 已存在，补传/覆盖资产: $TAG"
-            gh release upload "$TAG" $ASSETS --clobber --repo luolin1024/nova || true
-          else
-            if [ "$RELEASE_TYPE" = "release" ]; then
-              gh release create "$TAG" $ASSETS \
-                --repo luolin1024/nova --title "Nova $VERSION" --notes-file docs/release-notes/"$VERSION".md --latest || \
-              gh release upload "$TAG" $ASSETS --clobber --repo luolin1024/nova || true
-            else
-              gh release create "$TAG" $ASSETS \
-                --repo luolin1024/nova --title "Nova $VERSION" --generate-notes --prerelease || \
-              gh release upload "$TAG" $ASSETS --clobber --repo luolin1024/nova || true
-            fi
-          fi
-          gh release view "$TAG" --repo luolin1024/nova --json assets -q '.assets[].name' || true
-
+      # T-127 run98/99 实证：三腿并发 gh release create 同 tag 双双 422，|| true 吞错 → 绿灯但
+      # release 不存在。发布权收敛到 ensure-assets 单点：矩阵腿只上传工件，不碰 release。
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
         with:
@@ -202,7 +183,7 @@ jobs:
   # 未配置则本 job 跳过，不影响 GitHub 发布。
   gitee-release:
     runs-on: ubuntu-latest
-    needs: release
+    needs: [release, ensure-assets]
     env:
       GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
       TAG: ${{ needs.release.outputs.tag }}
@@ -256,6 +237,8 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ needs.release.outputs.tag }}
+      RELEASE_TYPE: ${{ needs.release.outputs.release_type }}
+      VERSION: ${{ needs.release.outputs.version }}
     steps:
       - name: Download dist artifacts
         uses: actions/download-artifact@v4
@@ -263,6 +246,27 @@ jobs:
           pattern: dist-*-${{ github.run_number }}
           merge-multiple: true
           path: dist
+
+      # T-127：release 创建单点化（run98/99 实证三腿并发 create 同 tag 双 422 且被 || true
+      # 吞掉 → 绿灯但无 release）。此处独家建 release 并带齐全部平台资产；错误 fail-loudly
+      - name: Create release with all assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          ls dist
+          ASSETS=$(ls dist/*.exe dist/*.dmg dist/*.AppImage dist/*.deb dist/*.yml dist/*.blockmap 2>/dev/null || true)
+          [ -n "$ASSETS" ] || { echo "无任何工件可发布"; exit 1; }
+          if gh release view "$TAG" --repo luolin1024/nova > /dev/null 2>&1; then
+            echo "release 已存在，补传: $TAG"
+            gh release upload "$TAG" $ASSETS --clobber --repo luolin1024/nova
+          elif [ "$RELEASE_TYPE" = "release" ]; then
+            gh release create "$TAG" $ASSETS \
+              --repo luolin1024/nova --title "Nova $VERSION" --notes-file docs/release-notes/"$VERSION".md --latest
+          else
+            gh release create "$TAG" $ASSETS \
+              --repo luolin1024/nova --title "Nova $VERSION" --generate-notes --prerelease
+          fi
 
       - name: Verify and backfill release assets
         run: |
