@@ -1,9 +1,30 @@
+app/src-tauri/src/ai/mod.rs
+  8415d795d6458985 618-619,624,629-630
+app/src-tauri/src/db.rs
+  8415d795d6458985 532-539,572-573,575
+app/src-tauri/src/index.rs
+  8415d795d6458985 821-823,869-870,1199-1201,1203,1214,1216
+app/src-tauri/src/nova-core/dispatch.rs
+  8415d795d6458985 806-808,814-820,823,843-844
+app/src-tauri/src/state.rs
+  8415d795d6458985 498,500-501
+app/src-tauri/src/todo.rs
+  8415d795d6458985 1-9,24,26,30,35,209,216-217,226,228,232-293,306-313,319,360,362-371,375,377,439-441,448-453,455-456,458-461,463-468,470,477,481-522,551,593,605,610,615-616,620-621,623-629,632-633
 app/src/components/TodosView.tsx
   d0212a9ddde766b6 43,45,232-234,236-237,240,276,278-279,281,288-289,291-292,316,318,320-321,398-405
+app/src/lib/backend.ts
+  8415d795d6458985 898,900,904,910,912,1404,1469-1470,1472,1476,1478-1480,1487
 app/src/lib/piRuntime.ts
   d0212a9ddde766b6 543
+app/src/lib/todos.ts
+  8415d795d6458985 12
+app/tsconfig.node.tsbuildinfo
+  8415d795d6458985 1
+verify/e2e/functest-w123.spec.ts
+  8415d795d6458985 414,480-483,487-489,556-559,561,564
 verify/e2e/functest-w8.spec.ts
   d0212a9ddde766b6 90-113
+  8415d795d6458985 1-89,114-196
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -21,6 +42,19 @@ verify/e2e/functest-w8.spec.ts
       "total_additions": 53,
       "total_deletions": 42,
       "accepted_lines": 52,
+      "overriden_lines": 0
+    },
+    "8415d795d6458985": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2797f-67d9-7264-9bf8-2b41143bdbcc",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 429,
+      "total_deletions": 0,
+      "accepted_lines": 429,
       "overriden_lines": 0
     }
   }
