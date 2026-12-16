@@ -26,6 +26,8 @@ interface Props {
   onRetry(): void
   /** 终态后再次研究：预填原问题新建任务 */
   onAgain(): void
+  /** 缺 Key 失败卡深链 设置 → 智能体 → 研究搜索（与 AIPanel 去配置同一入口） */
+  onOpenSettings?(tab?: string): void
 }
 
 const STATE_TEXT: Record<ResearchTask['state'], string> = {
@@ -49,7 +51,7 @@ const STAGE_TEXT: Record<ResearchTask['stage'], string> = {
  * 预览 → Diff 落盘（waiting_confirmation，硬规则 9.3）。进行中给「停止」：生成中随时终止。
  * 来源卡 = 标题 + 域名 + 印证标记；报告引用编号点击跳来源卡，外链走系统浏览器。
  */
-export function ResearchCard({ task, steps, busy, metas, onOpen, clarify, onClarify, onPreviewReport, onCancel, onRetry, onAgain }: Props) {
+export function ResearchCard({ task, steps, busy, metas, onOpen, clarify, onClarify, onPreviewReport, onCancel, onRetry, onAgain, onOpenSettings }: Props) {
   /** 澄清回答草稿（提交即清空；卡片按 task.id 键控重挂载，跨任务不串） */
   const [answer, setAnswer] = useState('')
   const submitClarify = () => {
@@ -100,8 +102,11 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, clarify, onClar
               重新执行
             </button>
             {needsKey && (
-              <span className={ghostBtn + ' cursor-default select-none'}>去 设置 → 智能体 → 研究搜索 配 Key</span>
+              <button type="button" onClick={() => onOpenSettings?.('research')} className={cls(ghostBtn, 'flex-none')}>
+                去 设置 → 智能体 → 研究搜索 配 Key
+              </button>
             )}
+
           </div>
         </div>
       )}
@@ -115,7 +120,7 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, clarify, onClar
       )}
       {task.state === 'completed' && (
         <div className="mt-2 flex items-center gap-2">
-          <button type="button" onClick={() => onOpen(task.saved_path, null)} className={primaryBtn}>
+          <button type="button" onClick={() => onOpen(task.saved_path, null)} className={cls(primaryBtn, 'flex-none whitespace-nowrap')}>
             打开报告笔记
           </button>
           <span className="min-w-0 truncate text-caption text-faint" title={task.saved_path}>{task.saved_path}</span>

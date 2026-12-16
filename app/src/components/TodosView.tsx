@@ -486,7 +486,7 @@ export function TodosView({ root, metas, onJump }: Props) {
             )}
             {opts?.flags && t.important && <span className="rounded-sm border border-accent px-1.5 py-0.5 text-accent-ink">重要</span>}
             {opts?.flags && t.urgent && <span className="rounded-sm border border-warning px-1.5 py-0.5 text-warning">紧急</span>}
-            {t.done && <span>已完成</span>}
+            {t.done && <span>已完成{t.done_at && ` · ${t.done_at.slice(5)}`}</span>}
           </div>
         </div>
         <button

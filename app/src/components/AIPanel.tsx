@@ -1961,7 +1961,9 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                     onCancel={() => cancelResearch(task)}
                     onRetry={() => retryResearch(task)}
                     onAgain={() => againResearch(task)}
+                    onOpenSettings={onOpenSettings}
                   />
+
                 ))}
               {/* Agent 运行卡（T-76）：按 id 列表化（多任务并行）；步骤行随 `agent-task` 实时追加，终态出徽标。
                   卡锚 id + agentFocus 高亮环：全局运行坞点状态块后滚动到这里（T-54） */}

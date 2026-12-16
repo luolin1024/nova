@@ -582,7 +582,10 @@ pub fn chain_search(settings: &ResearchSettings, mut attempt: impl FnMut(&str) -
             }
         }
     }
-    ChainOutcome { hits: Vec::new(), notices, engine: String::new(), error: CHAIN_ALL_FAILED.into() }
+    // 全链失败聚合引擎归因（UiuxW6 P2-B）：只回常量，失败卡的密钥归因（needsKey）失灵，
+    // 用户也无从知道每一级为什么挂——把沿途 notices 原样带上
+    let error = if notices.is_empty() { CHAIN_ALL_FAILED.into() } else { format!("{CHAIN_ALL_FAILED}（{}）", notices.join("；")) };
+    ChainOutcome { hits: Vec::new(), notices, engine: String::new(), error }
 }
 
 /// 单引擎的一次搜索（编排器的 [`chain_search`] 注入点）。缺配置返回跳过文案，
@@ -1262,8 +1265,15 @@ mod tests {
 
         let all_fail = chain_search(&settings, |_| Err("x".into()));
         assert!(all_fail.hits.is_empty() && all_fail.engine.is_empty());
-        assert_eq!(all_fail.error, CHAIN_ALL_FAILED);
+        // UiuxW6 P2-B：聚合文案带每级原因（含引擎名与归因），失败卡的密钥归因才能命中
+        assert!(all_fail.error.starts_with(CHAIN_ALL_FAILED), "{all_fail:?}");
+        assert!(all_fail.error.contains("Tavily 搜索失败，已降级到下一引擎：x"), "{all_fail:?}");
         assert_eq!(all_fail.notices.len(), 3, "全链失败也回传全部降级提示");
+
+        // 真实 401 形状：缺 Key 跳过文案进聚合，needsKey（密钥/Key）命中
+        let key_fail = chain_search(&settings, |e| if e == "tavily" { Err(key_missing_notice(e)) } else { Err("x".into()) });
+        assert!(key_fail.error.contains(&key_missing_notice("tavily")), "{key_fail:?}");
+        assert!(key_fail.error.contains("API Key"), "{key_fail:?}");
 
         let first_ok = chain_search(&settings, |e| {
             Ok(if e == "duckduckgo" {

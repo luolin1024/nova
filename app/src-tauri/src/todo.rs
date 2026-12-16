@@ -43,6 +43,8 @@ pub struct TodoItem {
     pub urgent: bool,
     /// 提醒时刻 HH:MM（md 行尾 `@HH:MM`，T-153）；空 = 缺省 09:00
     pub remind: String,
+    /// 完成日 yyyy-mm-dd（md 行尾 `@done:yyyy-mm-dd`，T-152：勾选写入、取消摘除）
+    pub done_at: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -228,9 +230,10 @@ pub fn rewrite_note(conn: &Connection, note_path: &str, items: &[TodoLine]) -> r
     let mut touched = conn.execute("DELETE FROM todos WHERE note_path=?1 AND source='note'", [note_path])?;
     for l in items {
         touched += conn.execute(
-            "INSERT INTO todos (note_path, line, text, done, source, due, recurrence, remind, important, urgent) \
-             VALUES (?1, ?2, ?3, ?4, 'note', ?5, ?6, ?7, ?8, ?9)",
-            params![note_path, l.line, l.text, l.done as i64, l.due, l.rule, l.remind, l.important as i64, l.urgent as i64],
+            "INSERT INTO todos (note_path, line, text, done, source, due, recurrence, remind, important, urgent, done_at) \
+             VALUES (?1, ?2, ?3, ?4, 'note', ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![note_path, l.line, l.text, l.done as i64, l.due, l.rule, l.remind, l.important as i64, l.urgent as i64, l.done_at],
+
         )?;
     }
     Ok(touched)
@@ -261,6 +264,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TodoItem> {
         remind: r.get(8)?,
         important: r.get::<_, i64>(9)? != 0,
         urgent: r.get::<_, i64>(10)? != 0,
+        done_at: r.get(11)?,
     })
 }
 
@@ -270,7 +274,7 @@ pub fn list(app: &App, root: &str) -> Res<Vec<TodoItem>> {
     let _ = converge(app, root);
     app.db().with_read(root, |c| {
         let mut stmt = c.prepare(
-            "SELECT id, note_path, line, text, done, source, due, recurrence, remind, important, urgent FROM todos \
+            "SELECT id, note_path, line, text, done, source, due, recurrence, remind, important, urgent, done_at FROM todos \
              ORDER BY done ASC, id ASC",
         )?;
         stmt.query_map([], row)?.collect()

@@ -924,7 +924,10 @@ export interface TodoItem {
   urgent: boolean
   /** 提醒时刻 HH:MM（md 行尾 `@HH:MM`，T-153）；空 = 缺省 09:00 */
   remind: string
+  /** 完成日 yyyy-mm-dd（md 行尾 `@done:yyyy-mm-dd`，T-152）；未完成为空串 */
+  done_at: string
 }
+
 
 // ---------- 浏览器演示回退（内存态） ----------
 
@@ -1463,7 +1466,7 @@ export const backend = {
       const noteRows = demo
         .list()
         .flatMap(n =>
-          demoTodos(n.content).map((t, i) => ({ id: (n.path + ':' + i) as unknown as number, note_path: n.path, line: t.line, text: t.text, done: t.done, source: 'note' as const, due: t.due, recurrence: '', remind: '', important: false, urgent: false })),
+          demoTodos(n.content).map((t, i) => ({ id: (n.path + ':' + i) as unknown as number, note_path: n.path, line: t.line, text: t.text, done: t.done, source: 'note' as const, due: t.due, recurrence: '', remind: '', important: false, urgent: false, done_at: '' })),
         )
       return Promise.resolve([...demoAiTodos, ...noteRows])
     }
@@ -1482,7 +1485,7 @@ export const backend = {
   /** 新建待办（T-151：一律物理落盘绑定来源文档——缺省当日日志，notePath 指定目标文档）；演示回退落内存数组 */
   todoCreate(root: string, text: string, due: string, notePath?: string): Promise<TodoItem> {
     if (!isTauri) {
-      const item: TodoItem = { id: Date.now(), note_path: '', line: -1, text, done: false, source: 'note', due, recurrence: '', remind: '', important: false, urgent: false }
+      const item: TodoItem = { id: Date.now(), note_path: '', line: -1, text, done: false, source: 'note', due, recurrence: '', remind: '', important: false, urgent: false, done_at: '' }
       demoAiTodos.push(item)
       return Promise.resolve(item)
     }

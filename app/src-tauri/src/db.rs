@@ -541,6 +541,8 @@ DELETE FROM todos WHERE source='note' AND note_path NOT IN (SELECT path FROM not
 /// todoReminderText）。笔记行随 .md 重索引整行重写（rewrite_note 带 remind）。
 /// 槽位 32 与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
 const MIGRATION_V32: &str = "ALTER TABLE todos ADD COLUMN remind TEXT NOT NULL DEFAULT '';";
+/// T-152 完成日（md 行尾 `@done:yyyy-mm-dd`，勾选写入/取消摘除）随行落盘的缓存列（UiuxW6 P2-C）
+const MIGRATION_V33: &str = "ALTER TABLE todos ADD COLUMN done_at TEXT NOT NULL DEFAULT '';";
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -577,8 +579,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (31, MIGRATION_V31),
     // T-153 槽位 32：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
     (32, MIGRATION_V32),
+    (33, MIGRATION_V33),
+
 ];
-const LATEST: i64 = 32;
+const LATEST: i64 = 33;
 
 struct DbHandle {
     root: String,
