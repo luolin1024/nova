@@ -1,3 +1,5 @@
+app/src/lib/projects.ts
+  887a387bc30987f2 285-303
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -42,6 +44,19 @@
       "total_deletions": 0,
       "accepted_lines": 426,
       "overriden_lines": 31
+    },
+    "887a387bc30987f2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27df3-47cf-73bb-935e-16021bbe99c4",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 19,
+      "total_deletions": 0,
+      "accepted_lines": 19,
+      "overriden_lines": 0
     }
   }
 }
