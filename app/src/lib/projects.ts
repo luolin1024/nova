@@ -282,6 +282,25 @@ export function dueReminderText(t: Pick<TaskView, 'due_date' | 'status' | 'title
   return t.due_date < todayStr ? `${t.title}（已过期 ${t.due_date}）` : `${t.title}（今天到期）`
 }
 
+/** 无截止日每日扫的到点窗（分钟）：60s 轮询到点即响；2 分钟兜轮询/唤起抖动，错过 = 顺延次日 */
+const REMINDER_SWEEP_WINDOW_MIN = 2
+
+/** 任务清单提醒文案（T-153，时刻口径）：时刻 = 行上 `@HH:MM`（缺省 09:00）。有截止日 = 截止日
+ * 该时刻响（逾期未清：今天该时刻补响，不落回过去；未来到期不到点不响）；无截止日 = 当天该
+ * 时刻、已过顺延次日（窗口外不补响）。done 不提醒。null = 现在不到提醒时刻。
+ * nowMin = 当天 0 点起的分钟数（调用方注入，纯函数可测）。 */
+export function todoReminderText(t: { done: boolean; due: string; remind: string; text: string }, todayStr: string, nowMin: number): string | null {
+  if (t.done) return null
+  const hm = /^\d{2}:\d{2}$/.test(t.remind) ? t.remind : '09:00'
+  const at = Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
+  if (t.due === '') {
+    if (nowMin < at || nowMin >= at + REMINDER_SWEEP_WINDOW_MIN) return null
+    return `${t.text}（今天 ${hm}）`
+  }
+  if (t.due > todayStr || nowMin < at) return null
+  return t.due < todayStr ? `${t.text}（已过期 ${t.due}）` : `${t.text}（今天到期）`
+}
+
 /** tasks.agent_status 的约定值（T-57 Agent 执行联动）：'' | '<state>:<agent_task_id>'，state ∈ running/done/failed/killed */
 export function agentBadge(agentStatus: string): { state: 'running' | 'done' | 'failed' | 'killed'; id: string } | null {
   const i = agentStatus.indexOf(':')
