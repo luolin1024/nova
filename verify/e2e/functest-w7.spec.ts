@@ -527,7 +527,8 @@ test('W7-P5 拆解采纳与周报：Diff 确认后真落盘（取消零写盘见
     await clickButton(page, '生成本周总结')
     expect(await until(page, `!!document.querySelector('[role="dialog"][aria-label="AI 周报落盘 · ${NAME}"]')`, 30000, 300), '周报 DiffView 弹出').toBeTruthy()
     await shot(page, 'w7p5-summary-diff.png')
-    await page.evaluate(`[...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim() === '应用')?.click()`)
+    // 同拆解面：主行动钮带 kbd 提示，按前缀匹配
+    await page.evaluate(`[...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim().startsWith('应用'))?.click()`)
     const md2 = await untilDisk(cardPath, m => m.includes('进度总结归档：'), 20000)
     expect(md2, '记录行追加').toContain('进度总结归档：')
     expect(md2, '文档节新增关联').toContain('- [[')
@@ -632,7 +633,9 @@ test('W7-M 双遗留渠道灰显 + 水位幂等（同 id 重发不重复转录�
     try {
       await until(page2, `!!document.querySelector('.ProseMirror')`, 60000, 500)
       await dismissConsent(page2)
-      // 渠道档案在 settings（不在 .nova）：重启自动重连
+      // 渠道档案在 settings（不在 .nova）：重启自动重连（健康条只在视图内渲染——先开视图再等已连接）
+      await page2.evaluate(`document.querySelector('[aria-label="消息通道"]')?.click()`)
+      await until(page2, `!!document.querySelector('[aria-label="消息通道视图"]')`, 15000, 300)
       expect(await until(page2, `document.body.textContent.includes('已连接')`, 60000, 1000), '重建后长连接自动恢复').toBeTruthy()
       feishu.push('重发幂等问题三', 'om_w7_3')
       const deadline3 = Date.now() + 30000

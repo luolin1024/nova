@@ -1265,6 +1265,8 @@ export async function openVault(root: string, origin?: 'sample_library'): Promis
     set({ booted: true })
     return
   }
+  // 旧五表迁移失败提示送达（FunTestW7 F1，PRD §8）：数据已保留，重启后自动重试
+  if (opened.migration_error) toast(`项目数据迁移失败：${opened.migration_error}。旧数据已保留，重启应用后自动重试`)
   // 容量门：open 只回摘要（协议铁律「无全量端点」），清单走 list_notes 分页按需拉取。
   // 分页清单中途失败（T-135①）与 open_vault 失败同口径收口：提示 + booted 置位后退出，
   // 不整链拒绝——booted 不置位会卡在无提示的空白首屏

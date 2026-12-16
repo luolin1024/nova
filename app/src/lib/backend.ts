@@ -122,6 +122,9 @@ export interface OpenResult {
   latest: NoteMeta | null
   /** 容量门④：增量/全量扫描转后台单飞在途；完成发 `vault-scan-done` 真值摘要，索引照发进度事件 */
   scan_in_progress?: boolean
+  /** 旧五表 → 项目卡迁移失败原因（PRD §8：数据保留，重启自动重试）；空 = 无迁移或成功 */
+  migration_error?: string
+
 }
 
 export interface SyncResult {
