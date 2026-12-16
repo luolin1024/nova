@@ -1,0 +1,81 @@
+{
+ "items": [],
+ "onMsg": true,
+ "msgRows": [
+  "飞书机器人 | 未配置 | 配置",
+  "QQ 机器人 | 未配置 | 配置",
+  "企业微信 | 仅推送 | 未配置 | 配置",
+  "公众号 | 已停止支持 | 最近消息 2025/12/13 12:26:40 | 配置"
+ ],
+ "legacyPanel": "「公众号」渠道已停止支持（不再可配置或连接）；这里只保留删除入口，删除不影响你的其他数据。 |  | 老公众号 | mp | 删除",
+ "legacyRowStyle": {
+  "opacity": "0.6",
+  "labelColor": "rgb(155, 155, 155)"
+ },
+ "archiveStyle": {
+  "accent": "auto",
+  "h": "14px"
+ },
+ "otherCheckStyle": null,
+ "archiveAfter": true,
+ "settingsArchivePersisted": true,
+ "inboundEmpty": "还没有入站会话。在聊天软件里给机器人发一条消息，这里就会出现对应会话。",
+ "filesGroupClicked": true,
+ "projectsRow": {
+  "value": "projects",
+  "placeholder": "projects",
+  "invalid": "false",
+  "text": "账号 | 智能体 | 快捷键 | 文件与链接 | 外观 | 编辑器 | 插件 | 关于 | 文件与链接 |  | 日志文件夹 |  | 日志（YYYY-MM-DD.md）存放的文件夹 |  | 笔记文件夹 |  | 新建笔记默认存放的文件夹 |  | 日志模板 |  | 日志（YYYY-MM-DD.md）创建时套用的库内 Markdown 模板（相对路径，如 templates/daily.md）；留空 = 未配置 |  | 模板文件夹 |  | 插入模板 / 新建笔记选模板读取的库内文件夹（相对路径）；清空保存 = 回到默认 templates |  | 项目文件夹 |  | 项目卡（<名称"
+ },
+ "siblingInputStyles": [
+  {
+   "id": "-pages",
+   "h": "32px",
+   "border": "rgb(236, 236, 236)",
+   "radius": "6px",
+   "font": "13px",
+   "bg": "rgb(255, 255, 255)"
+  },
+  {
+   "id": "-tpldir",
+   "h": "32px",
+   "border": "rgb(236, 236, 236)",
+   "radius": "6px",
+   "font": "13px",
+   "bg": "rgb(255, 255, 255)"
+  },
+  {
+   "id": "-projects",
+   "h": "32px",
+   "border": "rgb(236, 236, 236)",
+   "radius": "6px",
+   "font": "13px",
+   "bg": "rgb(255, 255, 255)"
+  },
+  {
+   "id": "-journal",
+   "h": "32px",
+   "border": "rgb(236, 236, 236)",
+   "radius": "6px",
+   "font": "13px",
+   "bg": "rgb(255, 255, 255)"
+  }
+ ],
+ "errColon": [
+  "不能包含反斜杠或盘符"
+ ],
+ "errDots": [
+  "不能包含 .."
+ ],
+ "invalidAttr": "true",
+ "errEmpty": {
+  "invalid": "false",
+  "alerts": 0,
+  "placeholder": "projects"
+ },
+ "createOpensDetail": false,
+ "createToast": [
+  "知识库\n·\n索引就绪\n·\n已保存",
+  "项目「projects/回归验证卡.md」的笔记已删除，项目已移除"
+ ]
+}

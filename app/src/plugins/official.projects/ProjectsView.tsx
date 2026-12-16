@@ -152,7 +152,8 @@ export function ProjectsView({ root, metas, activeDoc, onOpenDoc }: Props) {
       return
     }
     // 打开中的卡被外部删除（源删则删）：报错文案见 PRD §8
-    if (openPath && !paths.has(openPath)) {
+    // 必须是「曾见过」的路径消失才算源删——刚 setOpenPath 的新路径还没进快照，不能误报（UiuxW7 P2-C）
+    if (openPath && knownPaths.current.has(openPath) && !paths.has(openPath)) {
       const name = knownPaths.current.has(openPath) ? openPath.split('/').pop()?.replace(/\.md$/, '') ?? openPath : openPath
       toast(`项目「${name}」的笔记已删除，项目已移除`)
       setOpenPath(null)
@@ -552,7 +553,7 @@ function DueEdit({ label, value, overdue = false, onCommit }: { label: string; v
       type="button"
       onClick={() => setEditing(true)}
       aria-label={`设置${label}`}
-      className="flex-none text-caption text-faint opacity-0 transition-opacity duration-(--nova-duration-fast) ease-standard group-hover:opacity-100 hover:text-accent-ink"
+      className="flex-none text-caption text-faint hidden group-hover:flex hover:text-accent-ink"
     >
       ＋{label}
     </button>
@@ -786,12 +787,12 @@ function TaskCard({
             type="button"
             disabled={spawning}
             onClick={dispatchAgent}
-            className="flex-none text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-accent-ink disabled:opacity-40"
+            className="flex-none text-caption text-faint hidden group-hover:flex hover:text-accent-ink disabled:opacity-40"
           >
             {spawning ? '派活中…' : '派给 Agent'}
           </button>
         )}
-        <span className={cls('min-w-0 flex-1 text-small text-ink', (task.state === 'done' || task.state === 'cancelled') && 'text-faint line-through')}>{task.text}</span>
+        <span className={cls('min-w-0 flex-1 truncate text-small text-ink', (task.state === 'done' || task.state === 'cancelled') && 'text-faint line-through')}>{task.text}</span>
         {!task.due && (
           <span className="flex-none">
             <DueEdit label="到期" value="" onCommit={v => v && void backend.projectTaskEdit(root, project.path, task.line, task.text, { title: task.text, due: v, important: task.important, urgent: task.urgent }).then(onChanged).catch(err)} />
@@ -800,7 +801,7 @@ function TaskCard({
         <button
           type="button"
           onClick={() => onRun(task.text)}
-          className="flex-none text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-accent-ink"
+          className="flex-none text-caption text-faint hidden group-hover:flex hover:text-accent-ink"
         >
           运行
         </button>
@@ -808,19 +809,20 @@ function TaskCard({
           type="button"
           aria-label={`删除任务 ${task.text}`}
           onClick={() => void backend.projectTaskDelete(root, project.path, task.line, task.text).then(onChanged).catch(err)}
-          className="flex-none text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger"
+          className="flex-none text-caption text-faint hidden group-hover:flex hover:text-danger"
         >
           ×
         </button>
       </div>
-      {(task.due || task.important || task.urgent) && (
+      {(task.due || task.important || task.urgent || (task.state === 'done' && task.done_at)) && (
         <div className="mt-1 flex items-center gap-2 text-caption text-faint">
+          {task.state === 'done' && task.done_at && <span className="flex-none">已完成 · {task.done_at.slice(5)}</span>}
           {task.due && (
             <span className="flex-none">
               <DueEdit label="到期" value={task.due} overdue={overdue} onCommit={v => void backend.projectTaskEdit(root, project.path, task.line, task.text, { title: task.text, due: v, important: task.important, urgent: task.urgent }).then(onChanged).catch(err)} />
             </span>
           )}
-          {task.important && task.urgent ? <span className="rounded-full bg-danger-soft px-1.5 py-0.5 text-danger">重要×紧急</span> : task.important ? <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-accent-ink">重要</span> : task.urgent ? <span className="rounded-full border border-line px-1.5 py-0.5">紧急</span> : null}
+          {task.important && task.urgent ? <span className="whitespace-nowrap rounded-full bg-danger-soft px-1.5 py-0.5 text-danger">重要×紧急</span> : task.important ? <span className="whitespace-nowrap rounded-full bg-accent-soft px-1.5 py-0.5 text-accent-ink">重要</span> : task.urgent ? <span className="whitespace-nowrap rounded-full border border-line px-1.5 py-0.5">紧急</span> : null}
         </div>
       )}
       {/* 合法下一步（PRD §4 状态机：UI 只画合法按钮） */}
@@ -895,7 +897,7 @@ function AddChild({ root, project, task, onAdded }: { root: string; project: Pro
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="text-caption text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-accent-ink"
+          className="text-caption text-faint hidden group-hover:flex hover:text-accent-ink"
         >
           ＋子任务
         </button>

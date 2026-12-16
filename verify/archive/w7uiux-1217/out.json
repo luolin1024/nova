@@ -1,0 +1,100 @@
+{
+ "homeCards": [
+  "活跃项目",
+  "成长统计",
+  "连击",
+  "继续上次 AI 会话",
+  "最近笔记",
+  "进行中",
+  "快速跳转",
+  "今日日志"
+ ],
+ "homeCardTitles": [
+  "活跃项目",
+  "成长统计",
+  "连击",
+  "继续上次 AI 会话",
+  "最近笔记",
+  "进行中",
+  "快速跳转",
+  "今日日志"
+ ],
+ "projectsCardRow": "发射系统重构\n任务 2/6\n2026-12-17 基准报告归档",
+ "clickToDetailMs": 105,
+ "kanbanCols": [
+  {
+   "status": "todo",
+   "cards": [
+    "派给 Agent | 重建冷启动基准 | 运行 | × | 到期 2026-12-10 | 重要×紧急 | → 进行中 | → 已取消 | ＋子任务",
+    "派给 Agent | 预研分片策略 | 运行 | × | 到期 2026-12-28 | → 进行中 | → 已取消 | ＋子任务"
+   ],
+   "hint": false
+  },
+  {
+   "status": "doing",
+   "cards": [
+    "▾ 1 | 派给 Agent | 冻结读写契约 | ＋到期 | 运行 | × | → 待办 | → 已完成 | → 已取消 | ＋子任务",
+    "派给 Agent | 补 FTS NOT 用例 | ＋到期 | 运行 | × | → 待办 | → 已完成 | → 已取消"
+   ],
+   "hint": false
+  },
+  {
+   "status": "done",
+   "cards": [
+    "派给 Agent | 清点五表迁移面 | ＋到期 | 运行 | × | → 进行中 | → 待办 | ＋子任务"
+   ],
+   "hint": false
+  },
+  {
+   "status": "cancelled",
+   "cards": [
+    "派给 Agent | 弃用旧日历视图 | ＋到期 | 运行 | × | → 已完成 | → 待办 | ＋子任务"
+   ],
+   "hint": false
+  }
+ ],
+ "hoverOps": [
+  {
+   "t": "派给 Agent",
+   "visible": "1"
+  },
+  {
+   "t": "运行",
+   "visible": "1"
+  },
+  {
+   "t": "×",
+   "visible": "1"
+  },
+  {
+   "t": "到期 2026-12-10",
+   "visible": "1"
+  },
+  {
+   "t": "→ 进行中",
+   "visible": "1"
+  },
+  {
+   "t": "→ 已取消",
+   "visible": "1"
+  },
+  {
+   "t": "＋子任务",
+   "visible": "1"
+  }
+ ],
+ "drag": {
+  "intercepted": false
+ },
+ "mdAfterDrag": [
+  "- [ ] 预研分片策略 @2026-12-28"
+ ],
+ "timelineAfterDecision": "记录节随动作追加（创建/状态流转/派活终态/归档/决策），这里只读\n记决策\n2026-12-17 决策：甘特条先按天粒度，周粒度后置\n2026-12-17 基准报告归档\n2026-12-16 决策：先做增量索引，再谈分片\n2026-12-16 项目创建",
+ "listRows": [
+  "官网改版\n已暂停\n中\n官网与文档站统一改版。\n截止 2026-12-25\n任务 0/1\n2026-12-15 立项",
+  "发射系统重构\n进行中\n高\n把读取路径迁到增量索引上，压平百万行库的冷启动。\n截止 2026-12-31\n任务 2/6\n2026-12-17 决策：甘特条先按天粒度，周粒度后置",
+  "旧库整理\n已完成\n低\n已完成的历史库清理。\n任务 1/1\n2026-12-08 完成"
+ ],
+ "errorA": "page.waitForSelector: Timeout 8000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[aria-label=\"项目详情\"]') to be visible\u001b[22m\n\n    at D:\\Projects\\2070\\nova\\verify\\run-w7uiux-1217\\uiux-driver.mjs:243:14",
+ "errorB": "page.evaluate: Target page, context or browser has been closed\n    at D:\\Projects\\2070\\nova\\verify\\run-w7uiux-1217\\uiux-driver.mjs:342:42"
+}

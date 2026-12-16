@@ -1,0 +1,87 @@
+{
+ "titles": [
+  {
+   "task": "重建冷启动基准",
+   "w": 136,
+   "h": 18,
+   "lines": 1,
+   "ws": "nowrap",
+   "ovf": "hidden"
+  },
+  {
+   "task": "预研分片策略",
+   "w": 136,
+   "h": 18,
+   "lines": 1,
+   "ws": "nowrap",
+   "ovf": "hidden"
+  },
+  {
+   "task": "冻结读写契约",
+   "w": 106,
+   "h": 18,
+   "lines": 1,
+   "ws": "nowrap",
+   "ovf": "hidden"
+  },
+  {
+   "task": "补 FTS NOT ",
+   "w": 114,
+   "h": 18,
+   "lines": 1,
+   "ws": "nowrap",
+   "ovf": "hidden"
+  },
+  {
+   "task": "清点五表迁移面",
+   "w": 130,
+   "h": 18,
+   "lines": 1,
+   "ws": "nowrap",
+   "ovf": "hidden"
+  },
+  {
+   "task": "弃用旧日历视图",
+   "w": 130,
+   "h": 18,
+   "lines": 1,
+   "ws": "nowrap",
+   "ovf": "hidden"
+  }
+ ],
+ "doneCard": "清点五表迁移面 | 已完成 · 12-14 | → 进行中 | → 待办",
+ "hoverOps": [
+  {
+   "t": "派给 Agent",
+   "vis": true
+  },
+  {
+   "t": "运行",
+   "vis": true
+  },
+  {
+   "t": "×",
+   "vis": true
+  },
+  {
+   "t": "到期 2026-",
+   "vis": true
+  },
+  {
+   "t": "→ 进行中",
+   "vis": true
+  },
+  {
+   "t": "→ 已取消",
+   "vis": true
+  },
+  {
+   "t": "＋子任务",
+   "vis": true
+  }
+ ],
+ "createOpensDetail": true,
+ "createToasts": [
+  "知识库\n·\n索引就绪\n·\n已保存"
+ ]
+}

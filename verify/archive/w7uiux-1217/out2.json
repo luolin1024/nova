@@ -1,0 +1,42 @@
+{
+ "editPopover": [
+  "活跃项目",
+  "成长统计",
+  "连击",
+  "继续上次 AI 会话",
+  "最近笔记",
+  "进行中",
+  "快速跳转",
+  "今日日志"
+ ],
+ "popoverClosed": true,
+ "dragPayload": {
+  "payload": "{\"line\":24,\"text\":\"预研分片策略\",\"state\":\"todo\"}"
+ },
+ "dragColClass": "flex w-44 flex-none flex-col rounded-md border bg-paper-soft p-2 transition-colors duration-(--nova-duration-fast) ease-standard border-accent bg-accent-soft/40",
+ "mdAfterDrop": [
+  "- [ ] 预研分片策略 @doing @2026-12-28"
+ ],
+ "insertLine": true,
+ "paletteProjectItems": [],
+ "paletteMsg": [],
+ "msgHit": {
+  "x": 720,
+  "y": 231
+ },
+ "onMsg": false,
+ "errorA": "Error: palette 打开消息通道 未达消息视图\n    at file:///D:/Projects/2070/nova/verify/run-w7uiux-1217/uiux-driver2.mjs:199:21",
+ "legacyOrderTitles": [
+  "成长统计",
+  "连击",
+  "继续上次 AI 会话",
+  "最近笔记",
+  "进行中",
+  "快速跳转",
+  "今日日志",
+  "活跃项目"
+ ],
+ "homeEmptyProjectsCard": "活跃项目 |  | 还没有活跃项目。在「快速跳转 → 项目」建一张卡，要推进的事就会出现在这里。",
+ "paletteEmptyVaultItems": [],
+ "projectsEmptyText": null
+}

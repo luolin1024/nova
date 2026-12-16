@@ -98,28 +98,9 @@ function mdFiles(vault: string): string[] {
   return walk(vault)
 }
 
-// ---------- 旧库五表 DDL（db.rs MIGRATION_V13 + V15 repo_path 原样） ----------
-const LEGACY_DDL = `
-CREATE TABLE projects (
-  id TEXT PRIMARY KEY, vault_root TEXT NOT NULL, name TEXT NOT NULL,
-  goal TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'planning', priority TEXT NOT NULL DEFAULT 'medium',
-  start_date TEXT NOT NULL DEFAULT '', due_date TEXT NOT NULL DEFAULT '',
-  tags TEXT NOT NULL DEFAULT '[]', members TEXT NOT NULL DEFAULT '[]',
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-);
-CREATE TABLE tasks (
-  id TEXT PRIMARY KEY, vault_root TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '',
-  title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'todo',
-  priority TEXT NOT NULL DEFAULT 'medium', start_date TEXT NOT NULL DEFAULT '', due_date TEXT NOT NULL DEFAULT '',
-  parent_id TEXT NOT NULL DEFAULT '', doc_paths TEXT NOT NULL DEFAULT '[]', agent_status TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-);
-CREATE TABLE task_deps (task_id TEXT NOT NULL, depends_on TEXT NOT NULL, vault_root TEXT NOT NULL, PRIMARY KEY (task_id, depends_on));
-CREATE TABLE project_docs (project_id TEXT NOT NULL, doc_path TEXT NOT NULL, vault_root TEXT NOT NULL, PRIMARY KEY (project_id, doc_path));
-CREATE TABLE project_activity (id TEXT PRIMARY KEY, vault_root TEXT NOT NULL, project_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
-ALTER TABLE projects ADD COLUMN repo_path TEXT NOT NULL DEFAULT '';
-`
+// ---------- 旧库 schema：V1..V15 原文 DDL（gen-legacy-schema.mjs 从 db.rs 一次性提取的 fixture）。
+// 只造五表会卡死在 V18（ALTER ai_messages/agent_runs 无源表）——必须整链 V15-era schema。 ----------
+const LEGACY_DDL = fs.readFileSync(path.join(ROOT, 'verify', 'e2e', 'fixtures', 'legacy-v15-schema.sql'), 'utf8')
 
 function legacyTables(dbPath: string): number {
   const db = new DatabaseSync(dbPath)
@@ -135,8 +116,7 @@ function seedLegacyDb(vault: string) {
   fs.writeFileSync(`${vault}/pages/主页.md`, '# 主页\n\n启动默认打开的笔记。\n')
   fs.mkdirSync(`${vault}/.nova`, { recursive: true })
   const db = new DatabaseSync(`${vault}/.nova/index.db`)
-  db.exec(LEGACY_DDL)
-  db.exec('PRAGMA user_version = 15')
+  db.exec(LEGACY_DDL) // 含 PRAGMA user_version = 15（fixture 尾部）
   const day = '2026-12-10'
   const ts = Math.floor(new Date(`${day}T12:00:00`).getTime() / 1000)
   const q = (s: string) => `'${s.replaceAll("'", "''")}'`
@@ -285,6 +265,7 @@ test('W7-P1 旧库五表迁移导出为项目卡 md（失败可重试）', async
   const { home, userdata, dir } = stage('w7-p1-legacy')
   const vault = `${dir}/vault`
   seedLegacyDb(vault)
+  writeHomeConfig(home, vault)
   // Case A：导出失败——vault 根放同名文件挡住 projects/ 目录创建
   fs.writeFileSync(`${vault}/projects`, 'blocker')
   expect(legacyTables(`${vault}/.nova/index.db`)).toBe(5)
@@ -336,7 +317,7 @@ test('W7-P1 旧库五表迁移导出为项目卡 md（失败可重试）', async
     expect(md).toContain('覆盖全量扫描的长尾')
     expect(md).toContain('- [[pages/主页.md]]')
     expect(md).toContain('- [x] 梳理读取链路 @2026-12-05')
-    expect(md).toContain('- [ ] 写增量骨架 @2026-12-20 @doing')
+    expect(md).toContain('- [ ] 写增量骨架 @doing @2026-12-20')
     expect(md).toContain('- [ ] 补回归测试（备注：注意 FTS 边界）')
     expect(md).toContain('  - [ ] 子任务：文档更新')
     expect(md).toContain('从旧版项目数据迁移（4 条任务）')
@@ -371,14 +352,17 @@ test('W7-P4 任务勾选 → @done 记日（任务清单勾选回写项目卡行
   try {
     await dismissConsent(page)
     await waitMounted(page)
-    // 任务清单视图（Ribbon 钮）
+    // 任务清单视图（Ribbon 钮；注意 Ribbon 钮的 aria-label 同名——视图取不在工作模式栏内的那个容器）
     await page.evaluate(`document.querySelector('[aria-label="工作模式"] button[aria-label="任务清单"]')?.click()`)
-    expect(await until(page, `!!document.querySelector('[aria-label="任务清单"]')`, 15000, 300), '任务清单打开').toBeTruthy()
-    expect(await until(page, `(document.querySelector('[aria-label="任务清单"]')?.textContent ?? '').includes('任务甲')`, 15000, 300), '项目卡任务出现在任务清单').toBeTruthy()
-    // 勾选：该行的「标记完成」checkbox
+    const listView = `[...document.querySelectorAll('[aria-label="任务清单"]')].find(e => !e.closest('[aria-label="工作模式"]'))`
+    expect(await until(page, `!!(${listView})`, 15000, 300), '任务清单打开').toBeTruthy()
+    expect(await until(page, `((${listView})?.textContent ?? '').includes('任务甲')`, 15000, 300), '项目卡任务出现在任务清单').toBeTruthy()
+    // 勾选：该行的「标记完成」checkbox（行容器文本含任务名）
     await page.evaluate(`(() => {
-      const box = [...document.querySelectorAll('[aria-label="任务清单"] input[type="checkbox"][aria-label="标记完成"]')]
-        .find(c => c.closest('div')?.textContent?.includes('任务甲') || c.parentElement?.textContent?.includes('任务甲'))
+      const view = ${listView}
+      if (!view) return false
+      const box = [...view.querySelectorAll('input[type="checkbox"][aria-label="标记完成"]')]
+        .find(c => (c.parentElement?.textContent ?? '').includes('任务甲'))
       box?.click()
       return !!box
     })()`)
@@ -387,7 +371,9 @@ test('W7-P4 任务勾选 → @done 记日（任务清单勾选回写项目卡行
     await shot(page, 'w7p4-checked-done.png')
     // 取消勾选：@done 摘除、截止保留、回 todo
     await page.evaluate(`(() => {
-      const box = [...document.querySelectorAll('[aria-label="任务清单"] input[type="checkbox"][aria-label="标记未完成"]')]
+      const view = ${listView}
+      if (!view) return false
+      const box = [...view.querySelectorAll('input[type="checkbox"][aria-label="标记未完成"]')]
         .find(c => (c.parentElement?.textContent ?? '').includes('任务甲'))
       box?.click()
       return !!box
@@ -532,7 +518,8 @@ test('W7-P5 拆解采纳与周报：Diff 确认后真落盘（取消零写盘见
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('预览写入'))?.click()`)
     expect(await until(page, `!!document.querySelector('[role="dialog"][aria-label="AI 拆解采纳 · ${NAME}"]')`), '拆解 DiffView 弹出').toBeTruthy()
     await shot(page, 'w7p5-breakdown-diff.png')
-    await page.evaluate(`[...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim() === '应用')?.click()`)
+    // DiffView 主行动钮带 kbd 提示（textContent = 「应用Ctrl+Enter」），按前缀匹配
+    await page.evaluate(`[...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim().startsWith('应用'))?.click()`)
     const md1 = await untilDisk(cardPath, m => m.includes(`- [ ] ${picked}`), 15000)
     expect(md1, '采纳后任务行落在卡上').toContain(`## 任务`)
     expect(md1).toContain(`- [ ] ${picked}`)
