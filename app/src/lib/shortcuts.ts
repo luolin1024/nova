@@ -25,7 +25,7 @@ export interface ShortcutDef {
 /** 可自定义的命令（单组合键；Ctrl+Alt+←/→、Ctrl+Tab、Ctrl+PageUp/PageDown 这类成对键保持固定） */
 export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: 'global-search', scope: 'global', label: '全局搜索（命令面板）', defaultKey: 'Ctrl+Shift+F' },
-  { id: 'search-modal', scope: 'global', label: '全局搜索弹窗', defaultKey: 'Ctrl+K' },
+  { id: 'search-modal', scope: 'global', label: '打开搜索（命令面板）', defaultKey: 'Ctrl+K' },
   { id: 'command-mode', scope: 'global', label: '命令面板（只看命令）', defaultKey: 'Ctrl+Shift+P' },
   { id: 'doc-find', scope: 'global', label: '文内查找', defaultKey: 'Ctrl+F' },
   { id: 'graph', scope: 'global', label: '知识图谱', defaultKey: 'Ctrl+G' },
@@ -43,6 +43,8 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: 'new-journal', scope: 'global', label: '打开今日笔记', defaultKey: 'Ctrl+Shift+J' },
   { id: 'new-sub', scope: 'global', label: '就地新建子笔记', defaultKey: 'Ctrl+Shift+N' },
   { id: 'delete-note', scope: 'global', label: '删除当前笔记', defaultKey: 'Ctrl+D' },
+  // T-152：编辑器内一键插入待办勾选行（Ctrl+Shift+T 注册表空闲、系统保留键自审通过）
+  { id: 'new-todo', scope: 'global', label: '插入待办行（勾选行）', defaultKey: 'Ctrl+Shift+T' },
 ]
 
 /** 固定键位占用的组合（不可自定义，冲突检测同样视为已占用） */

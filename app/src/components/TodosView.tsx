@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { backend, onVaultEvent, type NoteMeta, type TodoItem } from '../lib/backend'
 import { flipCheckline, isIllegalPath, isSourceMissing, recurrenceLabel, weeklyDays, weeklyRule } from '../lib/todos'
-import { addDays, dueReminderText, today, weekDays } from '../lib/projects'
+import { addDays, todoReminderText, today, weekDays } from '../lib/projects'
 import { cls, setTodosFilter, setTodosViewMode, toast, useStore, type TodosFilter, type TodosViewMode } from '../lib/store'
 
 interface Props {
@@ -51,6 +51,13 @@ function weekdayCn(iso: string): string {
   return WEEKDAY_CN[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
 }
 
+/** 下一个周一（严格未来：今天周一 → 下周一；周日 → 明天）。编辑卡「下周一」快捷档用 */
+function nextMonday(todayStr: string): string {
+  const [y, m, d] = todayStr.split('-').map(Number)
+  const isoWd = ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1
+  return addDays(todayStr, ((8 - isoWd) % 7) || 7)
+}
+
 /** 段选钮（视图 / 筛选 / 粒度共用同一形态） */
 function seg(active: boolean): string {
   return cls(
@@ -59,27 +66,30 @@ function seg(active: boolean): string {
   )
 }
 
-type EditPatch = Pick<TodoItem, 'text' | 'due' | 'recurrence' | 'important' | 'urgent'>
+type EditPatch = Pick<TodoItem, 'text' | 'due' | 'recurrence' | 'remind' | 'important' | 'urgent'>
 
-/** 到期提醒（T-130③，与项目任务 T-57 同口径复用 dueReminderText：3 天内将到期 / 今天到期 /
- * 已过期未清 → 渲染层 Notification，Electron 壳直达原生气泡）。每任务每文案每会话最多一条；
- * 权限未询问时在有到期任务那天申请。 */
+/** 任务提醒（T-153 时刻口径重写）：每任务提醒时刻 = 行上 `@HH:MM`（缺省 09:00）。有截止日 =
+ * 截止日该时刻响（逾期未清今天该时刻补响）；无截止日 = 当天该时刻、已过顺延次日。60s 轮询
+ * 到点送达（渲染层 Notification，Electron 壳直达原生气泡）；每任务每天最多一条（去重键含日期）；
+ * 权限未询问时在到点那天申请。文案与项目任务同源（projects.ts todoReminderText）。 */
 function useDueReminders(items: TodoItem[] | null) {
   const seen = useRef<Set<string>>(new Set())
   useEffect(() => {
     if (!items) return
     const t0 = today()
+    const now = new Date()
+    const nowMin = now.getHours() * 60 + now.getMinutes()
     const due = items
-      .map(t => ({ t, body: t.done || !t.due ? null : dueReminderText({ due_date: t.due, status: 'todo' as const, title: t.text }, t0) }))
-      .filter((x): x is { t: TodoItem; body: string } => !!x.body && !seen.current.has(`${x.t.id}|${x.body}`))
+      .map(t => ({ t, body: todoReminderText(t, t0, nowMin) }))
+      .filter((x): x is { t: TodoItem; body: string } => !!x.body && !seen.current.has(`${x.t.id}|${t0}|${x.body}`))
     if (due.length === 0) return
-    for (const x of due) seen.current.add(`${x.t.id}|${x.body}`)
+    for (const x of due) seen.current.add(`${x.t.id}|${t0}|${x.body}`)
     if (!('Notification' in window)) return
     const fire = () => {
       if (Notification.permission !== 'granted') return
       // ponytail: 提醒仅在应用开着时触发（无后台轮询）；跨会话静默，够用再上主进程常驻
       for (const x of due.slice(0, 5)) {
-        const n = new Notification('任务到期', { body: x.body })
+        const n = new Notification('任务提醒', { body: x.body })
         n.onclick = () => window.focus()
       }
     }
@@ -118,6 +128,14 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
   })
   const [important, setImportant] = useState(t.important)
   const [urgent, setUrgent] = useState(t.urgent)
+  const [remind, setRemind] = useState(t.remind)
+  // 到期快捷档（T-152：不手打语法直达）；下周一 = 严格未来的下一个周一
+  const t0 = today()
+  const presets: { label: string; v: string }[] = [
+    { label: '今天', v: t0 },
+    { label: '明天', v: addDays(t0, 1) },
+    { label: '下周一', v: nextMonday(t0) },
+  ]
   const recurrence =
     kind === 'daily' ? 'daily' : kind === 'weekdays' ? 'weekdays' : kind === 'weekly' ? weeklyRule(days) : kind === 'custom' ? `custom:${every}` : ''
   const missing =
@@ -130,7 +148,7 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
           : ''
   const canSave = text.trim() !== '' && missing === ''
   const submit = () => {
-    if (canSave) onSave({ text: text.trim(), due, recurrence, important, urgent })
+    if (canSave) onSave({ text: text.trim(), due, recurrence, remind, important, urgent })
   }
   return (
     <div className="rounded-xl border border-accent bg-panel px-4 py-3" aria-label="编辑任务">
@@ -153,6 +171,31 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
           aria-label="截止日"
           className="h-8 rounded-md border border-line bg-paper px-2 text-small text-muted outline-none focus:border-accent"
         />
+        {presets.map(p => (
+          <button
+            key={p.label}
+            type="button"
+            aria-pressed={due === p.v}
+            title={`截止${p.label}`}
+            onClick={() => setDue(p.v)}
+            className={cls(
+              'h-8 rounded-md border px-2 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
+              due === p.v ? 'border-accent bg-accent-soft font-medium text-accent-ink' : 'border-line text-muted hover:text-ink',
+            )}
+          >
+            {p.label}
+          </button>
+        ))}
+        <label className="flex items-center gap-1 text-caption text-muted" title="提醒时刻（缺省 09:00；写入行尾 @HH:MM）">
+          提醒
+          <input
+            type="time"
+            value={remind}
+            onChange={e => setRemind(e.target.value)}
+            aria-label="提醒时刻"
+            className="h-8 rounded-md border border-line bg-paper px-1.5 text-small text-muted outline-none focus:border-accent"
+          />
+        </label>
         <select
           value={kind}
           onChange={e => setKind(e.target.value as RecurKind)}
@@ -311,7 +354,7 @@ export function TodosView({ root, metas, onJump }: Props) {
         return
       }
       const r = await backend.readNote(root, item.note_path)
-      const next = flipCheckline(r.content, item.line)
+      const next = flipCheckline(r.content, item.line, today())
       if (next === null) {
         toast('这篇笔记的勾选行已被改动，请在笔记里直接勾选')
         await reload(root)
@@ -368,7 +411,7 @@ export function TodosView({ root, metas, onJump }: Props) {
     const t = (items ?? []).find(x => x.id === id)
     if (!t || !editable(t)) return
     if (t.important === q.important && t.urgent === q.urgent) return
-    await saveEdit(id, { text: t.text, due: t.due, recurrence: t.recurrence, important: q.important, urgent: q.urgent })
+    await saveEdit(id, { text: t.text, due: t.due, recurrence: t.recurrence, remind: t.remind, important: q.important, urgent: q.urgent })
   }
 
   const onDragStart = (t: TodoItem) => (e: DragEvent) => {
@@ -436,6 +479,11 @@ export function TodosView({ root, metas, onJump }: Props) {
             {t.recurrence && (
               <span title="重复规则" className="rounded-sm border border-line px-1.5 py-0.5 text-muted">
                 {recurrenceLabel(t.recurrence)}
+              </span>
+            )}
+            {t.remind && (
+              <span title="提醒时刻（缺省 09:00）" className="rounded-sm border border-line px-1.5 py-0.5 text-muted">
+                提醒 {t.remind}
               </span>
             )}
             {opts?.flags && t.important && <span className="rounded-sm border border-accent px-1.5 py-0.5 text-accent-ink">重要</span>}

@@ -47,7 +47,6 @@ pub fn kind_label(kind: &str) -> String {
 
 // ---------- 凭据：系统钥匙串（msg-key:<id>） ----------
 
-const KEY_SERVICE: &str = "Nova";
 const KEY_PREFIX: &str = "msg-key:";
 
 /// 渠道凭据（serde default 增量，旧存量兼容）：app_id/app_secret 为飞书/QQ/公众号通用两项；
@@ -92,9 +91,11 @@ impl Creds {
 }
 
 fn key_entry(id: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEY_SERVICE, &format!("{KEY_PREFIX}{id}"))
+    // 服务名随 NOVA_HOME 命名空间（T-144）：测试形态凭据不覆盖真实用户凭据
+    keyring::Entry::new(&crate::ai::key_service(), &format!("{KEY_PREFIX}{id}"))
         .map_err(|e| format!("无法打开系统钥匙串：{e}"))
 }
+
 
 /// 取通道凭据；没存过或钥匙串不可用 = None（未配置 = 零网络）
 pub fn creds_get(id: &str) -> Option<Creds> {

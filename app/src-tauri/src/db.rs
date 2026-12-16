@@ -537,6 +537,10 @@ const MIGRATION_V31: &str = r#"
 ALTER TABLE todos DROP COLUMN orphan;
 DELETE FROM todos WHERE source='note' AND note_path NOT IN (SELECT path FROM notes);
 "#;
+/// T-153 任务提醒：提醒时刻 `@HH:MM`（md 行尾元数据，缺省 09:00；语义见 todo.rs / projects.ts
+/// todoReminderText）。笔记行随 .md 重索引整行重写（rewrite_note 带 remind）。
+/// 槽位 32 与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
+const MIGRATION_V32: &str = "ALTER TABLE todos ADD COLUMN remind TEXT NOT NULL DEFAULT '';";
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -571,8 +575,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (30, MIGRATION_V30),
     // T-142 槽位 31：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
     (31, MIGRATION_V31),
+    // T-153 槽位 32：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
+    (32, MIGRATION_V32),
 ];
-const LATEST: i64 = 31;
+const LATEST: i64 = 32;
 
 struct DbHandle {
     root: String,

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import type { NoteMeta, ResearchTask, SubQuestion } from '../lib/backend'
+import { useState } from 'react'
+import type { NoteMeta, ResearchTask } from '../lib/backend'
 import { citedNumbersOf } from '../lib/research'
 import { cls, getState, toast } from '../lib/store'
 import { openLink } from '../lib/openLink'
@@ -15,8 +15,10 @@ interface Props {
   busy: boolean
   metas: NoteMeta[]
   onOpen(path: string, heading: string | null): void
-  /** 确认子问题 → 检索 + 报告 */
-  onConfirmSubs(subs: SubQuestion[]): void
+  /** 缺信息澄清卡的问题（本会话态；null = 不在发起面或无澄清） */
+  clarify: string | null
+  /** 回答澄清 → 回 running 带答案重拆续跑（一轮为限） */
+  onClarify(answer: string): void
   /** 报告预览确认落盘（DiffView 在上层承载） */
   onPreviewReport(): void
   onCancel(): void
@@ -43,20 +45,19 @@ const STAGE_TEXT: Record<ResearchTask['stage'], string> = {
 
 /**
  * 研究任务卡（W1，PRD：任务卡在对话流内；步骤展示沿折叠细节 UI）。
- * 两道确认闸门：子问题编辑确认、报告预览 → Diff 落盘（都停 waiting_confirmation）。
+ * T-146 对标 Codex：拆解不再确认——完成即自主检索（缺信息时澄清一轮）；唯一确认闸门 = 报告
+ * 预览 → Diff 落盘（waiting_confirmation，硬规则 9.3）。进行中给「停止」：生成中随时终止。
  * 来源卡 = 标题 + 域名 + 印证标记；报告引用编号点击跳来源卡，外链走系统浏览器。
  */
-export function ResearchCard({ task, steps, busy, metas, onOpen, onConfirmSubs, onPreviewReport, onCancel, onRetry, onAgain }: Props) {
-  const [draft, setDraft] = useState<SubQuestion[]>(task.sub_questions)
-  // 外部把任务推进后（重新执行带草稿直达确认步），草稿跟随最新子问题
-  useEffect(() => {
-    setDraft(task.sub_questions)
-  }, [task.sub_questions])
-
-  const toggle = (index: number) =>
-    setDraft(prev => prev.map((s, i) => (i === index ? { ...s, enabled: !s.enabled } : s)))
-  const edit = (index: number, text: string) =>
-    setDraft(prev => prev.map((s, i) => (i === index ? { ...s, text } : s)))
+export function ResearchCard({ task, steps, busy, metas, onOpen, clarify, onClarify, onPreviewReport, onCancel, onRetry, onAgain }: Props) {
+  /** 澄清回答草稿（提交即清空；卡片按 task.id 键控重挂载，跨任务不串） */
+  const [answer, setAnswer] = useState('')
+  const submitClarify = () => {
+    const v = answer.trim()
+    if (busy || !v) return
+    setAnswer('')
+    onClarify(v)
+  }
 
   const active = task.state === 'pending' || task.state === 'running'
   const needsKey = task.error.includes('密钥') || task.error.includes('Key')
@@ -79,7 +80,7 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, onConfirmSubs, 
             task.state === 'cancelled' && 'border-line text-faint',
           )}
         >
-          研究 · {STATE_TEXT[task.state]}
+          研究 · {task.state === 'waiting_confirmation' && task.stage === 'breakdown' ? '等澄清' : STATE_TEXT[task.state]}
           {active && ` · ${STAGE_TEXT[task.stage]}`}
         </span>
         <span className="ml-auto flex-none text-caption text-faint tabular-nums">
@@ -124,12 +125,17 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, onConfirmSubs, 
         </div>
       )}
 
-      {/* 进行中：一行进度 + 编排步骤（旧「简易/详细」产出模式开关已随 ChatReview 改造移除，步骤常驻内联） */}
+      {/* 进行中：一行进度 + 编排步骤 + 停止（Codex 口径①：生成中随时终止，任一挂载面可停） */}
       {active && (
-        <p className="mt-2 text-small text-accent-ink" role="status">
-          {STAGE_TEXT[task.stage]}中…
-          {task.stage === 'retrieval' && task.sources.length > 0 && `（已收集 ${task.sources.length} 个来源）`}
-        </p>
+        <div className="mt-2 flex items-center gap-2">
+          <p className="min-w-0 flex-1 text-small text-accent-ink" role="status">
+            {STAGE_TEXT[task.stage]}中…
+            {task.stage === 'retrieval' && task.sources.length > 0 && `（已收集 ${task.sources.length} 个来源）`}
+          </p>
+          <button type="button" onClick={onCancel} className={cls(ghostBtn, 'flex-none')}>
+            停止
+          </button>
+        </div>
       )}
       {steps.length > 0 && task.state !== 'completed' && (
         <ol aria-label="研究步骤" className="mt-2 space-y-1">
@@ -142,40 +148,30 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, onConfirmSubs, 
         </ol>
       )}
 
-      {/* 闸门一：子问题可编辑确认（AC3：关闭任一条后检索不含它） */}
-      {task.state === 'waiting_confirmation' && task.stage === 'breakdown' && draft.length > 0 && (
+      {/* 缺信息澄清（T-146 新建，唯一停在 breakdown 的场景）：一轮问答，答后自主续跑 */}
+      {task.state === 'waiting_confirmation' && task.stage === 'breakdown' && (
         <div className="mt-2">
-          <p className="text-caption text-faint">拆解出 {draft.length} 条子问题。勾选要检索的条目，可直接改写文字。</p>
-          <ul aria-label="子问题" className="mt-1.5 space-y-1.5">
-            {draft.map((s, i) => (
-              <li key={i} className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={s.enabled}
-                  onChange={() => toggle(i)}
-                  aria-label={`启用子问题：${s.text}`}
-                  className="flex-none accent-(--nova-color-accent-default)"
-                />
-                <input
-                  value={s.text}
-                  onChange={e => edit(i, e.target.value)}
-                  aria-label={`编辑子问题 ${i + 1}`}
-                  className={cls('h-7 min-w-0 flex-1 rounded-sm border bg-paper px-1.5 text-small outline-none transition-colors duration-(--nova-duration-fast) ease-standard focus:border-accent', s.enabled ? 'border-line text-ink' : 'border-line-soft text-faint line-through')}
-                />
-              </li>
-            ))}
-          </ul>
-          <div className="mt-2 flex justify-end gap-2">
-            <button type="button" disabled={busy} onClick={onCancel} className={ghostBtn}>
-              取消任务
+          {clarify ? (
+            <p className="whitespace-pre-wrap text-small leading-relaxed text-ink">{clarify}</p>
+          ) : (
+            <p className="text-caption text-faint">研究在等你的补充信息；澄清问题见发起研究的对话面。</p>
+          )}
+          <div className="mt-2 flex items-center gap-2">
+            <input
+              value={answer}
+              onChange={e => setAnswer(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) submitClarify()
+              }}
+              placeholder="补充信息后继续…"
+              aria-label="澄清回答"
+              className="h-8 min-w-0 flex-1 rounded-sm border border-line bg-paper px-2 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard placeholder:text-faint focus:border-accent"
+            />
+            <button type="button" disabled={busy || !answer.trim()} onClick={submitClarify} className={cls(primaryBtn, 'flex-none')}>
+              继续研究
             </button>
-            <button
-              type="button"
-              disabled={busy || draft.every(s => !s.enabled)}
-              onClick={() => onConfirmSubs(draft)}
-              className={primaryBtn}
-            >
-              确认子问题，开始检索
+            <button type="button" disabled={busy} onClick={onCancel} className={cls(ghostBtn, 'flex-none')}>
+              取消任务
             </button>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
-import { backend, onAgentTask, onMcpConfirm, onSkillsChanged, onVaultEvent, type AgentTaskView, type AiStatus, type ChatMessage, type McpConfirmEvent, type NoteMeta, type ResearchTask, type SkillView, type SubQuestion, type ThinkingKey } from '../lib/backend'
+import { backend, onAgentTask, onMcpConfirm, onSkillsChanged, onVaultEvent, type AgentTaskView, type AiStatus, type ChatMessage, type McpConfirmEvent, type NoteMeta, type ResearchTask, type SkillView, type ThinkingKey } from '../lib/backend'
 import { aiProviderOf, telemetry } from '../lib/telemetry'
 import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
@@ -10,7 +10,7 @@ import { buildCitationContext, errorAction, splitCiteMarkers, stepRows, withCite
 import { parseMentionToken, rankNotes, removeMention, type MentionToken } from '../lib/noteMatch'
 import { splitFrontmatter } from '../lib/frontmatter'
 import { summarizeArgs } from '../lib/mcp'
-import { chainLabel, reportTitle, resumeFromStage, runBreakdown, runRetrievalAndReport, type ResearchRunDeps, type ResearchStep } from '../lib/research'
+import { chainLabel, reportTitle, researchAbort, resumeFromStage, runBreakdown, type ResearchRunDeps, type ResearchStep } from '../lib/research'
 import type { AiTabKey } from '../lib/settingsGroups'
 import { assembleSkillParams, matchesTriggers, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SlashState } from '../lib/skills'
 import { btwPrompt, chatContextMessages, compactPrompt, historyContentOf, historyRoleOf, resolveSlashCommand, slashCommandsFor, type BuiltinCommandId, type SlashCommand } from '../lib/chatCommands'
@@ -137,8 +137,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const [researchMode, setResearchMode] = useState(false)
   /** 报告确认的 DiffView（承载任务 id；null = 关闭） */
   const [previewTaskId, setPreviewTaskId] = useState<string | null>(null)
-  /** 进行中的研究编排流（同库同时至多 1 条）：取消贯通到模型流与抓取 */
-  const researchAbort = useRef<AbortController | null>(null)
+  /** 缺信息澄清（T-146 新建）：澄清问题按任务 id 记录（会话态；重启清扫把它转 failed，卡片给重新执行） */
+  const [clarifyQ, setClarifyQ] = useState<Record<string, string>>({})
   // ---------- T-76 Agent 派活（入口在会话模式顶部工具条；运行卡按 id 列表化） ----------
   /** 本次表面的派活任务（spawn 快照 + `agent-task` 事件推进；重挂载后由 spawn 事件补建卡——Rust registry 无列表命令） */
   const [agentTasks, setAgentTasks] = useState<AgentTaskView[]>([])
@@ -399,7 +399,12 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       const st = await backend.aiStatus().catch(() => null)
       if (!st?.configured) throw new Error('还没有配置好模型服务：研究需要对话模型（设置 → 智能体 → 智能体配置）')
       const { complete } = await import('../lib/piRuntime')
-      const hooks: ResearchRunDeps['hooks'] = { onTask: updateTask, onStep: step => pushStep(task.id, step), signal }
+      const hooks: ResearchRunDeps['hooks'] = {
+        onTask: updateTask,
+        onStep: step => pushStep(task.id, step),
+        onClarify: q => setClarifyQ(prev => ({ ...prev, [task.id]: q })),
+        signal,
+      }
       return {
         root: root!,
         provider: task.provider,
@@ -421,17 +426,17 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     [root, updateTask, pushStep],
   )
 
-  /** 跑研究编排（首跑 / 确认子问题后续跑 / failed 重试续跑）；取消走 cancelled 终态 */
+  /** 跑研究编排（首跑 / failed 重试续跑 / 澄清答后重拆）；取消走 cancelled 终态。
+   *  T-146：拆解自主推进（无「确认子问题」入口）；answer = 用户澄清回答，带答案重拆、一轮为限 */
   const runResearch = useCallback(
-    (task: ResearchTask, subs: SubQuestion[] | null, resume = false) => {
+    (task: ResearchTask, opts: { resume?: boolean; answer?: string } = {}) => {
       const controller = new AbortController()
       researchAbort.current = controller
       void (async () => {
         try {
           const deps = await researchDeps(task, controller.signal, metas)
-          if (resume) await resumeFromStage(task, deps)
-          else if (subs) await runRetrievalAndReport(task, subs, deps)
-          else await runBreakdown(task, deps)
+          if (opts.resume) await resumeFromStage(task, deps)
+          else await runBreakdown(task, deps, { answer: opts.answer })
         } catch (e) {
           if (!controller.signal.aborted && alive.current) {
             // 模型服务没配置等启动期失败：按 failed 落库，卡片给重试入口
@@ -461,7 +466,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       .then(task => {
         updateTask(task)
         setMessages(prev => [...prev, { role: 'user', content: question, cites: [] }])
-        runResearch(task, null)
+        runResearch(task)
       })
       .catch(e => setError(e instanceof Error ? e.message : String(e)))
   }
@@ -621,11 +626,18 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     else runBtw(rest)
   }
 
-  /** 取消研究：abort 在途模型流与抓取，状态机收尾到 cancelled（外部调用不回退） */
+  /** 取消研究：abort 在途模型流与抓取，状态机收尾到 cancelled（外部调用不回退）；澄清卡一并清掉 */
   const cancelResearch = (task: ResearchTask) => {
     researchAbort.current?.abort()
     researchAbort.current = null
+    setClarifyQ(prev => ({ ...prev, [task.id]: '' }))
     void backend.researchCancel(root!, task.id).then(updateTask).catch(() => {})
+  }
+
+  /** 回答澄清（T-146）：收起问题卡 → 回 running 带答案重拆续跑 */
+  const answerClarify = (task: ResearchTask, answer: string) => {
+    setClarifyQ(prev => ({ ...prev, [task.id]: '' }))
+    runResearch(task, { answer })
   }
 
   /** failed 重试 / interrupted 重新执行：草稿已持久化直达报告确认步，否则自最近阶段续跑 */
@@ -639,7 +651,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
         .catch(e => setError(e instanceof Error ? e.message : String(e)))
       return
     }
-    runResearch(task, null, true)
+    runResearch(task, { resume: true })
   }
 
   /** 终态后再次研究：预填原问题、打开研究开关（completed/cancelled 不可逆，新任务） */
@@ -1876,7 +1888,8 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                     busy={runningTask !== null}
                     metas={metas}
                     onOpen={onOpen}
-                    onConfirmSubs={subs => runResearch(task, subs)}
+                    clarify={clarifyQ[task.id] || null}
+                    onClarify={answer => answerClarify(task, answer)}
                     onPreviewReport={() => setPreviewTaskId(task.id)}
                     onCancel={() => cancelResearch(task)}
                     onRetry={() => retryResearch(task)}

@@ -5,13 +5,11 @@
  * 旧实现「任何浮层开着就整段跳过」会让焦点丢失后的 Esc 变成死键，分屏永远收不起来。
  */
 
-export type EscapeLayer = 'palette' | 'settings' | 'search' | 'vault' | 'focus-ai' | 'ai' | 'diff' | 'split' | 'tag' | 'focus'
+export type EscapeLayer = 'palette' | 'settings' | 'vault' | 'focus-ai' | 'ai' | 'diff' | 'split' | 'tag' | 'focus'
 
 export interface EscapeFlags {
   paletteOpen: boolean
   settingsOpen: boolean
-  /** 全局搜索弹窗（列1 图标 / Ctrl+K 同通道）：顶层居中弹窗，排在 vault 之前 */
-  searchOpen: boolean
   /** 切库弹层（PRD §11.6）：📚 钮与命令面板项共用 */
   vaultMenuOpen: boolean
   aiOpen: boolean
@@ -28,7 +26,6 @@ export interface EscapeFlags {
 export function escapeLayer(flags: EscapeFlags, diffOpen: boolean): EscapeLayer | null {
   if (flags.paletteOpen) return 'palette'
   if (flags.settingsOpen) return 'settings'
-  if (flags.searchOpen) return 'search'
   if (flags.focusAiOpen) return 'focus-ai'
   if (flags.aiOpen) return 'ai'
   if (diffOpen) return 'diff'

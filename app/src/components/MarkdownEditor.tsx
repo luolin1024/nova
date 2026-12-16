@@ -91,7 +91,7 @@ function findText(view: EditorView, text: string): { from: number; to: number } 
 /** 搜索命中定位意图（SRCH-FULL-02）：先登记、编辑器就绪即消费——openPath 的 Promise 链
  *  快不过新编辑器的异步创建，纯事件会丢；同笔记已开（不重建）时经 `nova:goto-term` 直达 */
 let pendingGoto: { path: string; term: string } | null = null
-/** 登记一次「打开笔记后定位到命中词」的意图（App 的 SearchDialog onOpen 调用） */
+/** 登记一次「打开笔记后定位到命中词」的意图（命令面板打开命中笔记时调用，T-148 起 SearchDialog 已并入面板） */
 export function queueSearchGoto(path: string, term: string): void {
   pendingGoto = path && term ? { path, term } : null
 }
@@ -111,6 +111,12 @@ export interface MarkdownEditorHandle {
    * 返回 false = 编辑器未就绪，块没进文档——调用方必须提示重试，不得改走直写盘（会盖掉编辑器内容）。
    */
   appendBlock: (md: string) => boolean
+  /**
+   * 光标处插入一行待办勾选行 `- [ ] `（T-152 快捷键 / 命令面板入口）：光标在列表项里 = 同级
+   * 延续，空段落 = 整行换成任务行，其余 = 当前块后追加。走文档模型事务（可撤销），落盘沿
+   * 保存链。返回 false = 编辑器未就绪，没插入。
+   */
+  insertTodo: () => boolean
 }
 
 interface Props {
@@ -433,6 +439,43 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     view.focus()
   }, [])
 
+  /** 光标处插入待办勾选行（T-152）：schema 直构 `bullet_list > list_item(checked:false) > 段落`，
+   * 不走 remark 解析（空任务行的解析形状依赖 remark 细节；纯文本插入会被序列化转义）。
+   * 列表项光标 = 同级延续；空段落整行换；其余当前块后追加。可撤销事务，光标落进新任务行 */
+  const insertTodo = useCallback((): boolean => {
+    const view = viewRef.current
+    if (!view || view.isDestroyed) return false
+    const schema = view.state.schema
+    const itemType = schema.nodes.list_item
+    const listType = schema.nodes.bullet_list
+    if (!itemType || !listType) return false
+    const item = itemType.create({ checked: false }, schema.nodes.paragraph.create())
+    const list = listType.create(null, item)
+    const { $from } = view.state.selection
+    const tr = view.state.tr
+    // 列表延续：光标在任意深度的列表项里 → 同级追加任务项（新项段落内容位 = at+2）
+    for (let d = $from.depth; d > 0; d--) {
+      if ($from.node(d).type === itemType) {
+        const at = $from.after(d)
+        tr.insert(at, item)
+        tr.setSelection(TextSelection.create(tr.doc, at + 2))
+        view.dispatch(tr.scrollIntoView())
+        view.focus()
+        return true
+      }
+    }
+    // 块级：顶层空段落整行换成任务列表，否则块后追加（新行段落内容位 = 落点+3）
+    const start = $from.before(1)
+    const end = $from.after(1)
+    const emptyBlock = $from.depth === 1 && $from.node(1).type === schema.nodes.paragraph && $from.node(1).content.size === 0
+    if (emptyBlock) tr.replaceWith(start, end, list)
+    else tr.insert(end, list)
+    tr.setSelection(TextSelection.create(tr.doc, (emptyBlock ? start : end) + 3))
+    view.dispatch(tr.scrollIntoView())
+    view.focus()
+    return true
+  }, [])
+
   useImperativeHandle(
     ref,
     () => ({
@@ -463,8 +506,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
         view.focus()
         return true
       },
+      // T-152：光标处插入待办勾选行（快捷键 new-todo 与命令面板同入口）
+      insertTodo,
     }),
-    [],
+    [insertTodo],
   )
 
   // 已知标题变化 → 已解析 / 未解析样式随之更新

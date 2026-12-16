@@ -563,17 +563,21 @@ export function ResearchSearchSection({ base, draft, setDraft, status, msg, setM
       return { ...d, engines }
     })
 
-  const keyRow = (which: 'tavily' | 'brave', label: string, hint: string) => (
+  const keyRow = (which: 'tavily' | 'brave', label: string, hint: string) => {
+    const saved = which === 'tavily' ? status?.tavily_key_set : status?.brave_key_set
+    const head = which === 'tavily' ? status?.tavily_key_head : status?.brave_key_head
+    return (
     <Row label={label} labelledBy={`${base}-research-${which}`} hint={hint}>
       <div>
         <input
-          id={`${base}-research-${which}`}
+          id={`${base}-research-${which}-input`}
+          aria-labelledby={`${base}-research-${which}`}
           type="password"
           autoComplete="off"
           spellCheck={false}
           value={which === 'tavily' ? draft.tavily_key : draft.brave_key}
           onChange={e => setDraft(d => (which === 'tavily' ? { ...d, tavily_key: e.target.value } : { ...d, brave_key: e.target.value }))}
-          placeholder={(which === 'tavily' ? status?.tavily_key_set : status?.brave_key_set) ? '已保存；留空保持不变' : '免费层即可，tavily.com / brave.com 申请'}
+          placeholder={saved ? (head ? `已保存（${head}…）；留空保持不变` : '已保存；留空保持不变') : '免费层即可，tavily.com / brave.com 申请'}
           className={inputClass}
         />
         {(which === 'tavily' ? status?.tavily_key_set : status?.brave_key_set) && (
@@ -590,9 +594,11 @@ export function ResearchSearchSection({ base, draft, setDraft, status, msg, setM
         )}
       </div>
     </Row>
-  )
+    )
+  }
 
   return (
+
     <>
       <Row label="搜索引擎链" labelledBy={`${base}-research-engines`} hint="勾选启用，按链序自动降级（失败/未配置即落到下一级）；全部失败才报错">
         <div aria-labelledby={`${base}-research-engines`}>

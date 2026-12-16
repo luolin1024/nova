@@ -18,7 +18,7 @@ export function DeleteDialog({
 }: {
   /** 删除目标（基名）：单项 = 常规单删卡；多项 = 批量一次确认 */
   names: string[]
-  /** 指向它的笔记数（F4 面板同源数值；null = 还没查到；批量不显示） */
+  /** 指向它的笔记数（与悬空链接重建同源的统计；null = 还没查到；批量不显示） */
   backlinks: number | null
   permanent: boolean
   onCancel(): void

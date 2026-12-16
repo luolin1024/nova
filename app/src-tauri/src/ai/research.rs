@@ -477,12 +477,16 @@ pub fn domain_of(url: &str) -> String {
 }
 
 fn search_error(status: u16, body: &str) -> String {
+    // 错误形状各家不同：openai/brave 是 error.message / error；Tavily（FastAPI）是 {"detail":{"error":…}} 或 {"detail":…}。
+    // 都取不到再退回原文前 160 字（T-144：401 时用户必须看到「密钥无效」原文，否则以为配置没生效）
     let detail: String = serde_json::from_str::<serde_json::Value>(body)
         .ok()
-        .and_then(|v| v["error"]["message"].as_str().or_else(|| v["error"].as_str()).map(str::to_string))
+        .and_then(|v| {
+            v["error"]["message"].as_str().or_else(|| v["error"].as_str()).or_else(|| v["detail"]["error"].as_str()).or_else(|| v["detail"].as_str()).map(str::to_string)
+        })
         .unwrap_or_else(|| body.trim().chars().take(160).collect());
     if matches!(status, 401 | 403 | 429) {
-        return format!("搜索服务拒绝请求：{detail}。请检查密钥有效性或免费额度后重试。");
+        return format!("搜索服务拒绝请求：{detail}。请到 设置 → 智能体 → 研究搜索 核对该引擎已保存的 API Key（额度耗尽、误填模型服务的 Key 都会被拒绝）。");
     }
     format!("搜索服务返回错误（HTTP {status}）：{detail}")
 }
@@ -723,7 +727,11 @@ pub struct ResearchStatus {
     /// SearXNG 实例地址（非机密；设置草稿回填用，避免整对象保存把它抹掉）
     pub searxng_url: String,
     pub tavily_key_set: bool,
+    /// 已存 Tavily Key 的前 7 位（诊断用：一眼看出存的是不是真 Tavily Key——T-144 事故里存的是测试 Key）
+    pub tavily_key_head: Option<String>,
     pub brave_key_set: bool,
+    /// 已存 Brave Key 的前 7 位（同上）
+    pub brave_key_head: Option<String>,
     pub max_sub_questions: usize,
     pub max_sources: usize,
 }
@@ -732,12 +740,19 @@ pub fn status(handle: &tauri::AppHandle) -> Res<ResearchStatus> {
     status_dir(&crate::settings::config_dir(handle)?)
 }
 
+/// 已存 Key 的前 7 位（None = 未存）；只给头不给体，诊断「存的是哪把 Key」足够
+fn key_head(account: &str) -> Option<String> {
+    crate::ai::research_key_get(account).map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).map(|k| k.chars().take(7).collect())
+}
+
 /// dir 形态的研究子节状态（nova-core sidecar）：与 [`status`] 同一管线
 pub fn status_dir(dir: &std::path::Path) -> Res<ResearchStatus> {
     let settings = crate::ai::GlobalAi::load(dir).research;
     Ok(ResearchStatus {
         tavily_key_set: crate::ai::research_key_get(TAVILY_KEY_ACCOUNT).is_some_and(|k| !k.trim().is_empty()),
+        tavily_key_head: key_head(TAVILY_KEY_ACCOUNT),
         brave_key_set: crate::ai::research_key_get(BRAVE_KEY_ACCOUNT).is_some_and(|k| !k.trim().is_empty()),
+        brave_key_head: key_head(BRAVE_KEY_ACCOUNT),
         engines: settings.engines.clone(),
         searxng_url: settings.searxng_url.clone(),
         max_sub_questions: settings.max_sub_questions,
@@ -1170,10 +1185,16 @@ mod tests {
     #[test]
     fn search_errors_carry_the_prd_wording() {
         let e = search_error(401, r#"{"error":{"message":"Invalid API key"}}"#);
-        assert_eq!(e, "搜索服务拒绝请求：Invalid API key。请检查密钥有效性或免费额度后重试。");
-        assert!(search_error(429, "quota").contains("免费额度"));
+        assert_eq!(e, "搜索服务拒绝请求：Invalid API key。请到 设置 → 智能体 → 研究搜索 核对该引擎已保存的 API Key（额度耗尽、误填模型服务的 Key 都会被拒绝）。");
+        // Tavily（FastAPI）的错误形状 {"detail":{"error":…}} / {"detail":…} 同样要取出原文（T-144 事故里被丢成整段 JSON）
+        let e = search_error(401, r#"{"detail":{"error":"Unauthorized: missing or invalid API key."}}"#);
+        assert!(e.contains("Unauthorized: missing or invalid API key"), "{e}");
+        assert!(e.contains("研究搜索"), "{e}");
+        assert!(search_error(400, r#"{"detail":"Invalid request payload"}"#).contains("Invalid request payload"));
+        assert!(search_error(429, "quota").contains("研究搜索"));
         assert!(search_error(500, "boom").contains("HTTP 500"), "其余状态带状态码与详情");
     }
+
 
     #[test]
     fn query_encoding_and_request_shapes_follow_the_providers() {

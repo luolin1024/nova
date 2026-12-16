@@ -18,7 +18,7 @@ interface Props {
   style?: React.CSSProperties
   className?: string
   onPane(pane: Pane): void
-  /** 全局搜索弹窗（Notion 式）：列1 搜索图标与 Ctrl+K 同通道开弹窗 */
+  /** 全局搜索（T-148 单一入口）：列1 搜索图标与 Ctrl+K / Ctrl+Shift+F 同开命令面板 */
   onSearch(): void
   /** 列1 收起（布局七件 4，ChatGPT 式）：三图标行「向左收起」钮，Ctrl+B 同通道 */
   onCollapse(): void
@@ -122,9 +122,9 @@ const COLLAPSE = (
 )
 
 /**
- * 列1 面板列（工作模式重构 PRD §0.2 / v6 终版）：图标行（全局搜索弹窗 / 向左收起列1 / 组织轴 / 星标）
+ * 列1 面板列（工作模式重构 PRD §0.2 / v6 终版）：图标行（全局搜索 / 向左收起列1 / 组织轴 / 星标）
  * + 文件树态的五小图标工具条（新建文件 / 新建文件夹 / 排序 / 定位当前文件 / 全部折叠）+ 文件树。
- * 搜索不再是列1 内嵌面板：图标开居中弹窗（SearchDialog，Ctrl+K 同通道）。
+ * 搜索即命令面板（T-148 单一入口）：图标与 Ctrl+K / Ctrl+Shift+F 同开面板。
  * 「切换知识库」不在列1——移至左缘模式栏底端 📚（PRD §11.6，Ribbon 常驻任何模式）。
  */
 export function LeftSidebar({

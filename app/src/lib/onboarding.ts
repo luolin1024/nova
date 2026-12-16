@@ -1,7 +1,7 @@
 /**
  * T-77 任务式引导「三分钟上手」：清单卡 + 主视图气泡。
  * - 完成检测走真实行为：双链笔记打开 / 问 AI / 看图谱从 store 现有态派生（deriveDone，组件并入）；
- *   全局搜索 / 删除到回收站在行为点显式埋点（SearchDialog、store.trashPath → markTask）。
+ *   全局搜索 / 删除到回收站在行为点显式埋点（CommandPalette、store.trashPath → markTask）。
  * - 持久化只在 localStorage：完成、跳过、气泡已看（不进设置文件，零内容采集）。
  * - 清单只挂在示例库（openVault origin=sample_library 时 armRoot 记库根）：跳过或全部完成不再出现，
  *   命令面板「重看引导」（restartOnboarding）可重唤。

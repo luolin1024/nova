@@ -2,7 +2,8 @@
  * 命令面板查询的纯逻辑（C8②③）：多条件过滤与逐词高亮。
  * - 条件：沿既有前缀风格新增 `tag:xx`（只看含标签 xx 的笔记）与 `path:xx`（路径含 xx），
  *   可与任意文字组合、可叠加（多条件 AND）；`-词` 为排除词（后端 FTS 令牌级 NOT）；
- *   `"短语"` 引号原样保留（短语语义在后端 FTS5）；`>` `[[` `#` `?` 前缀语义不变。
+ *   `"短语"` 引号原样保留（短语语义在后端 FTS5）；`>` `[[` `#` `?` 前缀语义不变；
+ *   `since:YYYY-MM-DD` / `until:YYYY-MM-DD` 按修改时间闭区间过滤（T-148 自搜索弹窗收编）。
  * - 高亮：后端把查询分词（OR），命中不一定连续，逐词在标题与摘要里标亮。
  */
 
@@ -13,19 +14,31 @@ export interface Conditions {
   paths: string[]
   /** -前缀收集到的排除词（AND NOT；正文级在后端 FTS，清单上按标题/路径尽力过滤） */
   excl: string[]
+  /** since:YYYY-MM-DD：只看该日（含）之后修改的笔记；非法日期输入当普通词 */
+  since: string
+  /** until:YYYY-MM-DD：只看该日（含）之前修改的笔记 */
+  until: string
   /** 去掉条件记号后的搜索词（引号原样保留） */
   text: string
 }
 
-const COND_RE = /^(tag|path):(.+)$/i
+const COND_RE = /^(tag|path|since|until):(.+)$/i
+/** 日期串合法形态（mtime 过滤只在合法日期上做，非法输入当普通搜索词） */
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
-/** 面板查询解析：先取 `>` `[[` `#` `?` 类型前缀，再从剩余部分提取 tag:/path:/-排除 条件 */
+/** 本地时区的当日零点 / 末日秒（NoteMeta.mtime 秒与之比较；闭区间含端日） */
+export const dayStart = (d: string) => new Date(`${d}T00:00:00`).getTime() / 1000
+export const dayEnd = (d: string) => new Date(`${d}T23:59:59`).getTime() / 1000
+
+/** 面板查询解析：先取 `>` `[[` `#` `?` 类型前缀，再从剩余部分提取 tag:/path:/-排除/since:/until: 条件 */
 export function parseQuery(query: string): { prefix: string; cond: Conditions } {
   const q = query.trim()
   const prefix = ['[[', '>', '#', '?'].find(p => q.startsWith(p)) ?? ''
   const tags: string[] = []
   const paths: string[] = []
   const excl: string[] = []
+  let since = ''
+  let until = ''
   const words: string[] = []
   for (const token of q.slice(prefix.length).trim().split(/\s+/).filter(Boolean)) {
     if (token.length > 1 && token.startsWith('-')) {
@@ -35,9 +48,11 @@ export function parseQuery(query: string): { prefix: string; cond: Conditions } 
     const m = COND_RE.exec(token)
     if (m?.[1] === 'tag') tags.push(m[2])
     else if (m?.[1] === 'path') paths.push(m[2])
+    else if (m?.[1] === 'since' && DATE_RE.test(m[2])) since = m[2]
+    else if (m?.[1] === 'until' && DATE_RE.test(m[2])) until = m[2]
     else words.push(token)
   }
-  return { prefix, cond: { tags, paths, excl, text: words.join(' ') } }
+  return { prefix, cond: { tags, paths, excl, since, until, text: words.join(' ') } }
 }
 
 /**
@@ -65,8 +80,14 @@ export function filterByConditions<T extends { path: string }>(hits: T[], cond: 
   return hits
 }
 
-/** 多条件下没有搜索词也算有效查询（只按条件过滤） */
-export const hasConditions = (cond: Conditions): boolean => cond.tags.length > 0 || cond.paths.length > 0 || cond.excl.length > 0
+/** 多条件下没有搜索词也算有效查询（只按条件过滤；mtime 区间同样算条件） */
+export const hasConditions = (cond: Conditions): boolean => cond.tags.length > 0 || cond.paths.length > 0 || cond.excl.length > 0 || !!cond.since || !!cond.until
+
+/** mtime 区间条件（秒）：非空且路径修改时间在闭区间外 = 剔除。mtime 缺失按最旧（0）处理 */
+export function inMtimeRange(mtime: number | undefined, cond: Conditions): boolean {
+  const t = mtime ?? 0
+  return (!cond.since || t >= dayStart(cond.since)) && (!cond.until || t <= dayEnd(cond.until))
+}
 
 /** 命中区间（半开）：逐词找最早的命中处，重叠跳过；查询为空返回空 */
 export function tokenSpans(text: string, tokens: string[]): [number, number][] {

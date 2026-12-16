@@ -6,7 +6,6 @@ import { escapeLayer, type EscapeFlags } from './escapeChain.ts'
 const flags = (over: Partial<EscapeFlags> = {}): EscapeFlags => ({
   paletteOpen: false,
   settingsOpen: false,
-  searchOpen: false,
   aiOpen: false,
   splitPath: null,
   tagFilterOpen: false,
@@ -18,7 +17,6 @@ test('自上而下收起链：浮层按顶层优先逐层让位', () => {
   assert.equal(escapeLayer(flags({ paletteOpen: true }), false), 'palette')
   assert.equal(escapeLayer(flags({ paletteOpen: true, splitPath: 'b.md' }), false), 'palette', '面板开着时先收面板，不直接收分屏')
   assert.equal(escapeLayer(flags({ settingsOpen: true }), false), 'settings')
-  assert.equal(escapeLayer(flags({ searchOpen: true }), false), 'search', '搜索弹窗排在设置之下、切库弹层之上')
   assert.equal(escapeLayer(flags({ aiOpen: true }), false), 'ai')
   assert.equal(escapeLayer(flags(), true), 'diff', 'Diff 层返回但 App 不处理（DiffView 在 window 自收）')
 })

@@ -6,7 +6,7 @@ interface Props {
   root: string | null
   path: string
   onOpen: (path: string) => void
-  /** 悬空邻居节点点击时重建（F4） */
+  /** 悬空邻居节点点击时重建 */
   onRecreate: (target: string) => void
 }
 

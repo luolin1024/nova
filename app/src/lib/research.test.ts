@@ -1,12 +1,15 @@
 // 运行：node --test src/lib/research.test.ts
 // W1 Research 的纯函数与提示词契约测试：拆解解析、引用剔除、标题派生、
 // 资料包裹（来源不进指令位）、并发池上限、取消路径。
+// T-146：删拆解确认层（自主推进）、缺信息澄清一轮、全局停止与断点续跑回归。
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { ResearchState, ResearchStage, ResearchTask, SubQuestion } from './backend.ts'
 import {
   breakdownValid,
   mapPool,
   parseBreakdown,
+  parseClarify,
   reportTitle,
   reportPrompt,
   breakdownPrompt,
@@ -14,8 +17,12 @@ import {
   uniqueBy,
   chainLabel,
   taskChainLabel,
+  runBreakdown,
+  resumeFromStage,
   FETCH_CONCURRENCY,
   MODEL_FAIL,
+  type ResearchRunDeps,
+  type ResearchStep,
 } from './research.ts'
 
 test('MODEL_FAIL（T-128 Q12 归因改正）：不再说「研究服务调用失败」，带阶段与续跑指引', () => {
@@ -127,4 +134,143 @@ test('搜索引擎链（六项打磨）：链串 ↔ 界面名', () => {
   assert.equal(chainLabel([]), '')
   assert.equal(taskChainLabel('duckduckgo>tavily'), 'DuckDuckGo → Tavily', 'research_create 落库形态')
   assert.equal(taskChainLabel(''), '')
+})
+
+// ---------- T-146：删确认层 / 缺信息澄清 / 停止与续跑（假 deps 直驱编排器） ----------
+
+function fakeTask(): ResearchTask {
+  return {
+    id: 't1',
+    question: '研究问题',
+    state: 'pending' as ResearchState,
+    stage: 'breakdown' as ResearchStage,
+    provider: 'duckduckgo',
+    sub_questions: [],
+    sources: [],
+    report_draft: '',
+    saved_path: '',
+    error: '',
+    interrupted: false,
+    created_at: 1,
+    updated_at: 1,
+  }
+}
+
+function fakeDeps(overrides: { complete?: ResearchRunDeps['complete']; search?: ResearchRunDeps['search']; signal?: AbortSignal } = {}) {
+  const patches: Record<string, unknown>[] = []
+  const steps: ResearchStep[] = []
+  let clarify: string | null = null
+  const deps: ResearchRunDeps = {
+    root: 'vault',
+    provider: 'duckduckgo',
+    maxSources: 5,
+    noteTitles: [],
+    complete: overrides.complete ?? (async () => JSON.stringify(['子问题甲', '子问题乙', '子问题丙'])),
+    search:
+      overrides.search ??
+      (async q => [{ url: `https://x.test/${encodeURIComponent(q)}`, domain: 'x.test', title: q, snippet: '摘要' }]),
+    fetchPage: async () => '正文',
+    patch: async (_id, p) => {
+      patches.push(p)
+      return fakeTask()
+    },
+    hooks: {
+      onTask: () => {},
+      onStep: s => steps.push(s),
+      onClarify: q => {
+        clarify = q
+      },
+      signal: overrides.signal ?? new AbortController().signal,
+    },
+  }
+  return { deps, patches, steps, clarifyGot: () => clarify }
+}
+
+test('parseClarify（T-146）：容忍围栏/说明文字提取澄清问题；数组输出、缺字段、乱文返回 null', () => {
+  assert.equal(parseClarify('{"clarify":"你想比较哪两个框架？"}'), '你想比较哪两个框架？')
+  assert.equal(parseClarify('好的。```json\n{"clarify": " 范围是什么 "}\n```以上。'), '范围是什么')
+  assert.equal(parseClarify('["甲","乙","丙"]'), null)
+  assert.equal(parseClarify('{"other":1}'), null)
+  assert.equal(parseClarify('not json at all'), null)
+})
+
+test('breakdown prompt（T-146）：clarify 逃生口只在拆不出时开；带回答后禁止再问', () => {
+  const { prompt } = breakdownPrompt('问题', 8)
+  assert.ok(prompt.includes('3 到 8 条'))
+  assert.ok(prompt.includes('JSON 字符串数组'))
+  assert.ok(prompt.includes('{"clarify"'))
+  assert.ok(prompt.includes('其余任何情况都不要要求澄清'), '澄清只留给信息不足场景')
+  const answered = breakdownPrompt('问题', 8, '只看开源方案').prompt
+  assert.ok(answered.includes('用户对上一轮澄清的回答：只看开源方案'))
+  assert.ok(answered.includes('不要再输出 clarify'))
+})
+
+test('runBreakdown（T-146 删确认层）：拆解完成不停 waiting_confirmation，直接推进检索到报告闸门', async () => {
+  const { deps, patches, steps } = fakeDeps()
+  await runBreakdown(fakeTask(), deps)
+  const firstWait = patches.find(p => p.state === 'waiting_confirmation')
+  assert.ok(firstWait?.report_draft, '唯一一次 waiting_confirmation = 报告闸门（带草稿）——拆解确认层已删')
+  assert.ok(patches.some(p => Array.isArray(p.sub_questions) && (p.sub_questions as SubQuestion[]).length === 3), '子问题照常落库（断点续跑依据）')
+  assert.ok(firstWait && patches.indexOf(patches.find(p => Array.isArray(p.sub_questions)))! < patches.indexOf(firstWait), '子问题先落库，随后直达报告闸门')
+  assert.ok(steps.some(s => s.label === '拆解' && s.detail.includes('自主推进检索')))
+  assert.ok(steps.some(s => s.label === '报告'), '报告阶段真实跑到')
+})
+
+test('runBreakdown（T-146 缺信息澄清）：模型 clarify → 停 waiting_confirmation 一轮并回调 onClarify，不检索', async () => {
+  let searched = false
+  const { deps, patches, clarifyGot } = fakeDeps({
+    complete: async () => '前言```json\n{"clarify":"研究范围是哪个时间窗？"}\n```后记',
+    search: async () => {
+      searched = true
+      return []
+    },
+  })
+  await runBreakdown(fakeTask(), deps)
+  assert.ok(patches.some(p => p.state === 'waiting_confirmation'), 'clarify 停在六态内的 waiting_confirmation')
+  assert.equal(clarifyGot(), '研究范围是哪个时间窗？', '问题经 onClarify 交前端问题卡')
+  assert.equal(searched, false, '澄清轮不检索')
+})
+
+test('runBreakdown（T-146 一轮为限）：已答过再遇 clarify → failed 归因模型，不再等第二轮', async () => {
+  const { deps, patches } = fakeDeps({ complete: async () => '{"clarify":"还想问什么"}' })
+  await runBreakdown(fakeTask(), deps, { answer: '上一轮的回答' })
+  const failPatch = patches.find(p => p.state === 'failed')
+  assert.ok(failPatch, '按模型失败收口')
+  assert.ok(String(failPatch.error).includes('已补充信息'))
+  assert.ok(String(failPatch.error).includes('拆解'), '归因到阶段（MODEL_FAIL 口径）')
+})
+
+test('runBreakdown 取消路径（T-146 停止钮回归）：signal 中止 → cancelled 终态收尾', async () => {
+  const ac = new AbortController()
+  const { deps, patches } = fakeDeps({
+    signal: ac.signal,
+    complete: async () => {
+      ac.abort()
+      return JSON.stringify(['甲', '乙', '丙'])
+    },
+  })
+  await runBreakdown(fakeTask(), deps)
+  assert.ok(patches.some(p => p.state === 'cancelled'), 'abort 后收口 cancelled（可再发起）')
+})
+
+test('resumeFromStage（T-146 回归）：检索段失败重试不重拆解，用已落库子问题直跑报告', async () => {
+  let completeCalls = 0
+  const { deps, patches } = fakeDeps({
+    complete: async () => {
+      completeCalls += 1
+      return '报告草稿 [1]'
+    },
+  })
+  const task = {
+    ...fakeTask(),
+    stage: 'retrieval' as ResearchStage,
+    sub_questions: [
+      { text: '子问题甲', enabled: true },
+      { text: '子问题乙', enabled: true },
+      { text: '子问题丙', enabled: true },
+    ],
+  }
+  await resumeFromStage(task, deps)
+  assert.equal(completeCalls, 1, '只跑报告生成，不重拆解')
+  assert.ok(patches.some(p => p.state === 'waiting_confirmation' && p.report_draft), '续跑到报告闸门')
 })

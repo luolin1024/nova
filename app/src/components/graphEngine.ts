@@ -266,7 +266,7 @@ export function createGraphEngine(host: HTMLElement, opts: GraphEngineOptions): 
       g.globalAlpha = (faded(n) ? DIM_ALPHA : 1) * shade(n)
       g.beginPath(); g.arc(n.x, n.y, r, 0, Math.PI * 2)
       if (n.dangling) {
-        // 悬空链接的假节点：虚线空心（F4），与实心笔记和普通孤岛都区分
+        // 悬空链接的假节点：虚线空心，与实心笔记和普通孤岛都区分
         g.setLineDash([4, 3])
         g.lineWidth = 1.5 / k
         g.strokeStyle = t.orphan
@@ -391,7 +391,7 @@ export function createGraphEngine(host: HTMLElement, opts: GraphEngineOptions): 
       // 松手后这一片重新松弛，把周围的节点推开
       alpha = Math.max(alpha, 0.5)
       drag = null
-      // 没怎么移动 = 点击：打开这篇笔记；悬空节点则一键重建（F4）
+      // 没怎么移动 = 点击：打开这篇笔记；悬空节点则一键重建
       if (held.moved < 6) {
         if (held.n.dangling) opts.onRecreate(held.n.path)
         else opts.onOpen(held.n.path)

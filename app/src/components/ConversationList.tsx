@@ -1,7 +1,7 @@
 // AI 会话模式的左栏会话列表：复用 ai_conversations 历史，
 // 可新建；点击打开该会话的标签（已在就呈现）。与文件栏同位同宽，Ribbon 的文件栏开合同一只管它。
 import type { CSSProperties } from 'react'
-import { cls, type AiConversationInfo } from '../lib/store'
+import { cls, getState, refreshAiConversations, useStore, type AiConversationInfo } from '../lib/store'
 import { BrandMark } from './BrandMark'
 
 interface Props {
@@ -29,6 +29,7 @@ function relativeTime(ts: number, now: number): string {
 
 export function ConversationList({ conversations, activeConversationId, streaming, style, className, onOpen, onNew, onDelete }: Props) {
   const now = Math.floor(Date.now() / 1000)
+  const aiConvsError = useStore().aiConvsError
   return (
     <aside aria-label="会话列表" className={cls('flex flex-none flex-col overflow-hidden border-r border-line bg-paper-deep', className)} style={style}>
       <div className="flex flex-none items-center gap-1.5 px-2.5 pt-3 pb-1.5">
@@ -47,17 +48,31 @@ export function ConversationList({ conversations, activeConversationId, streamin
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
         {conversations.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
-            <BrandMark size={24} className="text-faint" />
-            <p className="text-small leading-relaxed text-faint">还没有会话</p>
-            <button
-              type="button"
-              onClick={onNew}
-              className="rounded-sm border border-line bg-panel px-2.5 py-1 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
-            >
-              新建会话
-            </button>
-          </div>
+          aiConvsError ? (
+            /* T-145：清单装载失败可见可操作——原因 + 重试，不再恒空没说法 */
+            <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
+              <p role="alert" className="text-small leading-relaxed text-danger">{aiConvsError}</p>
+              <button
+                type="button"
+                onClick={() => void refreshAiConversations(getState().root)}
+                className="rounded-sm border border-line bg-panel px-2.5 py-1 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+              >
+                重试
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
+              <BrandMark size={24} className="text-faint" />
+              <p className="text-small leading-relaxed text-faint">还没有会话</p>
+              <button
+                type="button"
+                onClick={onNew}
+                className="rounded-sm border border-line bg-panel px-2.5 py-1 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+              >
+                新建会话
+              </button>
+            </div>
+          )
         ) : (
           conversations.map(c => {
             const on = c.id === activeConversationId

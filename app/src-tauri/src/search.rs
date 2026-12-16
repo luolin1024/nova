@@ -585,6 +585,22 @@ mod tests {
         assert!(find_filtered(&app, &root, "   ", &["排除".into()], 20).unwrap().is_empty(), "空搜索词照旧返回空");
     }
 
+    /// T-148：`"短语"` 真短语语义——连续片段命中、词序打乱或中间插词的不命中（引号曾退化成 OR）
+    #[test]
+    fn quoted_phrase_matches_contiguous_sequence_only() {
+        let (_dir, app, root) = vault(
+            "search-phrase",
+            &[
+                ("a.md", "# 甲\n\n武夷山岩茶是乌龙茶的代表\n"),
+                ("b.md", "# 乙\n\n乌龙茶与武夷山，岩茶另说\n"),
+            ],
+        );
+        assert_eq!(find(&app, &root, "岩茶").unwrap().len(), 2, "无引号 OR：两篇都含岩茶");
+        let phrase = find(&app, &root, "\"岩茶是乌龙茶\"").unwrap();
+        assert_eq!(phrase.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), ["a.md"], "短语只命中连续片段");
+        assert_eq!(phrase[0].term, "岩茶是乌龙茶", "命中词原样（剥引号）供定位");
+    }
+
     /// SRCH-FULL-02：Hit 带命中偏移（字符计）与命中词原样，摘要照旧落在命中处
     #[test]
     fn search_hit_carries_offset_and_term() {

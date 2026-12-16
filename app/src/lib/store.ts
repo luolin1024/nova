@@ -151,8 +151,6 @@ export interface State {
   index: { done: number; total: number } | null
   focus: boolean
   paletteOpen: boolean
-  /** 全局搜索弹窗开着（列1 搜索图标 / Ctrl+K 同通道）；会话态 */
-  searchOpen: boolean
   settingsOpen: boolean
   /** 关联信息版本号：保存 / 同步后 +1，驱动文档面板与目录树重新拉取 */
   infoTick: number
@@ -298,7 +296,6 @@ const initial: State = {
   index: null,
   focus: false,
   paletteOpen: false,
-  searchOpen: false,
   settingsOpen: false,
   infoTick: 0,
   vaultMenuOpen: false,
@@ -1824,7 +1821,7 @@ export async function revealPath(rel: string): Promise<void> {
   }
 }
 
-/** 悬空链接一键重建（F4）：按目标文本新建同名笔记并打开它。
+/** 悬空链接一键重建：按目标文本新建同名笔记并打开它。
  *  落点与双链点击自动创建一致（T-120⑤：pages_folder 默认落点；带路径的按路径）——
  *  裸名直传会在库根落文件，与另一建缺失笔记面行为分裂（FuncTest AC3c 实证） */
 export async function recreateNote(target: string): Promise<void> {
@@ -2020,7 +2017,7 @@ export function setWidth(which: WidthKey, width: number, commit = false): void {
   if (commit) void saveSettings(patch)
 }
 
-export function toggle(key: 'focus' | 'paletteOpen' | 'settingsOpen' | 'vaultMenuOpen' | 'searchOpen'): void {
+export function toggle(key: 'focus' | 'paletteOpen' | 'settingsOpen' | 'vaultMenuOpen'): void {
   // 退出专注时顺带收掉专注浮层（浮层只在专注下有意义）
   if (key === 'focus') {
     set(s => (s.focus ? { focus: false, focusAiOpen: false } : { focus: true }))

@@ -11,6 +11,7 @@ import {
   breakdownPrompt,
   diffDays,
   dueReminderText,
+  todoReminderText,
   ganttRows,
   isDue,
   isOverdue,
@@ -254,6 +255,33 @@ test('dueReminderText covers advance window due-day and overdue', () => {
   assert.equal(dueReminderText(open('2026-12-01'), '2026-12-12'), 'x（已过期 2026-12-01）')
   assert.equal(dueReminderText(task('y', { due_date: '2026-12-10', status: 'done' }), '2026-12-12'), null, '已清不提醒')
   assert.equal(dueReminderText(task('z', { due_date: '' }), '2026-12-12'), null, '无到期日不提醒')
+})
+
+test('todoReminderText fires at line HH:MM (default 09:00): due-day, overdue sweep, undated deferral (T-153)', () => {
+  const t = (over: Partial<{ done: boolean; due: string; remind: string; text: string }> = {}) => ({
+    done: false,
+    due: '',
+    remind: '',
+    text: 'x',
+    ...over,
+  })
+  // 时刻未到不响；到点即响（截止日该时刻）
+  assert.equal(todoReminderText(t({ due: '2026-12-16' }), '2026-12-16', 539), null, '今天 09:00 前')
+  assert.equal(todoReminderText(t({ due: '2026-12-16' }), '2026-12-16', 540), 'x（今天到期）', '到点')
+  // 自定义 @HH:MM
+  assert.equal(todoReminderText(t({ due: '2026-12-16', remind: '17:30' }), '2026-12-16', 600), null, '10:00 未到 17:30')
+  assert.equal(todoReminderText(t({ due: '2026-12-16', remind: '17:30' }), '2026-12-16', 1050), 'x（今天到期）')
+  // 未来到期：截止日该时刻才响；逾期未清：今天该时刻补响
+  assert.equal(todoReminderText(t({ due: '2026-12-20' }), '2026-12-16', 600), null, '未到期不提醒')
+  assert.equal(todoReminderText(t({ due: '2026-12-10' }), '2026-12-16', 539), null, '逾期补响也在时刻之后')
+  assert.equal(todoReminderText(t({ due: '2026-12-10' }), '2026-12-16', 541), 'x（已过期 2026-12-10）')
+  // 无截止日：当天该时刻扫一遍，已过顺延次日（窗口外不补响）
+  assert.equal(todoReminderText(t(), '2026-12-16', 539), null)
+  assert.equal(todoReminderText(t(), '2026-12-16', 540), 'x（今天 09:00）')
+  assert.equal(todoReminderText(t(), '2026-12-16', 543), null, '已过窗口 = 顺延次日')
+  // 已完成不提醒；非法时刻串回落缺省 09:00
+  assert.equal(todoReminderText(t({ done: true, due: '2026-12-16' }), '2026-12-16', 540), null)
+  assert.equal(todoReminderText(t({ remind: '9:00', due: '2026-12-16' }), '2026-12-16', 540), 'x（今天到期）')
 })
 
 test('agentBadge parses state id pairs and agentPrompt builds the dispatch text', () => {

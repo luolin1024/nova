@@ -1,6 +1,7 @@
 // W1 AI Research（PRD `docs/prd/2026-12-04-AI-Research-MVP-PRD.md`）：研究编排器与纯函数。
-// 状态机的校验与持久化在 Rust（ai/research.rs），本文件只驱动：拆解 → 确认子问题 →
-// 检索（≤3 并发抓取）→ 报告 → 确认落盘。安全红线：搜索/网页正文只作数据回填进 user 通道
+// 状态机的校验与持久化在 Rust（ai/research.rs），本文件只驱动：拆解（完成即自主推进检索，
+// T-146 删「拆解计划确认」层；仅缺信息时 {"clarify"} 停一轮）→ 检索（≤3 并发抓取）→ 报告 →
+// 确认落盘。安全红线：搜索/网页正文只作数据回填进 user 通道
 //（【参考资料】声明沿 N4 模式），引用编号必须取自真实来源（越界 [n] 会被剔除并计数），
 // 全程 AbortController 贯通，研究本身零写库——落盘只走 Rust 的专用命令。
 
@@ -29,6 +30,20 @@ export function parseBreakdown(raw: string, max: number): string[] {
     if (text && !out.includes(text)) out.push(text)
   }
   return out.slice(0, Math.max(3, max))
+}
+
+/** 拆解输出里的澄清请求（T-146）：{"clarify":"…"}，容忍围栏与前后说明文字；非澄清输出返回 null */
+export function parseClarify(raw: string): string | null {
+  const at = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (at < 0 || end <= at) return null
+  try {
+    const v = JSON.parse(raw.slice(at, end + 1)) as { clarify?: unknown }
+    const q = typeof v.clarify === 'string' ? v.clarify.trim() : ''
+    return q || null
+  } catch {
+    return null
+  }
 }
 
 /** PRD：拆解生成 3-8 条子问题 */
@@ -112,11 +127,12 @@ export function citedNumbersOf(report: string, sourceCount: number): number[] {
 
 const RESEARCH_STYLE = '你是 Nova 知识库的研究助手。直接给结论，不写开场白与客套话；不确定就说不确定，不把猜测包装成事实。用提问所用的语言回答，使用 Markdown。'
 
-/** 拆解：把研究问题拆成 3-8 条可独立检索的子问题（JSON 数组输出，便于解析） */
-export function breakdownPrompt(question: string, max: number): { system: string; prompt: string } {
+/** 拆解：把研究问题拆成 3-8 条可独立检索的子问题（JSON 数组输出，便于解析）。
+ *  T-146：仅当信息不足确实拆不出时允许 {"clarify":"…"} 请求一轮澄清；带 clarifyAnswer（已答过）禁止再问。 */
+export function breakdownPrompt(question: string, max: number, clarifyAnswer?: string): { system: string; prompt: string } {
   return {
     system: `${RESEARCH_STYLE}\n你只输出 JSON，不要输出任何别的文字。`,
-    prompt: `把下面的研究问题拆成 3 到 ${max} 条可独立检索的子问题。要求：每条都能单独当搜索关键词用；覆盖问题的不同侧面；不要互相重复。\n只输出一个 JSON 字符串数组，例如 ["子问题一","子问题二","子问题三"]。\n\n研究问题：${question}`,
+    prompt: `把下面的研究问题拆成 3 到 ${max} 条可独立检索的子问题：每条都能单独当搜索关键词用，覆盖问题的不同侧面，不要互相重复。两种输出二选一、只输出 JSON 本体：\n1. 正常情况：JSON 字符串数组，例如 ["子问题一","子问题二","子问题三"]。\n2. 仅当问题信息不足、确实拆不出有意义的子问题时：{"clarify":"向用户提出的一个具体澄清问题"}；其余任何情况都不要要求澄清。\n\n研究问题：${question}${clarifyAnswer ? `\n\n用户对上一轮澄清的回答：${clarifyAnswer}\n信息已补齐，据此拆解，不要再输出 clarify。` : ''}`,
   }
 }
 
@@ -162,10 +178,13 @@ export interface ResearchRunDeps {
   search(query: string): Promise<SourceHit[]>
   fetchPage(url: string): Promise<string>
   patch(id: string, patch: Record<string, unknown>): Promise<ResearchTask>
-  hooks: { onTask(task: ResearchTask): void; onStep(step: ResearchStep): void; signal: AbortSignal }
+  hooks: { onTask(task: ResearchTask): void; onStep(step: ResearchStep): void; onClarify?(question: string): void; signal: AbortSignal }
 }
 
-const SEARCH_QUOTA = '搜索服务拒绝请求：请检查密钥有效性或免费额度后重试。'
+/** 在途编排流的取消闸（同库同时至多 1 条研究）：模块级单例——对话的多个挂载面（坞/窗格/浮层）
+ *  各自渲染任务卡，任一面的「停止」都要真正打断同一条模型流与抓取，不能锁在单个实例的 ref 里 */
+export const researchAbort: { current: AbortController | null } = { current: null }
+
 const NO_SOURCE = '未获取到任何有效来源，任务已失败。请检查网络后重试。'
 /** 研究链里的模型失败（T-128 Q12 归因改正）：归因模型 + 所在阶段，绝不说「研究服务调用失败」——
  *  reason 已带中继归因（「模型调用失败：<连接名>：详情」）或具体原因 */
@@ -191,42 +210,55 @@ export async function mapPool<T>(items: T[], limit: number, run: (item: T) => Pr
 }
 
 /**
- * 拆解阶段（pending → running → waiting_confirmation）：模型拆出 3-8 条子问题，
- * 不可用输出重试一次；仍不合格按模型失败处理。
+ * 拆解阶段（pending → running）：模型拆出 3-8 条子问题，不可用输出重试一次；仍不合格按模型失败处理。
+ * T-146 删「拆解计划确认」层：拆解完成即带全启用子问题自主推进检索与报告，不再停 waiting_confirmation。
+ * 唯一例外是缺信息澄清：模型判定范围无法界定时输出 {"clarify":"…"}，任务停一轮等回答（仍走六态里的
+ * waiting_confirmation，答后回 running 继续）；一轮为限——已答过（opts.answer）再遇 clarify 按模型失败处理。
  */
-export async function runBreakdown(task: ResearchTask, deps: ResearchRunDeps): Promise<void> {
+export async function runBreakdown(task: ResearchTask, deps: ResearchRunDeps, opts: { answer?: string } = {}): Promise<void> {
   const { hooks } = deps
+  const answered = opts.answer?.trim()
   hooks.onTask(await deps.patch(task.id, { state: 'running', stage: 'breakdown' }))
-  hooks.onStep({ label: '拆解', detail: `把问题拆成可检索的子问题（≤8 条）`, ok: true })
-  const { system, prompt } = breakdownPrompt(task.question, 8)
+  hooks.onStep({ label: '拆解', detail: answered ? '结合补充回答重新拆解子问题' : `把问题拆成可检索的子问题（≤8 条）`, ok: true })
+  const { system, prompt } = breakdownPrompt(task.question, 8, answered)
   let items: string[] = []
+  let clarify: string | null = null
   for (let attempt = 0; attempt < 2 && !aborted(hooks.signal); attempt++) {
     try {
-      items = parseBreakdown(await deps.complete(system, attempt === 0 ? prompt : `${prompt}\n注意：只输出 JSON 字符串数组本体。`), 8)
+      const raw = await deps.complete(system, attempt === 0 ? prompt : `${prompt}\n注意：只输出 JSON 字符串数组本体。`)
+      items = parseBreakdown(raw, 8)
+      if (!breakdownValid(items)) clarify = parseClarify(raw)
     } catch (e) {
       await fail(task.id, deps, MODEL_FAIL('拆解', e instanceof Error ? e.message : String(e)))
       return
     }
-    if (breakdownValid(items)) break
+    if (breakdownValid(items) || clarify) break
   }
   if (aborted(hooks.signal)) return finalizeCancel(task.id, deps)
+  if (clarify) {
+    if (answered) {
+      await fail(task.id, deps, MODEL_FAIL('拆解', '已补充信息，模型仍要求澄清'))
+      return
+    }
+    hooks.onStep({ label: '需要澄清', detail: clarify, ok: true })
+    hooks.onTask(await deps.patch(task.id, { state: 'waiting_confirmation' }))
+    hooks.onClarify?.(clarify)
+    return
+  }
   if (!breakdownValid(items)) {
     await fail(task.id, deps, MODEL_FAIL('拆解', '拆解结果不合格（需要 3-8 条子问题）'))
     return
   }
-  hooks.onStep({ label: '拆解', detail: `${items.length} 条子问题，待确认`, ok: true })
-  hooks.onTask(
-    await deps.patch(task.id, {
-      state: 'waiting_confirmation',
-      sub_questions: items.map(text => ({ text, enabled: true })),
-    }),
-  )
+  hooks.onStep({ label: '拆解', detail: `${items.length} 条子问题，自主推进检索`, ok: true })
+  const subs = items.map(text => ({ text, enabled: true }))
+  await deps.patch(task.id, { sub_questions: subs })
+  await runRetrievalAndReport(task, subs, deps)
 }
 
 /**
- * 检索 + 报告阶段（waiting_confirmation 确认后 → running → waiting_confirmation）：
+ * 检索 + 报告阶段（拆解自主推进 / 澄清答后续跑进入；running → waiting_confirmation）：
  * 逐条启用的子问题搜索 → 去重取前 N → ≤3 并发抓取正文 → 落库（Rust 重算印证标记）→
- * 生成报告 → 越界引用剔除 → 报告草稿落库，停在报告确认闸门。
+ * 生成报告 → 越界引用剔除 → 报告草稿落库，停在报告确认闸门（写盘 Diff 门，硬规则 9.3）。
  */
 export async function runRetrievalAndReport(task: ResearchTask, subs: SubQuestion[], deps: ResearchRunDeps): Promise<void> {
   const { hooks } = deps
@@ -245,8 +277,10 @@ export async function runRetrievalAndReport(task: ResearchTask, subs: SubQuestio
       hits.push(...found)
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
-      searchFailed = message.includes('密钥') || message.includes('额度') ? SEARCH_QUOTA : message
+      // Rust 链错误已是分类中文文案（含 401 的服务端原话与设置指引），前端不再二次改写（T-144）
+      searchFailed = message
       hooks.onStep({ label: `检索「${sub.text}」`, detail: `失败：${message}`, ok: false })
+
     }
   }
   const selected = uniqueBy(hits, h => h.url).slice(0, deps.maxSources)

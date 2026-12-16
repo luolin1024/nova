@@ -12,7 +12,7 @@ interface Props {
   /** 关闭（「返回编辑」钮 / Esc）= 关掉全局图谱标签，回到笔记标签 */
   onClose: () => void
   onOpen: (path: string) => void
-  /** 悬空节点点击时重建（F4） */
+  /** 悬空节点点击时重建 */
   onRecreate: (target: string) => void
   onNew: () => void
 }

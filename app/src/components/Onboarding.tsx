@@ -28,7 +28,7 @@ export function Onboarding() {
   // 挂载根（示例库）：切库时重读；清单只在该库出现
   const arm = useMemo(() => armedRoot(), [s.root])
   const [ob, setOb] = useState<OnboardState>(readOnboard)
-  // 行为点显式埋点（SearchDialog / store.trashPath）→ 重读
+  // 行为点显式埋点（CommandPalette / store.trashPath）→ 重读
   useEffect(() => onExternalMark(() => setOb(readOnboard())), [])
   // store 现有态派生完成项并入（引用不变时 setOb 原对象返回，不触发多余渲染）
   useEffect(() => {
@@ -66,8 +66,8 @@ export function Onboarding() {
     setBubble(null)
   }, [activePath])
 
-  // 搜索弹窗/命令面板/设置都是 z-modal 全屏浮层：开着时清单卡与气泡让位，不盖在上面（T-98①）
-  const modalOpen = s.searchOpen || s.paletteOpen || s.settingsOpen
+  // 命令面板/设置都是 z-modal 全屏浮层：开着时清单卡与气泡让位，不盖在上面（T-98①）
+  const modalOpen = s.paletteOpen || s.settingsOpen
   // 清单卡只在知识库首屏（笔记/网页标签）置顶：工具视图（主页/自动化/AI/图谱）不被遮挡（UIUX P2-1）
   const showCard =
     shouldShowChecklist(arm, s.root, ob) && !s.focus && !modalOpen && (activePath === null || !activePath.startsWith(TOOL_PREFIX))

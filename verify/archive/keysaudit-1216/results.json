@@ -1,0 +1,169 @@
+{
+  "meta": {
+    "cdpPort": 9230,
+    "vitePort": 1430,
+    "novaCore": "C:\\Users\\jasper.luo\\.omp\\wt\\te311e24dc\\m\\app\\src-tauri\\target\\release\\nova-core.exe",
+    "cdp": true,
+    "boot1": {
+      "rows": 13,
+      "paths": [
+        "AI 与知识库",
+        "AI 与知识库/AI 问答如何工作.md",
+        "AI 与知识库/引用与回跳.md",
+        "AI 与知识库/本地优先与隐私.md",
+        "AI 与知识库/混合检索原理.md",
+        "AI 与知识库/配置 BYOK.md"
+      ],
+      "body": "Nova\n主页\n知识库\nAI助手\n自动化\n任务清单\n全局图谱\n项目\n消息通道\nsam…ary\n设置\n6 个文件\n7 个目录\nAI 与知识库\n6\nAI 问答如何工作\nmd\n引用与回跳\nmd\n本地优先与隐私\nmd\n混合检索原理\nmd\n配置 BYOK\nmd\n配置本地模型\nmd\n双链与图谱\n工作流\n开始\n方法\n标签与组织\n随想\nAI 问答如何工作\n＋\nsample-library\n/\nAI 与知识库\n/\nAI 问答如何工作\nAI 问答如何工作\n\n在 AI 面板里问一个问题，背后发生四件事。理解这四件事，你就知道怎么问出好答案，也知道边界在哪里。\n\n四步流水线\n1.\n\n切片。打开库时，每篇笔记按小节切成小块：以标题为界，目标 600 字一片。小节划分清晰的笔记（约定见 命名与结构约定）切出来的块语义完整，这正是你平时写 ## 小节的回报之一。\n\n2.\n\n检索。你的问题会被转换成搜索意图，走一条混合检"
+    },
+    "cdpPort2": 9250,
+    "cdp2": true
+  },
+  "phase1": [
+    {
+      "id": "col1 Ctrl+B",
+      "pass": true,
+      "detail": "收起=true 复原=true"
+    },
+    {
+      "id": "global-search Ctrl+Shift+F",
+      "pass": true,
+      "detail": "命令面板可见=true"
+    },
+    {
+      "id": "search-modal Ctrl+K",
+      "pass": true,
+      "detail": "命令面板可见=true"
+    },
+    {
+      "id": "command-mode Ctrl+Shift+P",
+      "pass": true,
+      "detail": "面板=true 只看命令前缀=true"
+    },
+    {
+      "id": "quick-open Ctrl+O",
+      "pass": true,
+      "detail": "命令面板可见=true"
+    },
+    {
+      "id": "doc-find Ctrl+F",
+      "pass": true,
+      "detail": "文内查找条=true"
+    },
+    {
+      "id": "graph Ctrl+G",
+      "pass": true,
+      "detail": "全局图谱标签打开=true"
+    },
+    {
+      "id": "close-tab Ctrl+W",
+      "pass": true,
+      "detail": "Ctrl+W 关掉全局图谱且回到基线签数=true"
+    },
+    {
+      "id": "ai-panel Ctrl+J",
+      "pass": true,
+      "detail": "坞开=true 再按收=true"
+    },
+    {
+      "id": "mode Ctrl+\\",
+      "pass": true,
+      "detail": "状态栏 日志流→知识库→日志流"
+    },
+    {
+      "id": "save Ctrl+S",
+      "pass": true,
+      "detail": "文件落盘含哨兵=true"
+    },
+    {
+      "id": "focus Ctrl+Shift+Enter",
+      "pass": true,
+      "detail": "进入专注=true"
+    },
+    {
+      "id": "delete-note 专注下反馈(fix3)",
+      "pass": true,
+      "detail": "toast=\"专注模式下不可删除\""
+    },
+    {
+      "id": "escape 退专注",
+      "pass": true,
+      "detail": "Esc 链退出专注=true"
+    },
+    {
+      "id": "new-todo Ctrl+Shift+T",
+      "pass": true,
+      "detail": "li 数 0→1"
+    },
+    {
+      "id": "quick-new Ctrl+N",
+      "pass": true,
+      "detail": "签数 2→3"
+    },
+    {
+      "id": "new-sub Ctrl+Shift+N",
+      "pass": true,
+      "detail": "签数 3→4"
+    },
+    {
+      "id": "new-journal Ctrl+Shift+J",
+      "pass": true,
+      "detail": "活动签=2026-12-16"
+    },
+    {
+      "id": "reveal-file Ctrl+Shift+R",
+      "pass": true,
+      "detail": "树行闪烁高亮=true"
+    },
+    {
+      "id": "history Ctrl+Alt+←（预期 no-op：死绑定）",
+      "pass": true,
+      "detail": "按后仍=第二篇（注册表恒单项 history，go 永不触发）"
+    },
+    {
+      "id": "cycle Ctrl+Tab",
+      "pass": true,
+      "detail": "第二篇→AI 问答如何工作"
+    },
+    {
+      "id": "cycle Ctrl+PageDown",
+      "pass": true,
+      "detail": "AI 问答如何工作→快捷键靶"
+    },
+    {
+      "id": "settings Ctrl+,",
+      "pass": true,
+      "detail": "设置分组导航可见=true"
+    },
+    {
+      "id": "delete-note Ctrl+D 正常态",
+      "pass": true,
+      "detail": "树行消失=true 入.trash=true"
+    }
+  ],
+  "phase2": [
+    {
+      "id": "fix1 旧键 Ctrl+Shift+Enter 已死",
+      "pass": true,
+      "detail": "改绑后旧键不触发=true"
+    },
+    {
+      "id": "fix1 新键 Ctrl+Y 生效",
+      "pass": true,
+      "detail": "改绑键进专注=true"
+    },
+    {
+      "id": "设置页改绑生效路径",
+      "pass": true,
+      "detail": "快捷键行显示 Ctrl+Y=true"
+    }
+  ],
+  "conflicts": [
+    {
+      "id": "Ctrl+B 编辑器内",
+      "editorBoldApplied": true,
+      "col1FiredToo": true,
+      "verdict": "冲突：粗体生效且 col1 被收起（一键两发）"
+    }
+  ]
+}

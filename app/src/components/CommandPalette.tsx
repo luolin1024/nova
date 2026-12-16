@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { backend, type ChunkHit } from '../lib/backend'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { backend, type ChunkHit, type SearchHit } from '../lib/backend'
+import { markTask } from '../lib/onboarding'
 import { loadSearchHistory, pushSearchHistory, saveSearchHistory } from '../lib/searchHistory'
-import { filterByConditions, hasConditions, parseQuery, queryTokens, tokenSpans } from '../lib/searchQuery'
+import { filterByConditions, hasConditions, inMtimeRange, parseQuery, queryTokens, tokenSpans } from '../lib/searchQuery'
 import { createSemanticGate, semanticReady, type SemanticGate } from '../lib/semantic'
 import { cls } from '../lib/store'
 
@@ -19,14 +20,15 @@ interface Props {
   open: boolean
   /** 最近打开过的笔记路径（新的在前）；没有输入时直接列出 */
   recent: string[]
-  /** 全库清单：只有 tag:/path: 条件、没有搜索词时按条件列出笔记（C8③） */
-  metas: { path: string; title: string }[]
+  /** 全库清单：条件-only（tag:/path:/since:/until:）没有搜索词时按条件列出笔记（C8③）；mtime 过滤数据源 */
+  metas: { path: string; title: string; mtime: number }[]
   titleOf(path: string): string
   tags: string[]
   commands: PaletteCommand[]
   onClose(): void
-  /** `heading` 非空时打开后滚到那一节（语义结果带回被命中的标题路径）；source 非空时记闭环窗口（搜索/语义） */
-  onOpen(path: string, newTab: boolean, heading?: string | null, source?: 'search' | 'semantic'): void
+  /** `heading` 非空时打开后滚到那一节（语义结果带回被命中的标题路径）；source 非空时记闭环窗口（搜索/语义）；
+   *  `term` 非空时打开后把编辑器定位到该词的首处命中（SRCH-FULL-02，关键词搜索结果带回） */
+  onOpen(path: string, newTab: boolean, heading?: string | null, source?: 'search' | 'semantic', term?: string): void
   onTag(tag: string): void
   /** 没有匹配时按 Enter：用输入的文字当标题新建笔记 */
   onCreate(title: string): void
@@ -39,7 +41,7 @@ interface Props {
 type Row =
   | { kind: 'history'; key: string; q: string }
   | { kind: 'command'; key: string; label: string; hint?: string; run(): void }
-  | { kind: 'note'; key: string; path: string; title: string; detail?: string; src?: 'search' }
+  | { kind: 'note'; key: string; path: string; title: string; detail?: string; src?: 'search'; term?: string }
   | { kind: 'semantic'; key: string; path: string; title: string; detail: string; heading: string | null }
   | { kind: 'tag'; key: string; tag: string }
 interface Group {
@@ -57,6 +59,10 @@ const HELP: [string, string][] = [
   ['#', '只看标签'],
   ['tag:xx', '只看含标签 xx 的笔记'],
   ['path:xx', '只看路径含 xx 的笔记'],
+  ['since:2026-01-01', '只看该日（含）之后修改的笔记'],
+  ['until:2026-12-31', '只看该日（含）之前修改的笔记'],
+  ['-词', '排除含该词的笔记'],
+  ['"短语"', '按短语原样搜索'],
   ['没有匹配', '按 Enter，用输入的文字当标题新建笔记'],
 ]
 const includes = (haystack: string, needle: string) => haystack.toLowerCase().includes(needle.toLowerCase())
@@ -87,7 +93,7 @@ function markTokens(text: string, tokens: string[]): ReactNode {
  */
 export function CommandPalette({ root, open, recent, metas, titleOf, tags, commands, onClose, onOpen, onTag, onCreate, onSemantic, initialQuery = '' }: Props) {
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<{ text: string; hits: { path: string; title: string; snippet: string }[] }>({ text: '', hits: [] })
+  const [hits, setHits] = useState<{ text: string; hits: SearchHit[] }>({ text: '', hits: [] })
   const [semantic, setSemantic] = useState<{ text: string; hits: ChunkHit[] }>({ text: '', hits: [] })
   const [history, setHistory] = useState<string[]>([])
   /** tag: 条件要用的「标签 → 笔记路径」集合；面板打开期间累计缓存 */
@@ -143,13 +149,15 @@ export function CommandPalette({ root, open, recent, metas, titleOf, tags, comma
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, root, tagKey])
 
-  // 笔记搜索走后端（桌面版是全文检索），输入停顿后再发；tag:/path: 条件留在本地过滤
+  // 笔记搜索走后端（桌面版是全文检索），输入停顿后再发；-排除词一并交给后端 FTS NOT（T-148），
+  // tag:/path:/since:/until: 条件留在本地过滤
   useEffect(() => {
     if (!open || !wantNotes || !text) return
     let alive = true
     const timer = window.setTimeout(() => {
+      markTask('search') // T-77 埋点：真的跑了一次全局搜索（防抖已过）
       backend
-        .search(root ?? '', text)
+        .search(root ?? '', text, cond.excl)
         .then(r => alive && setHits({ text, hits: r }))
         .catch(() => alive && setHits({ text, hits: [] }))
     }, 180)
@@ -157,7 +165,8 @@ export function CommandPalette({ root, open, recent, metas, titleOf, tags, comma
       alive = false
       window.clearTimeout(timer)
     }
-  }, [open, root, wantNotes, text])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, root, wantNotes, text, cond.excl.join('\u0000')])
 
   // 语义检索（切片全文 + 向量）与关键词搜索并行，各出各组。
   // S18：至少 2 个字符才触发；经单飞门调度，快速连打不堆积请求，更新的查询作废旧查询
@@ -181,8 +190,13 @@ export function CommandPalette({ root, open, recent, metas, titleOf, tags, comma
     }
   }, [open, onSemantic, prefix, text])
 
+  const mtimeOf = useMemo(() => new Map(metas.map(m => [m.path, m.mtime])), [metas])
+  // 高亮词把引号剥掉（"短语" 在标题/摘要里的原样不含引号）
   const tokens = queryTokens(text)
-  const filtered = <T extends { path: string }>(list: T[]): T[] => filterByConditions(list, cond, tagSets)
+    .map(w => w.replace(/^"+|"+$/g, ''))
+    .filter(Boolean)
+  // 条件过滤 + mtime 区间（since:/until:，T-148 自搜索弹窗收编）：所有笔记组同一处收口
+  const filtered = <T extends { path: string }>(list: T[]): T[] => filterByConditions(list, cond, tagSets).filter(h => inMtimeRange(mtimeOf.get(h.path), cond))
 
   const groups: Group[] = []
   if (open && prefix !== '?') {
@@ -212,7 +226,7 @@ export function CommandPalette({ root, open, recent, metas, titleOf, tags, comma
         if (searchHits.length) {
           groups.push({
             title: '笔记',
-            rows: searchHits.slice(0, GROUP_LIMIT).map(h => ({ kind: 'note', key: `n:${h.path}`, path: h.path, title: h.title, detail: h.snippet, src: 'search' })),
+            rows: searchHits.slice(0, GROUP_LIMIT).map(h => ({ kind: 'note', key: `n:${h.path}`, path: h.path, title: h.title, detail: h.snippet, src: 'search', term: h.term || undefined })),
           })
         }
       } else if (hasConditions(cond)) {
@@ -273,7 +287,7 @@ export function CommandPalette({ root, open, recent, metas, titleOf, tags, comma
     if (row.kind === 'command') row.run()
     else if (row.kind === 'note') {
       if (row.src === 'search') rememberSearch()
-      onOpen(row.path, newTab, undefined, row.src)
+      onOpen(row.path, newTab, undefined, row.src, row.term)
     } else if (row.kind === 'semantic') {
       rememberSearch()
       onOpen(row.path, newTab, row.heading, 'search')

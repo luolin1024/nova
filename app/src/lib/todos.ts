@@ -30,12 +30,26 @@ export function isSourceMissing(msg: string): boolean {
   return /os error [23]/.test(msg)
 }
 
-/** 翻转第 line 行（0 起）的 `- [ ]` ↔ `- [x]`；该行不是勾选行（已被外部改动）返回 null */
-export function flipCheckline(content: string, line: number): string | null {
+/** 翻转第 line 行（0 起）的 `- [ ]` ↔ `- [x]`。T-152：勾上补行尾 `@done:今天` 完成标记、
+ * 取消摘除（与后端 set_state 同口径）；既有行尾元数据原样保留。该行不是勾选行（已被外部
+ * 改动）返回 null */
+export function flipCheckline(content: string, line: number, todayStr: string): string | null {
   const lines = content.split('\n')
   const target = lines[line]
   if (target === undefined) return null
-  const flipped = target.replace(/^(\s*(?:[-*+]) \[)( |x|X)(\])/, (_, head, mark, tail) => `${head}${mark === ' ' ? 'x' : ' '}${tail}`)
+  const flipped = target.replace(/^(\s*(?:[-*+]) \[)( |x|X)(\])(.*)$/, (_, head, mark, bracket, tail) => {
+    // 行尾元数据 token 从右往左剥（todo.rs parse_line 同口径）：只在剥得的 run 里摘 @done，
+    // 更左侧的 @done（用户正文随想）不动；其余 token 原位保留
+    const parts = tail.split(' ')
+    const isMeta = (tk: string) =>
+      /^@(?:\d{4}-\d{2}-\d{2}|daily|weekdays|weekly:[\d,]+|custom:\d+|\d{2}:\d{2}|重要|紧急|done:\d{4}-\d{2}-\d{2})$/.test(tk)
+    let end = parts.length
+    while (end > 0 && isMeta(parts[end - 1])) end--
+    const body = [...parts.slice(0, end), ...parts.slice(end).filter((tk: string) => !/^@done:\d{4}-\d{2}-\d{2}$/.test(tk))]
+      .join(' ')
+      .trimEnd()
+    return `${head}${mark === ' ' ? 'x' : ' '}${bracket}${body}${mark === ' ' ? ` @done:${todayStr}` : ''}`
+  })
   if (flipped === target) return null
   lines[line] = flipped
   return lines.join('\n')

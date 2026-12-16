@@ -18,7 +18,6 @@ use crate::util::{lock, Res};
 /// 官方云 API base 占位默认（PRD server.api_base：配置常量注入，禁硬编码；负责人后续填真值）
 pub const DEFAULT_API_BASE: &str = "http://127.0.0.1:8787";
 
-const KEY_SERVICE: &str = "Nova";
 const KEY_ACCOUNT: &str = "refresh-token";
 const DEVICE_FILE: &str = "account.json";
 /// 单次请求超时：账号接口都是小请求，网络不可达时快速失败
@@ -249,8 +248,10 @@ fn clear_session() {
 // ---------- 钥匙串：refresh token（service=Nova account=refresh-token，沿 ai/mod.rs） ----------
 
 fn key_entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEY_SERVICE, KEY_ACCOUNT).map_err(|e| format!("无法打开系统钥匙串：{e}"))
+    // 服务名随 NOVA_HOME 命名空间（T-144）：测试形态凭据不覆盖真实用户凭据
+    keyring::Entry::new(&crate::ai::key_service(), KEY_ACCOUNT).map_err(|e| format!("无法打开系统钥匙串：{e}"))
 }
+
 
 /// 单元测试目标（`unit`）不碰真实钥匙串：流程测试只验证会话与请求形状（与 ai/webdav 的钥匙串同不测）
 fn refresh_token_save(token: &str) -> Res<()> {

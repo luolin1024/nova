@@ -108,6 +108,7 @@ import {
   titleOf,
   toast,
   appendBlockToDoc,
+  ensureActiveConversation,
   flushPane,
   toggle,
   toggleAiDock,
@@ -159,9 +160,8 @@ import { HomeView } from './components/HomeView'
 import { FloatCard } from './components/FloatCard'
 import { LeftSidebar } from './components/LeftSidebar'
 import { NOVA_DIR_MIME } from './components/FileTree'
-import { MarkdownEditor, queueSearchGoto, setAssetRoot, type AiWriteKind } from './components/MarkdownEditor'
+import { MarkdownEditor, queueSearchGoto, setAssetRoot, type AiWriteKind, type MarkdownEditorHandle } from './components/MarkdownEditor'
 import { Ribbon } from './components/Ribbon'
-import { SearchDialog } from './components/SearchDialog'
 import { SettingsDialog } from './components/SettingsDialog'
 import type { AiTabKey, GroupKey } from './lib/settingsGroups'
 import { SplitPane } from './components/SplitPane'
@@ -294,7 +294,7 @@ function Splitter({
 }
 
 /** 文档最下方的链接区（用户裁定：反链与外链不再放右侧面板）：只读，不写入 .md 文件。
- * 悬空的外链（目标已删除或尚未创建）以虚线芯片展示，点击一键重建（F4）。 */
+ * 悬空的外链（目标已删除或尚未创建）以虚线芯片展示，点击一键重建。 */
 function LinksFooter({ info, onOpen, onRecreate }: { info: NoteInfo; onOpen(path: string): void; onRecreate(target: string): void }) {
   const group = (title: string, refs: NoteRef[]) =>
     refs.length > 0 && (
@@ -513,6 +513,13 @@ function Shell() {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+  /** AI 面板挂载面（AI 标签/坞/专注浮层）必有活跃会话：aiActiveId=null 时 sessionKey=-1，
+   *  AIPanel.upd 对无槽位键静默丢写入——首条消息/流式/停止钮全部不可见（T-146 收口）。
+   *  放 effect 不放 render：建句柄是写 store 的副作用 */
+  useEffect(() => {
+    if (s.aiActiveId === null && (tool === 'ai' || s.rightSlotOpen || s.focusAiOpen)) ensureActiveConversation()
+  }, [tool, s.aiActiveId, s.rightSlotOpen, s.focusAiOpen])
+
   /** 列1 收起（布局七件 4）：左栏连宽度分隔条整列隐藏，组件不卸载（面板态保持）；
    *  窄窗强制收起走同一显隐通道（不落库，恢复窗宽即还原用户自己的收起偏好）。
    *  按模式栏宽态 168px 保守计（窄态 46px 只会更宽裕）；主列下限见 DOC_MIN_W */
@@ -525,6 +532,8 @@ function Shell() {
   const isWeb = webState !== null
   /** 网页视图占位块：主进程 WebContentsView 的 bounds 锚（DOM 只留这块，真页面浮在其上） */
   const webHostRef = useRef<HTMLDivElement | null>(null)
+  /** 主编辑器句柄（T-152 待办快捷键插勾选行走文档模型；与 store.setEditor 同一实例） */
+  const mainEditor = useRef<MarkdownEditorHandle | null>(null)
 
   // ---------- 浏览器视图 bounds（REBUILD-PLAN v2 阶段 1）：占位块矩形（CSS px = DIP）随渲染/窗口/分栏变化推给主进程；
   // 非网页标签或占位块不在场（模式整屏切换）= 全零隐藏。rAF 合帧：ResizeObserver 连发只发最后一次 ----------
@@ -768,7 +777,6 @@ function Shell() {
             paletteOpen: s.paletteOpen,
             settingsOpen: s.settingsOpen,
             aiOpen: s.rightSlotOpen && s.rightSlot === 'dock' && tool === null,
-            searchOpen: s.searchOpen,
             vaultMenuOpen: s.vaultMenuOpen,
             focusAiOpen: s.focusAiOpen,
             splitPath: s.splitPaths[0] ?? null,
@@ -783,34 +791,26 @@ function Shell() {
           case 'ai': toggleAiDock(); break
           case 'split': void closeSplit(); break
           case 'tag': setTagFilter(null); break
-          case 'search': toggle('searchOpen'); break
           case 'focus': toggle('focus'); break
           case 'vault': toggle('vaultMenuOpen'); break
         }
       }
       return
     }
-    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-      e.preventDefault()
-      void go(e.key === 'ArrowLeft' ? -1 : 1)
-    } else if (e.key === 'Tab' || e.key === 'PageUp' || e.key === 'PageDown') {
+    // Ctrl+Alt+←/→ 已摘除（T-128② 后标签历史恒单项，绑定恒 no-op；后退/前进钮保留在标签条）
+    if (e.key === 'Tab' || e.key === 'PageUp' || e.key === 'PageDown') {
       e.preventDefault()
       cycleTab(e.key === 'PageUp' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1)
-    } else if (e.shiftKey && e.key === 'Enter') {
-      e.preventDefault()
-      toggle('focus')
     } else {
       const command = matchCommand(e, bindings)
       if (!command) return
-      // Ctrl+K 搜索弹窗（Notion 式居中 overlay）；Ctrl+Shift+F 命令面板（搜索与命令混排，s3 基线）；
+      // Ctrl+K / Ctrl+Shift+F / Ctrl+O 同开命令面板（T-148 单一搜索入口；注册表仍单通道可改绑）；
       // Ctrl+F 文内查找（无文档时也拦下，不弹 WebView2 原生查找）；Ctrl+Shift+P 只看命令
       e.preventDefault()
       switch (command) {
         case 'global-search':
-          openPalette()
-          break
         case 'search-modal':
-          toggle('searchOpen')
+          openPalette()
           break
         case 'command-mode':
           openPalette('>')
@@ -840,8 +840,11 @@ function Shell() {
           toggle('focus')
           break
         case 'col1':
+          // 编辑器内 Ctrl+B 让位 Milkdown 粗体（Q9：编辑器文本操作 > 全局键），其余场景收/展列1
+          if (document.activeElement?.closest('.milkdown, .ProseMirror')) break
           toggleCol1()
           break
+
         case 'settings':
           openSettings()
           break
@@ -851,10 +854,12 @@ function Shell() {
           break
         case 'delete-note':
           // 删除快捷键（负责人 2026-12-11）：Ctrl+D 删除当前笔记——快捷键即明确意图，直接执行
-          //（按删除方式配置；toast 反馈）。二次确认走文件树 Del 键/右键通道。
+          //（按删除方式配置）。二次确认走文件树 Del 键/右键通道。
+          // 没开笔记 / 专注模式下无删除语义：toast 反馈，不许静默 no-op（T-149）。
           {
-            if (path && !s.focus) {
-              e.preventDefault()
+            if (!path) toast('先打开一篇笔记再删除')
+            else if (s.focus) toast('专注模式下不可删除')
+            else {
               const { delete_mode: mode } = s.settings
               void (mode === 'permanent' ? deletePermanent(path) : trashPath(path))
             }
@@ -875,6 +880,10 @@ function Shell() {
           // 就地新建子笔记：当前笔记同目录；没有活动笔记时无语义（无操作）
           if (path) void createIn(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
           break
+        case 'new-todo':
+          // T-152 编辑器新建待办：主编辑器光标处插勾选行（落盘沿保存链）；没开笔记时提示
+          if (!(mainEditor.current?.insertTodo() ?? false)) toast('先打开一篇笔记再插入待办')
+          break
       }
     }
   }
@@ -886,7 +895,7 @@ function Shell() {
 
   const words = useMemo(() => (path ? countWords(s.content) : null), [path, s.content])
   const open = useCallback((target: string, newTab: boolean, focus = true) => void openPath(target, newTab, focus), [])
-  /** 悬空链接一键重建（F4）：稳定引用，图谱的 effect 不因它重跑 */
+  /** 悬空链接一键重建：稳定引用，图谱的 effect 不因它重跑 */
   const recreate = useCallback((target: string) => void recreateNote(target), [])
   const newVault = () => void pickVault()
   // ---------- per-tab UI 状态（T-128②）：滚动位置 + 光标/选区按「库|路径」随签保存恢复 ----------
@@ -952,6 +961,8 @@ function Shell() {
       { id: 'chat', label: '打开 AI助手', run: () => openToolTab('ai') },
       { id: 'timers', label: '打开自动化', run: () => openToolTab('timers') },
       { id: 'todos', label: '打开任务清单', run: () => openToolTab('todos') },
+      // T-152：编辑器光标处插待办勾选行（快捷键同入口；没开笔记时编辑器不在场 → 提示）
+      { id: 'new-todo', label: '插入待办行', hint: 'Ctrl+Shift+T', run: () => { if (!(mainEditor.current?.insertTodo() ?? false)) toast('先打开一篇笔记再插入待办') } },
       { id: 'onboard', label: '重看「三分钟上手」引导', run: () => restartOnboarding() },
       { id: 'vault', label: '切换知识库', run: () => toggle('vaultMenuOpen') },
       ...contributions.map(c => ({
@@ -1252,7 +1263,7 @@ function Shell() {
             favorites={favoritesOf().filter(p => s.metas.some(m => m.path === p))}
             style={{ width: s.settings.sidebar_width }}
             onPane={setPane}
-            onSearch={() => toggle('searchOpen')}
+            onSearch={() => openPalette()}
             onCollapse={toggleCol1}
             onTodayNote={() => void openTodayNote()}
             onOpen={open}
@@ -1458,7 +1469,10 @@ function Shell() {
                   {s.settings.show_props_top && noteInfo && <PropsBar info={noteInfo} />}
                   {/* 不加 key：组件按 `path` / `rebuildKey` 在实例内重建编辑器；每次装载 loadSeq 都会变 */}
                   <MarkdownEditor
-                    ref={setEditor}
+                    ref={h => {
+                      mainEditor.current = h
+                      setEditor(h)
+                    }}
                     path={path}
                     rebuildKey={String(s.loadSeq)}
                     markdown={s.content}
@@ -1920,9 +1934,12 @@ function Shell() {
         tags={tagCounts.map(t => t.tag)}
         commands={commands}
         onClose={() => toggle('paletteOpen')}
-        onOpen={(p, newTab, heading, source) => {
+        onOpen={(p, newTab, heading, source, term) => {
+          // 命中词定位（SRCH-FULL-02）：先登记、编辑器就绪即消费；同笔记已开经 nova:goto-term 直达
+          queueSearchGoto(p, term ?? '')
           void openPath(p, newTab, true, source).then(() => {
             if (heading) window.dispatchEvent(new CustomEvent('nova:goto-heading', { detail: heading.split(' > ').at(-1) }))
+            if (term) window.dispatchEvent(new CustomEvent('nova:goto-term', { detail: { path: p, term } }))
           })
         }}
         onTag={tag => void filterTag(tag)}
@@ -1933,20 +1950,6 @@ function Shell() {
         }}
       />
 
-      {/* 全局搜索弹窗（Notion 式）：命中词经 queueSearchGoto + nova:goto-term 让编辑器定位到首处命中（SRCH-FULL-02） */}
-      <SearchDialog
-        open={s.searchOpen}
-        root={root}
-        metas={s.metas}
-        tagCounts={tagCounts}
-        onClose={() => toggle('searchOpen')}
-        onOpen={(p, newTab, term) => {
-          queueSearchGoto(p, term ?? '')
-          void openPath(p, newTab, true).then(() => {
-            if (term) window.dispatchEvent(new CustomEvent('nova:goto-term', { detail: { path: p, term } }))
-          })
-        }}
-      />
       <SettingsDialog open={s.settingsOpen} settings={s.settings} initialGroup={settingsGroup} initialAiTab={settingsAiTab} onClose={() => toggle('settingsOpen')} onSave={saveSettings} root={root} />
 
       {/* T-54 全局运行坞：运行中 agent 任务右下角悬浮（任意界面可见，不遮挡正文）；

@@ -295,8 +295,8 @@ struct Parsed {
     /// (路径, 标题锚点)
     links: Vec<(String, String)>,
     tags: Vec<String>,
-    /// 勾选行待办（行号, 文本, 完成态, 截止日）：任务清单模式的数据源
-    todos: Vec<(i64, String, bool, String)>,
+    /// 勾选行待办（行号/文本/完成态/截止/重复/旗标，todo::TodoLine）：任务清单模式的数据源
+    todos: Vec<crate::todo::TodoLine>,
 }
 
 /// 文件开头是 `---` 行时，取开栏与收栏（`---` / `...`）行之间的 YAML 文本；否则 None。
@@ -544,7 +544,7 @@ struct Prepared {
     tokens: String,
     links: Vec<(String, String)>,
     tags: Vec<String>,
-    todos: Vec<(i64, String, bool, String)>,
+    todos: Vec<crate::todo::TodoLine>,
 }
 
 /// stat 由调用方在读取之前取好（`Scanned`）：期间文件又被改写时，库里记的是旧 stat，下次扫描仍会判定为变化。
@@ -1220,7 +1220,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         crate::db::init(&conn).unwrap();
         note(&conn, "a.md", "甲");
-        crate::todo::rewrite_note(&conn, "a.md", &[(2, "任务甲".into(), false, "".into())]).unwrap();
+        crate::todo::rewrite_note(&conn, "a.md", &[crate::todo::TodoLine { line: 2, text: "任务甲".into(), ..Default::default() }]).unwrap();
         let count = || -> rusqlite::Result<i64> {
             conn.query_row("SELECT COUNT(*) FROM todos WHERE note_path='a.md' AND source='note'", [], |r| r.get(0))
         };
@@ -1231,7 +1231,7 @@ mod tests {
 
         // 文件回来重建（幂等重入不误伤别的行）；目录删除同样源删则任务删
         note(&conn, "a.md", "甲");
-        crate::todo::rewrite_note(&conn, "a.md", &[(2, "任务甲".into(), false, "".into())]).unwrap();
+        crate::todo::rewrite_note(&conn, "a.md", &[crate::todo::TodoLine { line: 2, text: "任务甲".into(), ..Default::default() }]).unwrap();
         remove_tree(&conn, "a.md", false).unwrap();
         assert_eq!(count().unwrap(), 0, "remove_tree 同语义删行");
     }

@@ -19,12 +19,12 @@ const key = (over: Partial<KeyboardEvent>): KeyboardEvent =>
   ({ key: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...over }) as KeyboardEvent
 const defaults = () => effectiveBindings(undefined)
 
-test('缺省行为与改造前一致：Ctrl+F 文内查找、Ctrl+Shift+F 命令面板、Ctrl+Shift+P 只看命令、Ctrl+K 搜索弹窗', () => {
+test('缺省行为与改造前一致：Ctrl+F 文内查找、Ctrl+Shift+F / Ctrl+K 命令面板（T-148 单一搜索入口）、Ctrl+Shift+P 只看命令', () => {
   const d = defaults()
   assert.equal(matchCommand(key({ key: 'f', ctrlKey: true }), d), 'doc-find')
   assert.equal(matchCommand(key({ key: 'F', ctrlKey: true, shiftKey: true }), d), 'global-search', '大写键名也识别')
   assert.equal(matchCommand(key({ key: 'p', ctrlKey: true, shiftKey: true }), d), 'command-mode')
-  assert.equal(matchCommand(key({ key: 'k', ctrlKey: true }), d), 'search-modal', 'Ctrl+K = 搜索弹窗')
+  assert.equal(matchCommand(key({ key: 'k', ctrlKey: true }), d), 'search-modal', 'Ctrl+K = 打开搜索（命令面板）')
   assert.equal(matchCommand(key({ key: 's', ctrlKey: true }), d), 'save')
   assert.equal(matchCommand(key({ key: 'f' }), d), null, '没有修饰键不误触发')
   assert.equal(matchCommand(key({ key: 'f', metaKey: true }), d), 'doc-find', 'mac 用 Cmd 等价 Ctrl')
@@ -74,7 +74,7 @@ test('保留键：裸键与系统保留不可绑定；固定成对键位同样�
   assert.equal(isReserved(parseKey('Ctrl+Alt+Delete')!), true)
   assert.equal(isReserved(parseKey('Ctrl+Tab')!), true, '固定键位（切换标签）')
   assert.equal(isReserved(parseKey('Ctrl+Alt+ArrowLeft')!), true)
-  assert.equal(isReserved(parseKey('Ctrl+K')!), false, 'Ctrl+K 未被系统保留（现为搜索弹窗默认键，仍可改绑）')
+  assert.equal(isReserved(parseKey('Ctrl+K')!), false, 'Ctrl+K 未被系统保留（现为打开搜索的默认键，仍可改绑）')
 })
 
 test('重置：单条恢复默认、全部清空', () => {

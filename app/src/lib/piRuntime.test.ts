@@ -435,7 +435,7 @@ test('缺陷 B 回归：create_todo 的 note_path 从模型工具调用直通 ai
       return null
     }
     if (cmd === 'ai_create_todo_authed') {
-      return { id: 1, note_path: typeof args.note_path === 'string' ? args.note_path : '', line: 0, text: typeof args.text === 'string' ? args.text : '', done: false, source: 'note', due: '', recurrence: '', important: false, urgent: false }
+      return { id: 1, note_path: typeof args.note_path === 'string' ? args.note_path : '', line: 0, text: typeof args.text === 'string' ? args.text : '', done: false, source: 'note', due: '', recurrence: '', remind: '', important: false, urgent: false }
     }
     if (cmd === 'ai_chat_save_authed') return 1
     throw new Error(`unexpected invoke: ${cmd}`)

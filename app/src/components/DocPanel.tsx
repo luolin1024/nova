@@ -18,7 +18,7 @@ interface DocPanelProps {
   /** 日期组件点日期：打开/创建该日日志（修订七） */
   onOpenJournal: (date: string) => void
   onTagFilter: (tag: string) => void
-  /** 悬空链接一键重建（F4） */
+  /** 悬空链接一键重建 */
   onRecreate: (target: string) => void
   /** 属性面板写回 frontmatter（ADR-047 决策 3）；false = 没写进去（面板保留现场） */
   onSetProps: (props: [string, string][]) => Promise<boolean>

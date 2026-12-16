@@ -285,7 +285,7 @@ fn keyed_url_guard(base_url: &str) -> Result<(), String> {
 }
 
 /// profile → 搜索目标。Key 没配时按 PRD 报错文案表给出可行动的指引（含直达设置的路径）
-/// 无 Key 时的 PRD 文案（纯函数：测试直验文案，不触碰真实钥匙串——用户级凭据不随 NOVA_HOME 隔离）
+/// 无 Key 时的 PRD 文案（纯函数：测试直验文案，不触碰真实钥匙串——钥匙串已随 NOVA_HOME 命名空间隔离，见 ai::key_service）
 fn research_key_required_err(display: &str) -> String {
     format!("研究功能需要搜索密钥：请在 设置 → 智能体 → 研究搜索 中填入 {display} API Key（免费层可用）。")
 }
@@ -813,8 +813,9 @@ mod tests {
     }
 
     /// 失败归因（T-128 Q12）：relay_dir 把模型服务的失败统一归因到连接——Status 错误文案带
-    /// 「模型调用失败：<连接名>：」+ 服务端原文。真实钥匙串不进测试（用户级凭据不随 NOVA_HOME
-    /// 隔离）：连接无 Key 也能走通（loopback 免 Key 可用），401 的分类归因照常
+    /// 「模型调用失败：<连接名>：」+ 服务端原文。真实钥匙串不进测试（钥匙串已随 NOVA_HOME
+    /// 命名空间隔离，见 ai::key_service）：连接无 Key 也能走通（loopback 免 Key 可用），401 的分类归因照常
+
     #[test]
     fn relay_failures_are_attributed_to_the_connection() {
         let m = mock(401, r#"{"error":{"message":"missing or invalid cc-router token"}}"#);

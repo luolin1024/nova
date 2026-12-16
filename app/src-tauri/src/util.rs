@@ -152,10 +152,48 @@ impl Tokenizer {
         jieba().cut_for_search(text, false).join(" ")
     }
 
-    /// 查询分词：每个词元一个 FTS5 短语
+    /// 查询分词：每个词元一个 FTS5 短语；`"短语"` 段整段保留为一个短语词（SRCH-KW-01/T-148：
+    /// 引号曾随整串被 jieba 吃掉，短语退化成 OR——现整段交给 FTS5 做 token 相邻匹配）
     pub fn query_terms(&self, query: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut rest = query;
+        loop {
+            let Some(open) = rest.find('"') else {
+                out.extend(self.plain_terms(rest));
+                break;
+            };
+            let after = &rest[open + 1..];
+            match after.find('"') {
+                // 不闭合（或空短语）：整段含引号原样交给 jieba，与旧行为一致
+                None | Some(0) => {
+                    out.extend(self.plain_terms(rest));
+                    break;
+                }
+                Some(close) => {
+                    out.extend(self.plain_terms(&rest[..open]));
+                    // 短语内容先按索引同款 jieba 切词再空格拼接：FTS5 短语 = 逐 token 相邻匹配，
+                    // 而索引正文是切词空格拼接入库（ADR-1）——整串塞给 unicode61 会被当成
+                    // 一个连续 CJK token，永远对不上。空短语（纯标点）跳过，防 MATCH 语法错
+                    let phrase = jieba()
+                        .cut_for_search(&after[..close], false)
+                        .into_iter()
+                        .filter(|w| !w.trim().is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if !phrase.is_empty() {
+                        out.push(format!("\"{}\"", phrase.replace('"', "\"\"")));
+                    }
+                    rest = &after[close + 1..];
+                }
+            }
+        }
+        out
+    }
+
+    /// 引号外的普通段：jieba 切词，每词一个 FTS5 短语（引号转义）
+    fn plain_terms(&self, text: &str) -> Vec<String> {
         jieba()
-            .cut_for_search(query, false)
+            .cut_for_search(text, false)
             .into_iter()
             .filter(|w| !w.trim().is_empty())
             .map(|w| format!("\"{}\"", w.replace('"', "\"\"")))

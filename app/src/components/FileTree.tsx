@@ -389,7 +389,7 @@ export const FileTree = memo(function FileTree({
   /** Shift+点选批量选区（Windows 多选，视图态不入盘）：selAnchor = 区间起点行 */
   const [selAnchor, setSelAnchor] = useState<string | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
-  /** 删除确认里显示的「有 N 篇笔记链接到它」（F4）；null = 还没查到 */
+  /** 删除确认里显示的「有 N 篇笔记链接到它」；null = 还没查到 */
   const [delLinks, setDelLinks] = useState<{ path: string; count: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   /** 右键菜单（N1）：定位 + 目标行 */

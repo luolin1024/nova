@@ -21,7 +21,7 @@ test('全文搜索命中高亮并打开，全局/局部图谱渲染', async ({},
     // 索引就绪的功能性等待：状态栏文字在后台索引期间会短暂显示就绪，FTS 真命中才算数
     const ftsReady = await until<number>(page, `window.__TAURI_INTERNALS__.invoke('search', { root: ${JSON.stringify(VAULT)}, query: '武夷山' }).then(r => r.length >= 2 ? r.length : null)`, 60000, 1000)
     expect(Number(ftsReady), 'FTS 索引就绪（两篇命中）').toBeGreaterThanOrEqual(2)
-    // 全局搜索（工作模式重构：Ctrl+Shift+F 仍开命令面板；列1 另有搜索面板，同一条 FTS 通道）
+    // 全局搜索（T-148 单一入口：Ctrl+Shift+F / Ctrl+K / Ctrl+O 同开命令面板，同一条 FTS 通道）
     await page.keyboard.press('Control+Shift+F')
     const palette = await until(page, `!!document.querySelector('[role="combobox"]')`, 10000, 300)
     expect(palette, '命令面板/搜索打开').toBeTruthy()

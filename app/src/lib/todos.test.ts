@@ -20,9 +20,16 @@ test('孤儿路径守卫（Rust safe_join 前端镜像）：空串/越界/点段
 
 test('勾选回写翻转目标行（PRD s23.4 前置）：未完成 ↔ 完成，其余字节不动', () => {
   const md = '# 甲\n\n- [ ] 给报告补数据\n- [x] 已完成的事\n* [ ] 星号列表同形\n'
-  assert.equal(flipCheckline(md, 2), '# 甲\n\n- [x] 给报告补数据\n- [x] 已完成的事\n* [ ] 星号列表同形\n')
-  assert.equal(flipCheckline(md, 3), '# 甲\n\n- [ ] 给报告补数据\n- [ ] 已完成的事\n* [ ] 星号列表同形\n')
-  assert.equal(flipCheckline(md, 4), '# 甲\n\n- [ ] 给报告补数据\n- [x] 已完成的事\n* [x] 星号列表同形\n')
+  assert.equal(flipCheckline(md, 2, '2026-12-16'), '# 甲\n\n- [x] 给报告补数据 @done:2026-12-16\n- [x] 已完成的事\n* [ ] 星号列表同形\n')
+  assert.equal(flipCheckline(md, 3, '2026-12-16'), '# 甲\n\n- [ ] 给报告补数据\n- [ ] 已完成的事\n* [ ] 星号列表同形\n')
+  assert.equal(flipCheckline(md, 4, '2026-12-16'), '# 甲\n\n- [ ] 给报告补数据\n- [x] 已完成的事\n* [x] 星号列表同形 @done:2026-12-16\n')
+})
+
+test('完成标记 @done 随勾选写入 / 取消摘除（T-152），行尾既有元数据原样保留', () => {
+  const md = '- [ ] 交周报 @2026-12-20 @daily @重要\n- [x] 已结 @done:2026-12-10 @09:30\n'
+  assert.equal(flipCheckline(md, 0, '2026-12-16'), '- [x] 交周报 @2026-12-20 @daily @重要 @done:2026-12-16\n- [x] 已结 @done:2026-12-10 @09:30\n')
+  assert.equal(flipCheckline(md, 1, '2026-12-16'), '- [ ] 交周报 @2026-12-20 @daily @重要\n- [ ] 已结 @09:30\n')
+  assert.equal(flipCheckline(flipCheckline(md, 1, '2026-12-16')!, 1, '2026-12-18'), '- [ ] 交周报 @2026-12-20 @daily @重要\n- [x] 已结 @09:30 @done:2026-12-18\n')
 })
 
 test('来源缺失（NotFound）识别（AC8 孤儿分支）：中英文案与 os error 3 命中，权限等其他错误不误判', () => {
@@ -35,10 +42,10 @@ test('来源缺失（NotFound）识别（AC8 孤儿分支）：中英文案与 o
 
 test('目标行不是勾选行 / 越界：返回 null（外部已改动，不盲写）', () => {
   const md = '# 甲\n\n普通行\n'
-  assert.equal(flipCheckline(md, 1), null, '空行不是勾选行')
-  assert.equal(flipCheckline(md, 2), null, '普通文本行不是勾选行')
-  assert.equal(flipCheckline(md, 99), null, '越界')
-  assert.equal(flipCheckline('- [无] 非勾选形状\n', 0), null)
+  assert.equal(flipCheckline(md, 1, '2026-12-16'), null, '空行不是勾选行')
+  assert.equal(flipCheckline(md, 2, '2026-12-16'), null, '普通文本行不是勾选行')
+  assert.equal(flipCheckline(md, 99, '2026-12-16'), null, '越界')
+  assert.equal(flipCheckline('- [无] 非勾选形状\n', 0, '2026-12-16'), null)
 })
 
 test('重复规则展示名与周选择互转（T-130③）：四类规则有名有串，非法串原样回显不静默改写', () => {

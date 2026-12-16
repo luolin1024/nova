@@ -478,12 +478,15 @@ test('会话流状态按会话隔离（工作模式重构 PRD §0.3 多会话并
   // 开两个会话（坞的快捷路径 / AI 会话模式列表）：标签条不动（会话不再是标签），活跃指针指向新建的
   store.openConversation(demo.root, null)
   const a = store.getState().aiActiveId!
+  // T-145：新对话不堆叠空句柄——干净空句柄再点「新对话」呈现同一句柄
+  store.openConversation(demo.root, null)
+  assert.equal(store.getState().aiActiveId, a, '空句柄去重：不另造新句柄')
+  // 各会话的会话流状态互不串扰（键 = 会话句柄 id）；a 挂上消息+流式+报错后不再算空句柄
+  store.aiUpdate(a, s => ({ ...s, messages: [...s.messages, { role: 'user', content: 'A 问', cites: [] }], streaming: true, error: 'A 的错误' }))
   store.openConversation(demo.root, null)
   const b = store.getState().aiActiveId!
-  assert.notEqual(a, b)
+  assert.notEqual(a, b, '非空句柄不复用：新对话开新句柄')
   assert.equal(store.getState().activeId, activeBefore, '开会话不打断当前文档')
-  // 各会话的会话流状态互不串扰（键 = 会话句柄 id）
-  store.aiUpdate(a, s => ({ ...s, messages: [...s.messages, { role: 'user', content: 'A 问', cites: [] }], streaming: true, error: 'A 的错误' }))
   assert.equal(store.aiSessionOf(b).messages.length, 0)
   assert.equal(store.aiSessionOf(b).streaming, false)
   assert.equal(store.aiSessionOf(a).messages[0].content, 'A 问')
@@ -573,6 +576,37 @@ test('删除会话（store.deleteAiConversation）：句柄与运行态随之摘
   assert.equal(store.getState().aiActiveId, id, '同会话去重：呈现既有句柄，不造双句柄')
   await store.deleteAiConversation(demo.root, 42)
   assert.equal(store.aiSessionOf(id).conversationId, null, '运行态已摘除（读数回落空会话）')
+  await store.openVault(demo.root)
+})
+
+test('会话交互故障修复（T-145）：装载失败句柄重开即重试；清单装载失败不吞成空列表', async () => {
+  await store.openVault(demo.root)
+  const realMessages = backend.aiMessages.bind(backend)
+  let failMessages = true
+  let loadCalls = 0
+  backend.aiMessages = ((_root: string, _conversationId: number) => {
+    loadCalls++
+    return failMessages ? Promise.reject(new Error('侧边车没起来')) : realMessages(_root, _conversationId)
+  }) as typeof backend.aiMessages
+  store.openConversation(demo.root, 7)
+  const h = store.getState().aiActiveId!
+  await until(() => store.aiSessionOf(h).error !== null)
+  assert.equal(store.aiSessionOf(h).messages.length, 0, '装载失败：transcript 空且报错在身')
+  // 清单装载失败：原因进镜像（列表空态可见可重试），成功装载即清
+  const realConvs = backend.aiConversations.bind(backend)
+  backend.aiConversations = (() => Promise.reject(new Error('清单读不到'))) as typeof backend.aiConversations
+  await store.refreshAiConversations(demo.root)
+  assert.equal(store.getState().aiConvsError, '清单读不到', '失败原因在案')
+  backend.aiConversations = realConvs
+  await store.refreshAiConversations(demo.root)
+  assert.equal(store.getState().aiConvsError, null, '成功装载即清错')
+  // 列表重开同一会话：命中既有句柄并自动重试装载——点击恒有响应，报错退场
+  failMessages = false
+  store.openConversation(demo.root, 7)
+  assert.equal(store.getState().aiActiveId, h, '同会话去重：不另造句柄')
+  await until(() => loadCalls >= 2 && store.aiSessionOf(h).error === null)
+  assert.equal(store.aiSessionOf(h).error, null, '重试装载成功，报错退场')
+  backend.aiMessages = realMessages
   await store.openVault(demo.root)
 })
 

@@ -106,9 +106,6 @@ export function StatusBar({ words, mode, index, saveState, onVersions, cloud, on
           </button>
         </>
       )}
-      <span className="ml-auto hidden truncate text-faint lg:inline">
-        Ctrl+K 搜索 · Ctrl+\ 日志/知识库 · Ctrl+Shift+Enter 专注
-      </span>
     </footer>
   )
 }

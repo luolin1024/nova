@@ -38,6 +38,8 @@ pub struct TodoItem {
     pub important: bool,
     /// 四象限「紧急」标记（仅落库项）
     pub urgent: bool,
+    /// 提醒时刻 HH:MM（md 行尾 `@HH:MM`，T-153）；空 = 缺省 09:00
+    pub remind: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +85,16 @@ fn is_iso_date(s: &str) -> bool {
         && s.as_bytes()[4] == b'-'
         && s.as_bytes()[7] == b'-'
         && s.bytes().enumerate().all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+}
+
+/// 严格 HH:MM 形状（提醒时刻，T-153）：两位补零，时 00-23 / 分 00-59（`@9:00` 不收、留在文本里）
+fn is_hm(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 5
+        && b[2] == b':'
+        && (0..5).all(|i| i == 2 || b[i].is_ascii_digit())
+        && (b[0] - b'0') * 10 + (b[1] - b'0') <= 23
+        && (b[3] - b'0') * 10 + (b[4] - b'0') <= 59
 }
 
 /// 下一期到期日（完成时推进用）。基点 = max(due, today)（ISO 字典序即日序）：逾期的从今天起算，
@@ -199,8 +211,9 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TodoItem> {
         source: r.get(5)?,
         due: r.get(6)?,
         recurrence: r.get(7)?,
-        important: r.get::<_, i64>(8)? != 0,
-        urgent: r.get::<_, i64>(9)? != 0,
+        remind: r.get(8)?,
+        important: r.get::<_, i64>(9)? != 0,
+        urgent: r.get::<_, i64>(10)? != 0,
     })
 }
 
@@ -208,7 +221,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TodoItem> {
 pub fn list(app: &App, root: &str) -> Res<Vec<TodoItem>> {
     app.db().with_read(root, |c| {
         let mut stmt = c.prepare(
-            "SELECT id, note_path, line, text, done, source, due, recurrence, important, urgent FROM todos \
+            "SELECT id, note_path, line, text, done, source, due, recurrence, remind, important, urgent FROM todos \
              ORDER BY done ASC, id ASC",
         )?;
         stmt.query_map([], row)?.collect()
@@ -279,10 +292,12 @@ pub fn create_bound(app: &App, root: &str, text: &str, due: &str, target: Option
     app.mark_self_write(&full);
     crate::notes::write_atomic(&full, &crate::notes::encode(t.style, &t.content))?;
     crate::index::index_paths(app, root, &[rel.clone()])?;
-    list(app, root)?
+    let found = list(app, root)?
         .into_iter()
-        .find(|x| x.source == "note" && x.note_path == rel && x.text == text)
-        .ok_or_else(|| "任务已写入来源文档但索引未捕获".to_string())
+        .find(|x| x.source == "note" && x.note_path == rel && x.text == text);
+    // 尾部续登记：list 前的索引耗时可能吃满 1s 自写窗口，盖住 watcher 事件到达
+    app.mark_self_write(&full);
+    found.ok_or_else(|| "任务已写入来源文档但索引未捕获".to_string())
 }
 
 /// 独立项（manual / ai 遗留）完成态切换；在盘的笔记勾选项回写走 .md（这里不认）。
@@ -328,6 +343,10 @@ pub fn edit(app: &App, root: &str, id: i64, text: &str, due: &str, recurrence: &
     let recurrence = recurrence.trim();
     if !recurrence.is_empty() && parse_rule(recurrence).is_none() {
         return Err(format!("重复规则不合法：{recurrence}"));
+    }
+    let remind = remind.trim();
+    if !remind.is_empty() && !is_hm(remind) {
+        return Err(format!("提醒时刻不合法：{remind}（两位 HH:MM）"));
     }
     let n = app.db().with(root, |c| {
         c.execute(
@@ -393,11 +412,12 @@ pub async fn todo_edit(
     text: String,
     due: String,
     recurrence: String,
+    remind: String,
     important: bool,
     urgent: bool,
 ) -> Result<(), String> {
     state::authorize_root(&handle, &root)?;
-    state::blocking(handle, move |app| edit(app, &root, id, &text, &due, &recurrence, important, urgent)).await
+    state::blocking(handle, move |app| edit(app, &root, id, &text, &due, &recurrence, &remind, important, urgent)).await
 }
 
 #[cfg(test)]

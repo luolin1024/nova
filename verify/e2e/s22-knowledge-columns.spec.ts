@@ -71,34 +71,34 @@ test('s22 知识库三列：面板切换/五小图标/搜索高亮/标签条/小
     const panetabs = await until(page, `!!document.querySelector('[aria-label="列1 面板"]')`, 15000, 300)
     expect(panetabs, '列1 面板图标组出现').toBeTruthy()
     expect(await page.evaluate(`!!document.querySelector('[aria-label="文件树工具"]')`), '文件树态五小图标工具条在位').toBeTruthy()
-    // 搜索弹窗（Notion 式居中 overlay）：列1 搜索图标打开；输入「双链」出 <mark> 高亮，点击打开目标
+    // 全局搜索 = 命令面板（T-148 单一入口）：列1 搜索图标打开；输入「双链」出 <mark> 高亮，点击打开目标
     await page.evaluate(`document.querySelector('[aria-label="全局搜索（Ctrl+K）"]').click()`)
-    await until(page, `!!document.querySelector('[role="dialog"][aria-label="全局搜索"] input')`, 15000, 300)
-    expect(await page.evaluate(`!!document.querySelector('[role="dialog"][aria-label="全局搜索"]')`), '搜索为居中 overlay 弹窗（非列1 内嵌）').toBeTruthy()
+    await until(page, `!!document.querySelector('[role="dialog"][aria-label="命令面板"] input')`, 15000, 300)
+    expect(await page.evaluate(`!!document.querySelector('[role="dialog"][aria-label="命令面板"]')`), '搜索为命令面板（非列1 内嵌）').toBeTruthy()
     expect(await page.evaluate(`!!document.querySelector('[aria-label="文件树工具"]')`), '列1 内嵌搜索撤除（文件树工具条不受搜索影响）').toBeTruthy()
     await page.evaluate(`(() => {
-      const input = document.querySelector('[aria-label="全局搜索"] input')
+      const input = document.querySelector('[aria-label="命令面板"] input')
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
       setter.call(input, '双链')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })()`)
-    const marked = await until(page, `!!document.querySelector('[aria-label="全局搜索"] mark')`, 15000, 300)
+    const marked = await until(page, `!!document.querySelector('[aria-label="命令面板"] mark')`, 15000, 300)
     expect(marked, '搜索命中 <mark> 高亮').toBeTruthy()
     // 点击搜索结果 = 打开目标（弹窗关、activate-if-open：目标未开 → 新签打开，正文出现目标内容）
     const tabsBefore = await page.evaluate(`document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length`)
-    await page.evaluate(`[...document.querySelectorAll('[aria-label="全局搜索"] button')].find(b => b.textContent.includes('双链入门'))?.click()`)
-    const opened = await until(page, `!document.querySelector('[role="dialog"][aria-label="全局搜索"]') && document.querySelector('.ProseMirror')?.textContent.includes('链接优先于分类')`, 15000, 300)
+    await page.evaluate(`[...document.querySelectorAll('[aria-label="命令面板"] [role="option"]')].find(b => b.textContent.includes('双链入门'))?.click()`)
+    const opened = await until(page, `!document.querySelector('[role="dialog"][aria-label="命令面板"]') && document.querySelector('.ProseMirror')?.textContent.includes('链接优先于分类')`, 15000, 300)
     expect(opened, '搜索命中点击打开目标并关弹窗').toBeTruthy()
     expect(await page.evaluate(`document.querySelectorAll('[aria-label="主列标签"] [role="tab"]').length`), '未开 → 新签打开（标签数 +1）').toBe(tabsBefore + 1)
-    // 弹窗通道：Ctrl+K 同通道开、Esc 关、点背景关
+    // 面板通道：Ctrl+K 同通道开、Esc 关、点背景关
     await page.keyboard.press('Control+k')
-    await until(page, `!!document.querySelector('[role="dialog"][aria-label="全局搜索"] input')`, 15000, 300)
+    await until(page, `!!document.querySelector('[role="dialog"][aria-label="命令面板"] input')`, 15000, 300)
     await page.keyboard.press('Escape')
-    await until(page, `!document.querySelector('[role="dialog"][aria-label="全局搜索"]')`, 5000, 200)
+    await until(page, `!document.querySelector('[role="dialog"][aria-label="命令面板"]')`, 5000, 200)
     await page.keyboard.press('Control+k')
-    await until(page, `!!document.querySelector('[role="dialog"][aria-label="全局搜索"]')`, 15000, 300)
-    await page.evaluate(`document.querySelector('[role="dialog"][aria-label="全局搜索"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
-    await until(page, `!document.querySelector('[role="dialog"][aria-label="全局搜索"]')`, 5000, 200)
+    await until(page, `!!document.querySelector('[role="dialog"][aria-label="命令面板"]')`, 15000, 300)
+    await page.evaluate(`document.querySelector('[role="dialog"][aria-label="命令面板"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
+    await until(page, `!document.querySelector('[role="dialog"][aria-label="命令面板"]')`, 5000, 200)
 
     // ---- B2：面包屑后退/前进（与 Ctrl+Alt+←/→ 同 go 通道）。打开统一为 activate-if-open（T-128①）后
     //     文档导航不再向标签内历史写入：每签历史只有起点，后退/前进恒处端点禁用态 ----
@@ -228,21 +228,21 @@ test('s22 知识库三列：面板切换/五小图标/搜索高亮/标签条/小
     expect(backlinksOpen, '反链分段在右槽').toBeTruthy()
 
     // ---- AC4：悬浮预览（hover 3s）+ 点击 = 已开即激活（T-128①：双链入门已在前面的搜索步骤开签）----
-    // 回主页笔记（带已解析的 [[双链入门]] 胶囊）：搜索弹窗键盘通道（↑↓ 选中 + Enter 打开）
+    // 回主页笔记（带已解析的 [[双链入门]] 胶囊）：搜索面板键盘通道（↑↓ 选中 + Enter 打开）
     await page.evaluate(`document.querySelector('[aria-label="全局搜索（Ctrl+K）"]').click()`)
-    await until(page, `!!document.querySelector('[aria-label="全局搜索"] input')`, 15000, 300)
+    await until(page, `!!document.querySelector('[aria-label="命令面板"] input')`, 15000, 300)
     await page.evaluate(`(() => {
-      const input = document.querySelector('[aria-label="全局搜索"] input')
+      const input = document.querySelector('[aria-label="命令面板"] input')
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
       setter.call(input, '主页')
       input.dispatchEvent(new Event('input', { bubbles: true }))
       return true
     })()`)
-    await until(page, `[...document.querySelectorAll('[aria-label="全局搜索"] button')].some(b => b.textContent.includes('主页'))`, 15000, 300)
+    await until(page, `[...document.querySelectorAll('[aria-label="命令面板"] [role="option"]')].some(b => b.textContent.includes('主页'))`, 15000, 300)
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowUp')
     await page.keyboard.press('Enter')
-    const onHome = await until(page, `!document.querySelector('[role="dialog"][aria-label="全局搜索"]') && document.querySelector('.ProseMirror')?.textContent.includes('读完')`, 15000, 300)
+    const onHome = await until(page, `!document.querySelector('[role="dialog"][aria-label="命令面板"]') && document.querySelector('.ProseMirror')?.textContent.includes('读完')`, 15000, 300)
     expect(onHome, '键盘 ↓↑+Enter 打开命中并关弹窗').toBeTruthy()
     const pill = await until(page, `!!document.querySelector('.ProseMirror .wiki-pill')`, 15000, 300)
     expect(pill, '正文 [[双链入门]] 胶囊在位').toBeTruthy()

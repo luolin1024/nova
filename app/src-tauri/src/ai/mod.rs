@@ -116,13 +116,54 @@ impl Config {
 // ---------- 密钥：系统钥匙串 ----------
 
 const KEY_SERVICE: &str = "Nova";
+/// 钥匙串服务名按 NOVA_HOME 派生命名空间：e2e/探针/sidecar 都带 NOVA_HOME 隔离运行，而系统钥匙串
+/// 是用户级共享——共用「Nova」会让测试注入的假 Key（如 sk-e2e-smoke）覆盖用户真 Key（T-144 事故根因）。
+/// 散列用 FNV-1a（跨版本稳定，升级不丢 Key）；壳进程无 NOVA_HOME = 真实命名空间
+pub fn key_service_for(home: Option<&std::ffi::OsStr>) -> String {
+    match home.filter(|h| !h.is_empty()) {
+        None => KEY_SERVICE.to_string(),
+        Some(home) => {
+            let mut hash = 0xcbf29ce484222325u64;
+            for byte in home.to_string_lossy().as_bytes() {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x100000001b3);
+            }
+            format!("{KEY_SERVICE}[{hash:x}]")
+        }
+    }
+}
+
+pub fn key_service() -> String {
+    key_service_for(std::env::var_os("NOVA_HOME").as_deref())
+}
+
+#[cfg(test)]
+mod key_service_tests {
+    use super::*;
+
+    #[test]
+    fn shell_without_nova_home_uses_the_shared_namespace() {
+        assert_eq!(key_service_for(None), "Nova");
+        assert_eq!(key_service_for(Some(std::ffi::OsStr::new(""))), "Nova");
+    }
+
+    #[test]
+    fn isolated_homes_get_distinct_stable_namespaces() {
+        let a = key_service_for(Some(std::ffi::OsStr::new("D:\\qa\\home-a")));
+        let b = key_service_for(Some(std::ffi::OsStr::new("D:\\qa\\home-b")));
+        assert!(a.starts_with("Nova["), "{a}");
+        assert_ne!(a, b);
+        assert_eq!(a, key_service_for(Some(std::ffi::OsStr::new("D:\\qa\\home-a"))), "同一 home 必须稳定，升级不丢 Key");
+    }
+}
+
 /// 单配置时代的账户名：迁移后只作 `default` 连接（迁移来的首个连接）的 fallback 读；写入一律走 ai-key:<id>
 const KEY_ACCOUNT_LEGACY: &str = "ai-api-key";
 /// 连接 id → 钥匙串账户前缀（Key 按连接 alias 分存；连接删除时随档清）
 const KEY_ACCOUNT_PREFIX: &str = "ai-key:";
 
 fn key_entry(account: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEY_SERVICE, account).map_err(|e| format!("无法打开系统钥匙串：{e}"))
+    keyring::Entry::new(&key_service(), account).map_err(|e| format!("无法打开系统钥匙串：{e}"))
 }
 
 /// 档案 id 的钥匙串账户
@@ -167,12 +208,13 @@ pub fn profile_key_clear(id: &str) {
 /// 研究搜索的 Key（W1，PRD research.tavily_key / brave_key）：同一服务名下的独立账户，
 /// 读写与 chat Key 同一套模式——取不到（没存过 / 钥匙串不可用）为 None
 pub fn research_key_get(account: &str) -> Option<String> {
-    keyring::Entry::new(KEY_SERVICE, account).ok()?.get_password().ok()
+    keyring::Entry::new(&key_service(), account).ok()?.get_password().ok()
 }
 
 /// 存研究搜索的 Key；None / 空串 = 删除（没存过也算成功）
 pub fn research_key_set(account: &str, key: Option<&str>) -> Res<()> {
-    let entry = keyring::Entry::new(KEY_SERVICE, account).map_err(|e| format!("无法打开系统钥匙串：{e}"))?;
+    let entry = keyring::Entry::new(&key_service(), account).map_err(|e| format!("无法打开系统钥匙串：{e}"))?;
+
     match key.filter(|k| !k.trim().is_empty()) {
         Some(key) => entry.set_password(key).map_err(|_| "无法写入系统钥匙串".to_string()),
         None => match entry.delete_credential() {

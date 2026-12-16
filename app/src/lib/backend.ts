@@ -385,7 +385,11 @@ export interface ResearchStatus {
   /** SearXNG 实例地址（非机密；设置草稿回填用） */
   searxng_url: string
   tavily_key_set: boolean
+  /** 已存 Tavily Key 的前 7 位（诊断用；未存为 null） */
+  tavily_key_head: string | null
   brave_key_set: boolean
+  /** 已存 Brave Key 的前 7 位（诊断用；未存为 null） */
+  brave_key_head: string | null
   max_sub_questions: number
   max_sources: number
 }
@@ -902,22 +906,24 @@ export interface NodeLogView {
 
 export interface TodoItem {
   id: number
-  /** 来源文档的库内相对路径；独立项（manual / AI 遗留）为空串 */
+  /** 来源文档的库内相对路径；存量未收敛行（仅 SQLite）为空串 */
   note_path: string
-  /** 来源文档里的行号（0 起）；独立项为 -1 */
+  /** 来源文档里的行号（0 起）；存量未收敛行为 -1 */
   line: number
   text: string
   done: boolean
-  /** `note`（笔记勾选；T-142 起 AI 创建落当日日志/指定文档，即此类）/ `manual` / `ai`（遗留独立项） */
+  /** `note`（绑定来源文档的行；T-151 起新建任务一律落盘绑定）/ `manual` / `ai`（存量未收敛行） */
   source: 'note' | 'ai' | 'manual'
-  /** 截止日 yyyy-mm-dd；无为空串 */
+  /** 截止日 yyyy-mm-dd；无为空串（md 行尾 `@yyyy-mm-dd`） */
   due: string
-  /** 重复规则（V30）：'' 不重复 / `daily` / `weekdays` / `weekly:1,3` / `custom:N`（推进在后端 set_state） */
+  /** 重复规则（V30）：'' 不重复 / `daily` / `weekdays` / `weekly:1,3` / `custom:N`（md 行尾 `@规则`；推进在后端 set_state） */
   recurrence: string
-  /** 四象限「重要」标记（仅落库项；笔记行恒 false） */
+  /** 四象限「重要」标记（md 行尾 `@重要`） */
   important: boolean
-  /** 四象限「紧急」标记（仅落库项；笔记行恒 false） */
+  /** 四象限「紧急」标记（md 行尾 `@紧急`） */
   urgent: boolean
+  /** 提醒时刻 HH:MM（md 行尾 `@HH:MM`，T-153）；空 = 缺省 09:00 */
+  remind: string
 }
 
 // ---------- 浏览器演示回退（内存态） ----------
@@ -1399,7 +1405,7 @@ export const backend = {
     if (!/^https?:\/\//i.test(url) || !isTauri) return
     await invoke('plugin:opener|open_url', { url })
   },
-  /** 悬空链接一键重建（F4）：按目标文本新建同名笔记，返回相对路径 */
+  /** 悬空链接一键重建：按目标文本新建同名笔记，返回相对路径（入口=芯片/图谱节点点击；F4 从未注册，注释已对齐） */
   recreateNote(root: string, target: string): Promise<string> {
     if (!isTauri) {
       const path = /\.md$/i.test(target) ? target : `${target}.md`
@@ -1457,14 +1463,14 @@ export const backend = {
       const noteRows = demo
         .list()
         .flatMap(n =>
-          demoTodos(n.content).map((t, i) => ({ id: (n.path + ':' + i) as unknown as number, note_path: n.path, line: t.line, text: t.text, done: t.done, source: 'note' as const, due: t.due, recurrence: '', important: false, urgent: false })),
+          demoTodos(n.content).map((t, i) => ({ id: (n.path + ':' + i) as unknown as number, note_path: n.path, line: t.line, text: t.text, done: t.done, source: 'note' as const, due: t.due, recurrence: '', remind: '', important: false, urgent: false })),
         )
       return Promise.resolve([...demoAiTodos, ...noteRows])
     }
     return invoke<TodoItem[]>('todo_list', { root })
   },
-  /** 编辑落库项 / 孤儿行（T-130③：文本/到期/重复/四象限全字段一次提交）；演示回退落内存 */
-  todoEdit(root: string, id: number, patch: Pick<TodoItem, 'text' | 'due' | 'recurrence' | 'important' | 'urgent'>): Promise<void> {
+  /** 编辑任务（T-130③：文本/到期/重复/四象限全字段一次提交；绑定行回写来源 md 行）；演示回退落内存 */
+  todoEdit(root: string, id: number, patch: Pick<TodoItem, 'text' | 'due' | 'recurrence' | 'remind' | 'important' | 'urgent'>): Promise<void> {
     if (!isTauri) {
       const hit = demoAiTodos.find(t => t.id === id)
       if (!hit) return Promise.reject(new Error('任务不存在'))
@@ -1473,17 +1479,17 @@ export const backend = {
     }
     return invoke<void>('todo_edit', { root, id, ...patch })
   },
-  /** 新建待办（source = 'manual' 独立项 / 'ai' 绑定来源文档：缺省当日日志，notePath 指定目标文档，T-142）；演示回退落内存数组 */
-  todoCreate(root: string, text: string, due: string, source: 'manual' | 'ai', notePath?: string): Promise<TodoItem> {
+  /** 新建待办（T-151：一律物理落盘绑定来源文档——缺省当日日志，notePath 指定目标文档）；演示回退落内存数组 */
+  todoCreate(root: string, text: string, due: string, notePath?: string): Promise<TodoItem> {
     if (!isTauri) {
-      const item: TodoItem = { id: Date.now(), note_path: '', line: -1, text, done: false, source, due, recurrence: '', important: false, urgent: false }
+      const item: TodoItem = { id: Date.now(), note_path: '', line: -1, text, done: false, source: 'note', due, recurrence: '', remind: '', important: false, urgent: false }
       demoAiTodos.push(item)
       return Promise.resolve(item)
     }
-    return invoke<TodoItem>('todo_create', { root, text, due, source, notePath: notePath ?? null })
+    return invoke<TodoItem>('todo_create', { root, text, due, notePath: notePath ?? null })
   },
-  /** 落库独立项（manual / AI 遗留）完成态切换；T-142 源删则任务删：源缺失的笔记行勾选时后端删行。
-   *  在盘的笔记勾选项回写在前端经 saveNote 哈希链改写 .md */
+  /** 勾选切换：绑定行由后端回写来源 md（重复任务在此完成翻转 + due 推进；普通勾选前端走
+   *  saveNote 哈希链快路径）；源缺失的行勾选时后端删行（源删则任务删） */
   todoSetState(root: string, id: number, done: boolean): Promise<void> {
     if (!isTauri) {
       const hit = demoAiTodos.find(t => t.id === id)
@@ -1573,7 +1579,7 @@ export const backend = {
 
   aiStatus(): Promise<AiStatus> {
     if (!isTauri) {
-      return Promise.resolve({ configured: false, base_url: '', chat_model: '', embed_model: '', api_protocol: 'openai', key_set: false, detected_local: null, embed_ready: false, local_model_downloaded: false, local_model_bytes: 0, research: { engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, brave_key_set: false, max_sub_questions: 5, max_sources: 10 }, profiles: [], active_profile_id: '', connections: [] })
+      return Promise.resolve({ configured: false, base_url: '', chat_model: '', embed_model: '', api_protocol: 'openai', key_set: false, detected_local: null, embed_ready: false, local_model_downloaded: false, local_model_bytes: 0, research: { engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, tavily_key_head: null, brave_key_set: false, brave_key_head: null, max_sub_questions: 5, max_sources: 10 }, profiles: [], active_profile_id: '', connections: [] })
     }
     return invoke<AiStatus>('ai_status')
   },
@@ -1760,14 +1766,16 @@ export const backend = {
     return invoke<string>('research_fetch', { url })
   },
   researchSetConfig(patch: ResearchConfigPatch): Promise<ResearchStatus> {
-    if (!isTauri) return Promise.resolve({ engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, brave_key_set: false, max_sub_questions: 5, max_sources: 10 })
+    if (!isTauri) return Promise.resolve({ engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, tavily_key_head: null, brave_key_set: false, brave_key_head: null, max_sub_questions: 5, max_sources: 10 })
+
     return invoke<ResearchStatus>('research_set_config', { patch })
   },
   /** 测试连接（设置 → 智能体 → 研究搜索）；失败 reject 的是已归类的中文文案 */
-  researchTestConnection(provider: string): Promise<number> {
+  researchTestConnection(engine: string): Promise<number> {
     if (!isTauri) return Promise.reject(new Error('研究功能需要桌面版'))
-    return invoke<number>('research_test_connection', { provider })
+    return invoke<number>('research_test_connection', { engine })
   },
+
 
   // ---------- Projects/Tasks（PRD 2026-12-06）：全部命令的授权与校验在 Rust（projects.rs） ----------
 

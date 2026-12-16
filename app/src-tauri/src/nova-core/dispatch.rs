@@ -840,7 +840,7 @@ fn todo_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     to_value(todo::delete(app, &root, id))
 }
 
-/// todo_edit → todo::edit（T-130③：落库项的文本 / 到期 / 重复 / 四象限标记；
+/// todo_edit → todo::edit（T-130③：落库项的文本 / 到期 / 重复 / 提醒时刻 / 四象限标记；
 /// 笔记行不认，随 .md 维护）。四象限拖拽与编辑卡保存都走这里（UIUX R3-1/2）
 fn todo_edit(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
@@ -849,9 +849,10 @@ fn todo_edit(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let text = param_str(p, "text")?;
     let due = p.get("due").and_then(Value::as_str).unwrap_or("");
     let recurrence = p.get("recurrence").and_then(Value::as_str).unwrap_or("");
+    let remind = p.get("remind").and_then(Value::as_str).unwrap_or("");
     let important = p.get("important").and_then(Value::as_bool).unwrap_or(false);
     let urgent = p.get("urgent").and_then(Value::as_bool).unwrap_or(false);
-    to_value(todo::edit(app, &root, id, &text, due, recurrence, important, urgent))
+    to_value(todo::edit(app, &root, id, &text, due, recurrence, remind, important, urgent))
 }
 
 // ---- Bots（T-52 最小版）----
