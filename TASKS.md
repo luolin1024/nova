@@ -70,7 +70,7 @@
 | T-158 | 待办 | **e2e 故障注入钩子 + 会话装载失败注入重测**（FunTestW6 打回①，非打回②）：装载失败机制有源码+单测背书，但真机注入未走完（sidecar 重启快于点击、删 DB 行返回空不报错，ai/mod.rs:460 不校验会话存在）——给 nova-core 加故障注入钩子后重跑 | FunTestW6 验收 2026-12-16 | 非产品缺陷；W6RemindFix 之外的下批顺手 |
 | T-161 | 已办 | **FunTestW6 打回② 诊断：测试驱动/环境假象，产品零缺陷零改动**。「提醒编辑保存后清单容器卸载 >10s 挡送达」三层反证：静态（save 链无卸载路径、recheckDoc 工具签守卫、三视图恒渲染）+ 真机（W6-3c 原样复刻 6/6 PASS、16 轮压测 0 次容器消失、送达到点/逾期补响/明天差分全对）+ 取证（35 份 electron stderr 无 reload/崩溃签名，失败 run 全在批次晚段高载）。驱动侧地雷已定性：spec 的 TODAY/tomorrow 用 UTC、后端 journal 用本地日期，00:00-08:00 段跑必错日——修正归 FunTestW6（换本地口径重跑即达标） | W6RemindFix 诊断 2026-12-17 | 报告 verify/run-remindfix-1216/REPORT.md；复刻驱动归档 verify/archive/remindfix-w63c.* |
 | T-159 | 待办 | **观察项两项**（FunTestW6 打回③轻项）：坞「历史对话」下拉偶发不展开；Bots 目录移动偶发 >10s——均偶发未复现，观察下一轮 dogfood | FunTestW6 验收 2026-12-16 | 不阻塞收官 |
-| T-160 | 已办 | **FunTestW6 全链功能验收（规则 10）**：8 组清单全 PASS——会话三表面流式/停止/新建不堆叠、研究链无确认闸/停止真打断/澄清续跑/失败重试/Esc 零落盘、任务落盘+删库重建零丢失+提醒 09:00 规则、Ctrl+Shift+T/快捷档、Bots 三面、搜索三键+since/until/短语/排除/命中定位、19 快捷键逐键+改绑、提示条移除。打回②（提醒保存后清单容器卸载挡送达）→ W6RemindFix 诊断中；打回①/③ → T-158/T-159。事故知会：收尾 taskkill 误杀真实 Nova 已即时拉起（md 数据无虞） | FunTestW6 验收 2026-12-16 | 报告 verify/run-functest-w6-1216/REPORT.md（41 截图）；回归规格 verify/e2e/functest-w6.spec.ts 14 用例 |
+| T-160 | 已办 | **FunTestW6 全链功能验收（规则 10）**：8 组清单全 PASS——会话三表面流式/停止/新建不堆叠、研究链无确认闸/停止真打断/澄清续跑/失败重试/Esc 零落盘、任务落盘+删库重建零丢失+提醒 09:00 规则、Ctrl+Shift+T/快捷档、Bots 三面、搜索三键+since/until/短语/排除/命中定位、19 快捷键逐键+改绑、提示条移除。打回② 已闭环（打回撤销，2026-12-17：驱动探针 `__w6notif` 未初始化炸错误边界 + UTC 错日窗口，W6-3c 错日窗口内重跑全绿）；打回① → T-158、打回③ → T-159。事故知会：收尾 taskkill 误杀真实 Nova 已即时拉起（md 数据无虞），驱动侧已改父进程定点杀防复发 | FunTestW6 验收 2026-12-16~17 | 报告 verify/run-functest-w6-1216/REPORT.md（45 截图，W6-3c run19 错日窗口实证）；回归规格 verify/e2e/functest-w6.spec.ts 14 用例 |
 
 ### P2（近期批次候选）
 

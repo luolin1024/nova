@@ -12,7 +12,13 @@ import { launchApp, stopAll, until, dismissConsent, writeHomeConfig, seedAi, sle
 
 const RUN = path.resolve(ROOT, 'verify/run-functest-w6-1216')
 const SHOTS = `${RUN}/shots`
-const TODAY = new Date().toISOString().slice(0, 10)
+/** 本地日期（后端 journal 按本地日期落文件；toISOString 是 UTC，00:00-08:00 错日窗口必炸） */
+function localDate(offsetDays = 0): string {
+  const d = new Date(Date.now() + offsetDays * 86400_000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+const TODAY = localDate()
 
 function stageW(name: string) {
   const dir = `${RUN}/stage/${name}`
@@ -250,6 +256,7 @@ function startSlowSearch(port: number, delayMs: number) {
 /** 提醒送达观察：包一层 Notification 记录构造调用（透传原构造，不改应用行为） */
 const NOTIF_WRAP = `(() => {
   if (window.__w6notif) return 'already'
+  window.__w6notif = []
   const Orig = window.Notification
   const Wrapped = function (title, opts) {
     window.__w6notif.push({ title: String(title), body: String(opts?.body ?? ''), at: Date.now() })
@@ -431,10 +438,19 @@ test('W6-1b 历史点击恒响应：失败句柄重开重试装载 + 报错态�
       item?.click(); return !!item
     })()`)
     // 注入真实装载失败：sidecar 进程被杀 → 在途 invoke 失败 → 装载失败卡（T-145 的失败句柄形态）。
-    // 杀 2 次（留 1 次重启余量），每次杀完立即点清单项抢失败窗口
+    // 杀 2 次（留 1 次重启余量），每次杀完立即点清单项抢失败窗口。
+    // 只杀「父进程=本实例 electron」的 sidecar——按映像名扫会命中真实 Nova 的 nova-core.exe（严禁）
+    const myElectronPid = app.child.pid ?? 0
+    const killMySidecar = () => {
+      try {
+        const out = execFileSync('wmic', ['process', 'where', `Name='nova-core.exe'`, 'get', 'ProcessId,ParentProcessId'], { encoding: 'utf8' })
+        const mine = out.split('\n').map(l => l.trim().split(/\s+/)).find(c => c.length >= 2 && Number(c[0]) === myElectronPid)
+        if (mine) execFileSync('taskkill', ['/F', '/PID', mine[1]], { stdio: 'ignore' })
+      } catch {}
+    }
     let failed = false
     for (let i = 0; i < 2 && !failed; i++) {
-      try { execFileSync('taskkill', ['/F', '/IM', 'nova-core.exe'], { stdio: 'ignore' }) } catch {}
+      killMySidecar()
       expect(await clickConv('会话甲'), `点击会话甲（第 ${i + 1} 次）`).toBe(true)
       failed = !!(await until(page, `!!document.querySelector('[aria-label="会话装载失败"]')`, 4000, 200))
     }
@@ -857,6 +873,21 @@ test('W6-3c 提醒 @HH:MM：缺省 09:00、编辑卡写回、到点送达', asyn
 
     // 编辑卡 time input 写回 @HH:MM
     const setRemind = async (task: string, hhmm: string, due?: string) => {
+      // 容器不在场（前一轮编辑保存后视图被卸/切）→ 重新点模式钮拉回任务清单
+      const alive = await until(page, `!!document.querySelector('div[aria-label="任务清单"] [aria-label="新建任务"]')`, 3000, 200)
+      if (!alive) {
+        await page.evaluate(`document.querySelector('[aria-label="工作模式"] button[aria-label^="任务清单"]')?.click()`)
+        const back = await until(page, `!!document.querySelector('div[aria-label="任务清单"] [aria-label="新建任务"]')`, 8000, 300)
+        if (!back) {
+          const probe = await page.evaluate(`JSON.stringify({
+            mode: [...document.querySelectorAll('[aria-label="工作模式"] button')].filter(b => b.className.includes('accent')).map(b => b.getAttribute('aria-label')),
+            containers: [...document.querySelectorAll('[aria-label="任务清单"]')].map(e => e.tagName),
+            body: document.body.innerText.slice(0, 160),
+          })`)
+          await shotF(page, 'w6-3c-view-gone')
+          throw new Error(`任务清单视图无法恢复：${probe}`)
+        }
+      }
       // 行点击可能撞上清单重渲染：点两次窗口内重试
       let cardOpen = false
       for (let i = 0; i < 3 && !cardOpen; i++) {
@@ -884,7 +915,7 @@ test('W6-3c 提醒 @HH:MM：缺省 09:00、编辑卡写回、到点送达', asyn
     const future = `${pad(now.getHours())}:${pad(now.getMinutes())}`
     const past = new Date(Date.now() - 120_000)
     const pastHm = `${pad(past.getHours())}:${pad(past.getMinutes())}`
-    const tomorrow = new Date(Date.now() + 86400_000).toISOString().slice(0, 10)
+    const tomorrow = localDate(1)
     // 截止日在新建栏的日期输入里一并给（编辑卡改 due 后清单渲染异常，绕开该路径）
     const createWith = async (text: string, due?: string) => {
       await setDraft(text)
@@ -989,7 +1020,7 @@ test('W6-4 Ctrl+Shift+T / 命令面板插入待办行 / 到期快捷档', async 
       await until(page, `!document.querySelector('[aria-label="编辑任务"]')`, 8000, 200)
     }
     const dow = new Date().getDay() // 0 周日
-    const addDays = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10)
+    const addDays = (n: number) => localDate(n)
     const nextMonday = addDays(((7 - dow) % 7 || 7))
     await quickDue('待办甲', '今天')
     expect(await untilFile(SRC, s => s.includes(`待办甲 @${TODAY}`), 12000), '快捷档 今天').toBeTruthy()
