@@ -1,0 +1,33 @@
+app/src/lib/backend.ts
+  89e7804391c36236 125-127
+app/src/lib/store.ts
+  89e7804391c36236 1268-1269
+TASKS.md
+  89e7804391c36236 68-70
+verify/archive/w7-functest-1217/probe-w7m-boot.spec.ts
+  89e7804391c36236 1-167
+verify/archive/w7-functest-1217/probe-w7p5r.spec.ts
+  89e7804391c36236 1-36
+verify/e2e/functest-w7.spec.ts
+  89e7804391c36236 530-531,636-638
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "2a06d417ab8c4046fabbca4ff1bceafecc3d11ca",
+  "prompts": {
+    "89e7804391c36236": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27df3-47cf-73bb-935e-16021bbe99c4",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 216,
+      "total_deletions": 0,
+      "accepted_lines": 216,
+      "overriden_lines": 0
+    }
+  }
+}
