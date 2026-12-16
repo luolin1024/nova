@@ -144,7 +144,7 @@ fn validate_args(name: &str, args: &Value) -> Result<(), McpError> {
         "search_knowledge" => (&["query"], &["limit"]),
         "retrieve_context" => (&["query"], &["max_chunks"]),
         "get_document" | "find_related" => (&["path"], &[]),
-        "get_project_context" => (&["project_id"], &[]),
+        "get_project_context" => (&["path"], &[]),
         "save_knowledge" => (&["path", "content"], &[]),
         "create_knowledge" => (&["path", "content"], &[]),
         _ => (&[], &[]),
@@ -222,18 +222,18 @@ fn tool_defs(allow_write: bool) -> Vec<Tool> {
         ),
         tool_def(
             "list_projects",
-            "列出当前绑定知识库的全部项目（V13 projects 表，只读，最近更新在前）。",
+            "列出当前绑定知识库的全部项目（projects_folder 下的项目卡 md，只读）。",
             json!({ "type": "object", "properties": {} }),
         ),
         tool_def(
             "get_project_context",
-            "项目概览：项目字段、全部任务、关联文档与最近活动，给 Agent 快速理解一个项目。",
+            "项目概览：项目卡字段、全部任务、关联文档与记录节，给 Agent 快速理解一个项目。",
             json!({
                 "type": "object",
                 "properties": {
-                    "project_id": { "type": "string", "description": "项目 id（list_projects 返回的 id）" }
+                    "path": { "type": "string", "description": "项目卡的库内相对路径（list_projects 返回的 path）" }
                 },
-                "required": ["project_id"]
+                "required": ["path"]
             }),
         ),
     ];
@@ -504,25 +504,26 @@ impl NovaMcp {
     }
 
     fn list_projects(&self) -> Res<Value> {
-        let list = self.app.db().with_read(&self.root, |c| projects::list_projects(c, &self.root))?;
+        let folder = self
+            .home
+            .as_ref()
+            .map(|h| app_lib::settings::sanitize_projects_folder(&app_lib::settings::load_dir(h).projects_folder))
+            .unwrap_or_else(|| "projects".into());
+        let list = self.app.db().with_read(&self.root, |c| projects::list_cards(c, &folder))?;
         Ok(json!({ "count": list.len(), "projects": list }))
     }
 
     fn get_project_context(&self, args: &Value) -> Res<Value> {
-        let id = required_str(args, "project_id").map_err(|e| e.message.to_string())?;
-        let (project, tasks, docs, activity) = self.app.db().with_read(&self.root, |c| {
-            let project =
-                projects::get_project(c, &id)?.ok_or_else(|| format!("项目不存在或已删除：{id}"))?;
-            let tasks = projects::list_tasks(c, &self.root, Some(id.clone()), None, None, None)?;
-            let docs = projects::list_docs(c, &id)?;
-            let activity = projects::activity_page(c, &id, ACTIVITY_LIMIT, 0)?;
-            Ok::<_, String>((project, tasks, docs, activity))
-        })?;
+        let path = required_str(args, "path").map_err(|e| e.message.to_string())?;
+        let card = projects::get_card(&self.app, &self.root, &path).map_err(|e| e)?;
         Ok(json!({
-            "project": project,
-            "tasks": tasks,
-            "docs": docs,
-            "recent_activity": activity,
+            "project": {
+                "path": card.path, "name": card.name, "status": card.status, "priority": card.priority,
+                "start": card.start, "due": card.due, "tags": card.tags, "goal": card.goal,
+            },
+            "tasks": card.tasks,
+            "docs": card.docs,
+            "records": card.records,
         }))
     }
 
@@ -668,14 +669,18 @@ mod tests {
         dir
     }
 
-    /// 建一个已索引的小库：三篇笔记（双链 / 标签 / frontmatter 属性）+ 一个项目一个任务
+    /// 建一个已索引的小库：三篇笔记（双链 / 标签 / frontmatter 属性）+ 一张项目卡（直落盘再重索引）
     fn build_vault(dir: &Path) -> App {
         let notes_body = [
             ("a.md", "# 甲\n\n增量索引应当在文件变化后只更新变化的文件。 [[乙]] #x/y\n"),
             ("b.md", "# 乙\n\n乙的正文，讲语义检索与混合排序。 #x/y\n"),
             ("c.md", "---\ntags: [甲组]\nstatus: draft\n---\n\nfrontmatter 属性可检索\n"),
+            ("projects/示例项目.md", "---\ntype: project\nstatus: planning\npriority: high\n---\n\n# 示例项目\n\n把检索打通\n\n## 文档\n\n\n## 任务\n\n- [ ] 写冒烟脚本\n\n## 记录\n\n"),
         ];
         for (rel, body) in notes_body {
+            if let Some(parent) = dir.join(rel).parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
             std::fs::write(dir.join(rel), body).unwrap();
         }
         let root = dir.to_string_lossy().into_owned();
@@ -683,13 +688,6 @@ mod tests {
         index::run(&app, &root, &index::scan(dir), &[], None).unwrap();
         app.db()
             .with(&root, |c| ai::store::sync_stale(c, &|t| app.tokenizer().tokenize(t)))
-            .unwrap();
-        let project = app
-            .db()
-            .with(&root, |c| projects::create_project(c, &root, "示例项目", "把检索打通", "high"))
-            .unwrap();
-        app.db()
-            .with(&root, |c| projects::create_task(c, &root, &project.id, "写冒烟脚本", "", "medium", "", ""))
             .unwrap();
         app
     }
@@ -705,7 +703,7 @@ mod tests {
     }
 
     fn readonly_handler(dir: &Path) -> NovaMcp {
-        NovaMcp { app: App::new_strict(), root: dir.to_string_lossy().into_owned(), dir: dir.to_path_buf(), allow_write: false, home: None }
+        NovaMcp { app: App::new_strict(), root: dir.to_string_lossy().into_owned(), dir: dir.to_path_buf(), allow_write: false, home: Some(std::env::temp_dir()) }
     }
 
     // ---------- 参数解析与工具清单 ----------
@@ -745,7 +743,7 @@ mod tests {
         let save = schema_of("save_knowledge");
         assert_eq!(save["required"], json!(["path", "content"]));
         let project = schema_of("get_project_context");
-        assert_eq!(project["required"][0], "project_id");
+        assert_eq!(project["required"][0], "path");
         // 无参工具
         assert_eq!(schema_of("list_projects")["properties"], json!({}));
     }
@@ -805,15 +803,15 @@ mod tests {
         let value: Value = serde_json::from_str(&out.content[0].as_text().unwrap().text.as_str()).unwrap();
         assert_eq!(value["chunks"][0]["path"], "b.md");
 
-        // 项目两件
+        // 项目两件（T-162 项目卡：count 含卡路径与名字；context 按 path 取全量）
         let out = handler.dispatch("list_projects", &json!({})).unwrap();
         let value: Value = serde_json::from_str(&out.content[0].as_text().unwrap().text.as_str()).unwrap();
         assert_eq!(value["count"], 1);
-        let project_id = value["projects"][0]["id"].as_str().unwrap().to_string();
+        let project_path = value["projects"][0]["path"].as_str().unwrap().to_string();
         assert_eq!(value["projects"][0]["name"], "示例项目");
-        let out = handler.dispatch("get_project_context", &json!({ "project_id": project_id })).unwrap();
+        let out = handler.dispatch("get_project_context", &json!({ "path": project_path })).unwrap();
         let value: Value = serde_json::from_str(&out.content[0].as_text().unwrap().text.as_str()).unwrap();
-        assert_eq!(value["tasks"][0]["title"], "写冒烟脚本");
+        assert_eq!(value["tasks"][0]["text"], "写冒烟脚本");
         assert_eq!(value["docs"], json!([]));
 
         // create_knowledge：新建 + 立即可检索；已存在路径拒绝

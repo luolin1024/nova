@@ -609,84 +609,61 @@ export interface McpSummary {
   tools: number
 }
 
-// ---------- Projects/Tasks 原生核心 MVP（PRD docs/prd/2026-12-06-Projects-Tasks-MVP-PRD.md；与 projects.rs 的 serde 结构一一对应） ----------
+// ---------- 项目卡（PRD docs/prd/2026-12-16-项目重设计.md；与 projects.rs 的 serde 结构一一对应） ----------
+// 项目 = 一篇 md（projects_folder 下），任务 = 卡内勾选行（@doing/@取消 新标记），
+// 文档 = `## 文档` wiki 链接，记录 = `## 记录` 日期行。path 是身份键；md 唯一事实源。
 
 export type ProjectStatus = 'planning' | 'active' | 'paused' | 'done' | 'archived'
 export type TaskStatus = 'todo' | 'doing' | 'done' | 'cancelled'
 export type Priority = 'low' | 'medium' | 'high'
 
+/** 卡内勾选行（看板上的一条任务） */
+export interface CardTask {
+  /** md 行号（写回定位；任何写盘后重拉卡片） */
+  line: number
+  text: string
+  state: TaskStatus
+  due: string
+  important: boolean
+  urgent: boolean
+  done_at: string
+  /** 缩进一层 = 子任务（一层封顶） */
+  nested: boolean
+  /** 在途派活缓存：'' | '<state>:<agent_task_id>' */
+  agent_status: string
+}
+
+/** 一张项目卡（md 全量投影） */
 export interface ProjectView {
-  id: string
+  /** 库内相对路径（身份键） */
+  path: string
   name: string
-  goal: string
-  description: string
   status: ProjectStatus
   priority: Priority
-  start_date: string
-  due_date: string
+  start: string
+  due: string
   tags: string[]
-  /** 团队成员（T-57 只读预留）：JSON 数组，命令面无写路径——真协作后置 */
-  members: string[]
-  /** 关联代码仓库（Agent Gateway）：仅 claude 运行时使用，置空即解绑 */
-  repo_path: string
-  created_at: number
-  updated_at: number
-}
-
-export interface TaskView {
-  id: string
-  project_id: string
-  title: string
-  notes: string
-  status: TaskStatus
-  priority: Priority
-  start_date: string
-  due_date: string
-  parent_id: string
-  /** 看板列内顺序（T-57）：(project_id, status) 一列内 0..n，拖拽持久化 */
-  sort_order: number
-  /** Agent 执行联动回填（T-57）：'' | '<state>:<agent_task_id>'，只写现有 agent 命令的结果 */
-  agent_status: string
-  created_at: number
-  updated_at: number
-}
-
-/** 项目活动时间线里的一条（payload 随 kind 带事件相关字段；kind='run' = Orchestrator 的运行状态变更） */
-export interface ActivityView {
-  id: string
-  project_id: string
-  kind: 'created' | 'updated' | 'status_changed' | 'task_changed' | 'research_completed' | 'doc_changed' | 'decision' | 'run'
-  payload: Record<string, unknown>
-  created_at: number
-}
-
-export interface DepView {
-  task_id: string
-  depends_on: string
+  /** 关联代码仓库（claude 运行时执行目录；置空即解绑） */
+  repo: string
+  /** 正文首段（目标 + 描述合一） */
+  goal: string
+  /** `## 文档` 节的库内路径 */
+  docs: string[]
+  /** `## 记录` 节行（`yyyy-mm-dd …`，新的在后） */
+  records: string[]
+  tasks: CardTask[]
 }
 
 export interface ProjectPatch {
   name?: string
   goal?: string
-  description?: string
   status?: ProjectStatus
   priority?: Priority
-  start_date?: string
-  due_date?: string
+  start?: string
+  due?: string
   tags?: string[]
   /** 关联仓库目录：非空时目录必须存在；置空即解绑 */
-  repo_path?: string
-}
-
-export interface TaskPatch {
-  title?: string
-  notes?: string
-  priority?: Priority
-  start_date?: string
-  due_date?: string
-  project_id?: string
-  /** Agent 状态标记回填（T-57 派活按钮）：`running:<id>` / `done:<id>` … */
-  agent_status?: string
+  repo?: string
 }
 
 // ---------- Work OS 第一闭环（docs/architecture/work-os.md §F/§G；与 orchestrator.rs 的 serde 结构一一对应） ----------
@@ -1782,89 +1759,66 @@ export const backend = {
   },
 
 
-  // ---------- Projects/Tasks（PRD 2026-12-06）：全部命令的授权与校验在 Rust（projects.rs） ----------
+  // ---------- 项目卡（PRD 2026-12-16）：path 是身份键；写盘全在 Rust（md 唯一事实源） ----------
 
-  projectCreate(root: string, name: string, goal = '', priority: Priority = 'medium'): Promise<ProjectView> {
-    return invoke<ProjectView>('project_create', { root, name, goal, priority })
+  /** 新建项目卡；template = 预置任务清单（三内置模板）逐条追加为勾选行 */
+  projectCreate(root: string, name: string, goal = '', priority: Priority = 'medium', template: string[] = []): Promise<ProjectView> {
+    return invoke<ProjectView>('project_create', { root, name, goal, priority, template })
   },
   projectList(root: string): Promise<ProjectView[]> {
     return invoke<ProjectView[]>('project_list', { root })
   },
-  projectGet(root: string, id: string): Promise<ProjectView | null> {
-    return invoke<ProjectView | null>('project_get', { root, id })
+  /** 单卡全量（读 md 文件本体，索引滞后不影响读准） */
+  projectGet(root: string, path: string): Promise<ProjectView> {
+    return invoke<ProjectView>('project_get', { root, path })
   },
-  projectPatch(root: string, id: string, patch: ProjectPatch): Promise<ProjectView> {
-    return invoke<ProjectView>('project_patch', { root, id, patch })
+  /** frontmatter / H1 / 首段补丁；状态流转合法时自动追加记录行 */
+  projectPatch(root: string, path: string, patch: ProjectPatch): Promise<ProjectView> {
+    return invoke<ProjectView>('project_patch', { root, path, patch })
   },
-  projectDelete(root: string, id: string): Promise<number> {
-    return invoke<number>('project_delete', { root, id })
+  /** 移除项目 = 卡 md 进回收站（archived 终态的移除；源删则删由索引管线成立） */
+  projectDelete(root: string, path: string): Promise<void> {
+    return invoke<void>('project_delete', { root, path })
   },
-  projectAddDecision(root: string, id: string, text: string): Promise<ActivityView> {
-    return invoke<ActivityView>('project_add_decision', { root, id, text })
+  /** 记录节追加（决策等里程碑） */
+  projectAddRecord(root: string, path: string, text: string): Promise<void> {
+    return invoke<void>('project_add_record', { root, path, text })
   },
-  taskCreate(root: string, projectId: string, title: string, fields: { notes?: string; priority?: Priority; due_date?: string; parent_id?: string } = {}): Promise<TaskView> {
-    // invoke 参数键走 Tauri v2 默认的 camelCase（Rust 侧 project_id → projectId）
-    return invoke<TaskView>('task_create', {
-      root,
-      projectId,
-      title,
-      notes: fields.notes ?? '',
-      priority: fields.priority ?? 'medium',
-      dueDate: fields.due_date ?? '',
-      parentId: fields.parent_id ?? '',
-    })
+  projectAddDoc(root: string, path: string, doc: string): Promise<ProjectView> {
+    return invoke<ProjectView>('project_add_doc', { root, path, doc })
   },
-  taskList(root: string, filter: TaskFilter = {}): Promise<TaskView[]> {
-    return invoke<TaskView[]>('task_list', {
-      root,
-      projectId: filter.project_id ?? null,
-      status: filter.status ?? null,
-      dueFrom: filter.due_from ?? null,
-      dueTo: filter.due_to ?? null,
-    })
+  projectRemoveDoc(root: string, path: string, doc: string): Promise<ProjectView> {
+    return invoke<ProjectView>('project_remove_doc', { root, path, doc })
   },
-  taskGet(root: string, id: string): Promise<TaskView | null> {
-    return invoke<TaskView | null>('task_get', { root, id })
+  /** 看板加任务；parentText 非空 = 挂到该父行之后缩进一层 */
+  projectTaskAdd(root: string, path: string, title: string, fields: { due?: string; important?: boolean; urgent?: boolean; parent_text?: string } = {}): Promise<ProjectView> {
+    return invoke<ProjectView>('project_task_add', { root, path, title, due: fields.due ?? '', important: fields.important ?? false, urgent: fields.urgent ?? false, parent_text: fields.parent_text ?? '' })
   },
-  taskPatch(root: string, id: string, patch: TaskPatch): Promise<TaskView> {
-    return invoke<TaskView>('task_patch', { root, id, patch })
+  /** 看板拖拽的唯一状态通道：非法流转被 Rust 拒绝，界面把卡片弹回原列 */
+  projectTaskSetState(root: string, path: string, line: number, text: string, to: TaskStatus): Promise<ProjectView> {
+    return invoke<ProjectView>('project_task_set_state', { root, path, line, text, to })
   },
-  taskDelete(root: string, id: string): Promise<void> {
-    return invoke<void>('task_delete', { root, id })
+  projectTaskEdit(root: string, path: string, line: number, text: string, fields: { title: string; due: string; important: boolean; urgent: boolean }): Promise<ProjectView> {
+    return invoke<ProjectView>('project_task_edit', { root, path, line, text, title: fields.title, due: fields.due, important: fields.important, urgent: fields.urgent })
   },
-  /** 看板拖拽的唯一通道：非法流转被 Rust 拒绝（PRD 报错文案），界面把卡片弹回原列 */
-  taskMoveStatus(root: string, id: string, to: TaskStatus): Promise<TaskView> {
-    return invoke<TaskView>('task_move_status', { root, id, to })
+  /** 列内排序：行移到 beforeLine 之前；beforeLine < 0 = 节尾 */
+  projectTaskMove(root: string, path: string, line: number, text: string, beforeLine: number): Promise<ProjectView> {
+    return invoke<ProjectView>('project_task_move', { root, path, line, text, beforeLine })
   },
-  /** 看板列内排序（T-57）：id 移到 beforeId 之前；beforeId 空 = 列尾。跨列走 taskMoveStatus */
-  taskReorder(root: string, id: string, beforeId = ''): Promise<TaskView> {
-    return invoke<TaskView>('task_reorder', { root, id, beforeId })
+  projectTaskDelete(root: string, path: string, line: number, text: string): Promise<ProjectView> {
+    return invoke<ProjectView>('project_task_delete', { root, path, line, text })
   },
-  taskAddDep(root: string, id: string, dependsOn: string): Promise<DepView[]> {
-    return invoke<DepView[]>('task_add_dep', { root, id, dependsOn })
+  /** AI 写盘闸门（AC5）：DiffView 确认后的「任务」节文本原样落节 */
+  projectTasksWrite(root: string, path: string, body: string): Promise<ProjectView> {
+    return invoke<ProjectView>('project_tasks_write', { root, path, body })
   },
-  taskRemoveDep(root: string, id: string, dependsOn: string): Promise<DepView[]> {
-    return invoke<DepView[]>('task_remove_dep', { root, id, dependsOn })
+  /** 在途派活状态回填缓存列（不进 md，按 (路径, 文本) 重连） */
+  projectAgentStatus(root: string, path: string, text: string, status: string): Promise<void> {
+    return invoke<void>('project_agent_status', { root, path, text, status })
   },
-  taskListDeps(root: string, id: string): Promise<DepView[]> {
-    return invoke<DepView[]>('task_list_deps', { root, id })
-  },
-  /** 关联文档；返回写入的活动 kind（关联研究落盘报告 = research_completed） */
-  projectLinkDoc(root: string, id: string, docPath: string): Promise<string> {
-    return invoke<string>('project_link_doc', { root, id, docPath })
-  },
-  projectUnlinkDoc(root: string, id: string, docPath: string): Promise<void> {
-    return invoke<void>('project_unlink_doc', { root, id, docPath })
-  },
-  projectListDocs(root: string, id: string): Promise<string[]> {
-    return invoke<string[]>('project_list_docs', { root, id })
-  },
-  projectListActivity(root: string, id: string, limit = 100, offset = 0): Promise<ActivityView[]> {
-    return invoke<ActivityView[]>('project_list_activity', { root, id, limit, offset })
-  },
-  /** AI 进度总结落盘（用户确认后的正文；返回库内相对路径，自动关联本项目） */
-  projectSaveSummary(root: string, id: string, content: string): Promise<string> {
-    return invoke<string>('project_save_summary', { root, id, content })
+  /** AI 周报落盘（DiffView 确认后的正文；写 md + 文档节关联 + 记录行） */
+  projectSaveSummary(root: string, path: string, content: string): Promise<string> {
+    return invoke<string>('project_save_summary', { root, path, content })
   },
 
   // ---------- Work OS 第一闭环（work-os.md §F/§G）：状态机校验与持久化全在 Rust（orchestrator.rs） ----------

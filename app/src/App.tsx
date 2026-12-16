@@ -80,6 +80,7 @@ import {
   openPluginPanel,
   onWebAdopt,
   onWebState,
+  openProjectCard,
   openToolTab,
   openSplit,
   openTodayNote,
@@ -955,6 +956,19 @@ function Shell() {
   const contributedCommandTitles = new Set(
     contributedCommands(s.settings, OFFICIAL_PLUGINS.map(e => ({ id: e.id, contributes: e.contributes }))).map(c => c.title),
   )
+  /** 「项目：<名称>」直达命令的数据源：项目卡清单（几篇 md 的投影，随手刷；PRD §5-3） */
+  const [projectNames, setProjectNames] = useState<{ path: string; name: string }[]>([])
+  useEffect(() => {
+    if (!root || !officialViews.some(p => p.view === 'projects')) {
+      setProjectNames([])
+      return
+    }
+    let alive = true
+    void backend.projectList(root).then(v => alive && setProjectNames(v.map(p => ({ path: p.path, name: p.name })))).catch(() => alive && setProjectNames([]))
+    return () => {
+      alive = false
+    }
+  }, [root, s.settings.official_plugins, s.metas.length])
   const commands = useMemo<PaletteCommand[]>(
     () => [
       { id: 'new', label: journal ? '新建今日日志' : '新建笔记', run: () => void newNote() },
@@ -985,7 +999,11 @@ function Shell() {
         run: () => officialCommandRun(c.pluginId, c.id)?.(),
       })),
       ...(officialViews.some(p => p.view === 'projects')
-        ? [{ id: 'project-new', label: '新建项目', run: () => openToolTab('projects') }]
+        ? [
+            { id: 'project-new', label: '新建项目', run: () => openToolTab('projects') },
+            // 「项目：<名称>」按名直达详情（PRD §5-3：Ctrl+K 键入项目名 = 2 秒直达）
+            ...projectNames.map(p => ({ id: `project:${p.path}`, label: `项目：${p.name}`, run: () => openProjectCard(p.path) })),
+          ]
         : []),
       // 插入模板（T-120⑤c）：模板夹非空出选择器，变量替换后插当前光标处（编辑器 + 菜单同一实现）
       { id: 'insert-template', label: '插入模板', run: () => void insertTemplateAtCursor() },
@@ -1004,7 +1022,7 @@ function Shell() {
         run: () => getSession(c.pluginId)?.post({ nova: 'event', event: 'command', id: c.command.id }),
       })),
     ],
-    [journal, s.focus, s.pluginCommands, officialViews, contributions, s.settings.official_plugins],
+    [journal, s.focus, s.pluginCommands, officialViews, contributions, s.settings.official_plugins, projectNames],
   )
   /** 最近打开：各标签的历史按时间铺开，新的在前 */
   const recent = useMemo(() => [...new Set(s.tabs.flatMap(t => t.history.slice(0, t.index + 1)).reverse())], [s.tabs])
@@ -1394,7 +1412,7 @@ function Shell() {
           ) : tool ? (
             /* 其余贡献视图（projects…）：官方插件视图注册表挂载；停用插件 = 标签随之摘除（store.setPluginEnabled） */
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {officialViews.find(p => p.view === tool)?.render?.({ root, metas: s.metas, openDoc }) ?? null}
+              {officialViews.find(p => p.view === tool)?.render?.({ root, metas: s.metas, activeDoc: path, openDoc }) ?? null}
             </div>
           ) : (
             <>

@@ -340,6 +340,8 @@ export interface PluginViewContext {
   root: string
   /** 知识库笔记清单（文档关联区数据源） */
   metas: { path: string; title: string }[]
+  /** 当前打开的笔记（工具标签在场时为 null）；项目「关联当前笔记」一键追加用 */
+  activeDoc: string | null
   /** 打开库内文档：切回知识库视图并打开该篇 */
   openDoc(path: string): void
 }

@@ -546,6 +546,12 @@ const MIGRATION_V33: &str = "ALTER TABLE todos ADD COLUMN done_at TEXT NOT NULL 
 /// T-163 消息归档水位：peer 档已转录到的 ai_messages id（append 只进不改；PRD §4——
 /// 水位与会话同生共死于 .nova，删库重建后归零，旧 md 档天然保留、新轮继续 append）
 const MIGRATION_V34: &str = "ALTER TABLE msg_peers ADD COLUMN last_archived_msg_id INTEGER NOT NULL DEFAULT 0;";
+/// T-162 项目卡批：在途派活状态缓存列（'' | '<state>:<agent_task_id>'，按 (note_path, 文本)
+/// 重连；投影列——rewrite_note 整行重写时随行搬移，删 .nova 重建即丢 = PRD 可接受损失）。
+/// 五表收缩不走这里：存量导出在 Rust 启动段（projects::migrate_legacy）成功后才 DROP（AC6：
+/// 导出失败保留旧表只读可重试；新库的五表为空，首启直接清）
+/// 槽位 35：与 T-163 并行落地，合并时统一重编号（V34 已被消息批占用）
+const MIGRATION_V35: &str = "ALTER TABLE todos ADD COLUMN agent_status TEXT NOT NULL DEFAULT '';";
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -583,11 +589,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     // T-153 槽位 32：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
     (32, MIGRATION_V32),
     (33, MIGRATION_V33),
-    // T-163 槽位 34：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
     (34, MIGRATION_V34),
-
+    (35, MIGRATION_V35),
 ];
-const LATEST: i64 = 34;
+const LATEST: i64 = 35;
 
 struct DbHandle {
     root: String,
@@ -660,6 +665,16 @@ impl Db {
             pool.push(conn);
         }
         out
+    }
+
+    /// 关掉某库的全部连接（删 .nova 重建等测试场景；Windows 打开中的文件删不掉）。
+    /// 下次访问自动重开并迁移
+    pub fn close_vault(&self, root: &str) {
+        let mut slot = lock(&self.write);
+        if slot.as_ref().is_some_and(|h| root_key(&h.root) == root_key(root)) {
+            *slot = None;
+        }
+        lock(&self.reads).remove(&root_key(root));
     }
 
     /// 并行只读：借出至多 `k` 个只读连接（拥有权交给 `f`，`Connection` 非 Sync 不能共享引用），

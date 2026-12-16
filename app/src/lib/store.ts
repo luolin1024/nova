@@ -894,6 +894,22 @@ export async function openPathFromOs(abs: string): Promise<void> {
   await openPath(abs.slice(i + 1), true)
 }
 
+/** 待直达的项目卡（openProjectCard 预置，ProjectsView 挂载/已在场时消费一次） */
+let pendingProjectPath: string | null = null
+
+/** 主页项目卡 / 命令面板「项目：<名称>」直达：开项目标签并定位到该项目看板（≤2 击，AC4） */
+export function openProjectCard(path: string): void {
+  pendingProjectPath = path
+  openToolTab('projects')
+}
+
+/** ProjectsView 取走待直达的卡路径（取后即清） */
+export function takePendingProject(): string | null {
+  const p = pendingProjectPath
+  pendingProjectPath = null
+  return p
+}
+
 /** 工具伪标签开/聚焦（统一标签页架构 2026-12-10 负责人裁定）：六钮全部改开标签——
  *  单实例：同 kind 已开即聚焦不重复开。AI 标签顺带确保有可呈现的活跃会话 */
 export function openToolTab(kind: string): void {

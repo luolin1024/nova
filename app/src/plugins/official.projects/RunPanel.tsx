@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { backend, type MemoryDraft, type MemoryView, type ProjectView, type RunStep, type RunState, type RunView, type TaskView } from '../../lib/backend'
+import { backend, type MemoryDraft, type MemoryView, type ProjectView, type RunStep, type RunState, type RunView } from '../../lib/backend'
 import { cls, toast } from '../../lib/store'
 import { executeRun, learnPrompt, parseLearn, planSummary, RUN_STATE_DOT, RUN_STATE_LABELS } from '../../lib/orchestrator'
 import { relayRuntime, runChatTurn, type ChatPrepare, type RelayRuntime } from '../../lib/piRuntime'
@@ -14,13 +14,13 @@ import { DiffView } from '../../components/DiffView'
 
 interface Props {
   root: string
-  /** 所属项目（claude 运行时的仓库关联展示） */
+  /** 所属项目卡（claude 运行时的仓库关联展示与运行归属） */
   project: ProjectView
-  /** 项目内任务清单（任务选择器数据源） */
-  tasks: TaskView[]
+  /** 卡内任务文本清单（任务选择器数据源；T-162 后任务身份 = 文本） */
+  taskTexts: string[]
   /** 受控的当前任务（看板「运行」按钮直达时由详情页设置） */
-  taskId: string | null
-  onTaskIdChange(id: string): void
+  taskText: string | null
+  onTaskTextChange(text: string): void
   onChanged(): void
   /** 打开成果 / 经验 md（切回知识库视图并打开该篇） */
   onOpenDoc(path: string): void
@@ -35,13 +35,13 @@ const stateChip = (state: RunState | string) => (
 
 const err = (e: unknown) => toast(e instanceof Error ? e.message : String(e))
 
-export function RunPanel({ root, project, tasks, taskId, onTaskIdChange, onChanged, onOpenDoc }: Props) {
-  const effectiveTask = taskId && tasks.some(t => t.id === taskId) ? taskId : (tasks[0]?.id ?? null)
+export function RunPanel({ root, project, taskTexts, taskText, onTaskTextChange, onChanged, onOpenDoc }: Props) {
+  const effectiveTask = taskText && taskTexts.includes(taskText) ? taskText : (taskTexts[0] ?? null)
   const [runs, setRuns] = useState<RunView[] | null>(null)
   const [runId, setRunId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
-  const task = tasks.find(t => t.id === effectiveTask) ?? null
+  const task = effectiveTask
 
   const refresh = useCallback(() => {
     if (!effectiveTask) return
@@ -97,7 +97,7 @@ export function RunPanel({ root, project, tasks, taskId, onTaskIdChange, onChang
           clearInterval(polling)
         }
         if (executed.state !== 'verifying') return // cancelled / failed：状态与文案已落库，面板刷新展示
-        await backend.runDeliver(root, approved.id, `${task?.title ?? approved.goal} 成果`, executed.output_text)
+        await backend.runDeliver(root, approved.id, `${effectiveTask ?? approved.goal} 成果`, executed.output_text)
         toast('成果已登记，待反馈')
         refresh()
         onChanged()
@@ -126,7 +126,7 @@ export function RunPanel({ root, project, tasks, taskId, onTaskIdChange, onChang
         },
       })
       await backend.runPatchSteps(root, target.id, { output_text: output.output, tokens_in: output.tokensIn, tokens_out: output.tokensOut, state: 'verifying' })
-      await backend.runDeliver(root, target.id, `${task?.title ?? target.goal} 成果`, output.output)
+      await backend.runDeliver(root, target.id, `${effectiveTask ?? target.goal} 成果`, output.output)
       toast('成果已落盘，待反馈')
       refresh()
       onChanged()
@@ -205,7 +205,7 @@ export function RunPanel({ root, project, tasks, taskId, onTaskIdChange, onChang
       {/* 成果行批注（ChatReview M2）：仅 review 模式的 DiffView，反馈即发起 follow-up Run */}
       {annotate && run && (
         <DiffView
-          title={`成果批注 · ${task.title}`}
+          title={`成果批注 · ${effectiveTask ?? '运行'}`}
           before=""
           after={run.output_text}
           mode="review"
@@ -219,12 +219,12 @@ export function RunPanel({ root, project, tasks, taskId, onTaskIdChange, onChang
         <select
           value={effectiveTask ?? ''}
           aria-label="选择任务"
-          onChange={e => onTaskIdChange(e.target.value)}
+          onChange={e => onTaskTextChange(e.target.value)}
           className="min-w-0 max-w-72 rounded-sm border border-line bg-panel px-2 py-1 text-small text-ink outline-none focus:border-accent"
         >
-          {tasks.map(t => (
-            <option key={t.id} value={t.id}>
-              {t.title}
+          {taskTexts.map(t => (
+            <option key={t} value={t}>
+              {t}
             </option>
           ))}
         </select>
@@ -246,12 +246,12 @@ export function RunPanel({ root, project, tasks, taskId, onTaskIdChange, onChang
       </div>
 
       {run === null ? (
-        <NewRun root={root} task={task} repoPath={project.repo_path} onCreated={() => refresh()} busy={busy} setBusy={setBusy} />
+        <NewRun root={root} taskText={task} project={project} repoPath={project.repo} onCreated={() => refresh()} busy={busy} setBusy={setBusy} />
       ) : (
         <RunBody
           run={run}
-          taskTitle={task.title}
-          repoPath={project.repo_path}
+          taskTitle={task}
+          repoPath={project.repo}
           busy={busy}
           onApproveExecute={edited => void approveAndExecute(run, edited)}
           onCancel={() => act(() => backend.runCancel(root, run.id))}
@@ -286,14 +286,16 @@ function listWithStep(list: RunView[], id: string, step: RunStep): RunView[] {
 /** 发起运行：goal 行内输入（默认任务标题）+ 运行时选择（默认 pi）→ run_create → run_plan */
 function NewRun({
   root,
-  task,
+  taskText,
+  project,
   repoPath,
   onCreated,
   busy,
   setBusy,
 }: {
   root: string
-  task: TaskView
+  taskText: string | null
+  project: ProjectView
   repoPath: string
   onCreated(): void
   busy: boolean
@@ -302,10 +304,10 @@ function NewRun({
   const [goal, setGoal] = useState('')
   const [runtime, setRuntime] = useState<'pi' | 'claude'>('pi')
   const start = () => {
-    const g = goal.trim() || task.title
+    const g = goal.trim() || taskText || ''
     setBusy(true)
     void backend
-      .runCreate(root, task.project_id || null, task.id, g, runtime)
+      .runCreate(root, project.path, taskText ?? '', g, runtime)
       .then(created => backend.runPlan(root, created.id))
       .then(() => {
         setGoal('')
@@ -321,7 +323,7 @@ function NewRun({
         <input
           value={goal}
           aria-label="运行目标"
-          placeholder={`运行目标，回车发起（默认「${task.title}」）…`}
+          placeholder={`运行目标，回车发起（默认「${taskText ?? ''}」）…`}
           onChange={e => setGoal(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Enter' && !busy) start()

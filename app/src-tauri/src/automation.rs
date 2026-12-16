@@ -2046,6 +2046,37 @@ fn pi_turn_via_frontend(app: &App, root: &str, goal: &str, thinking: &str) -> Re
     }
 }
 
+/// 任务节点的项目解析（T-162）：先按卡路径直认，再按卡名在 projects_folder 里找。都没有 = 节点错误
+fn resolve_card(app: &App, root: &str, project: &str) -> Res<String> {
+    let project = project.trim();
+    if project.is_empty() {
+        return Err("任务节点的项目不能为空（项目卡的路径或名称）".into());
+    }
+    let config = app.handle().and_then(|h| crate::settings::load(h).ok()).unwrap_or_default();
+    let folder = crate::settings::sanitize_projects_folder(&config.projects_folder);
+    let hit: Option<String> = app
+        .db()
+        .with_read(root, |c| -> Result<Option<String>, String> {
+            if crate::projects::is_card(c, project)? {
+                return Ok(Some(project.to_string()));
+            }
+            let prefix = format!("{folder}/%");
+            let mut stmt = c.prepare("SELECT path, body FROM notes WHERE path LIKE ?1 AND substr(path, -3) = '.md'").map_err(|e| e.to_string())?;
+            let rows = stmt.query_map([prefix], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(|e| e.to_string())?;
+            for row in rows {
+                let (path, body) = row.map_err(|e| e.to_string())?;
+                if let Some(card) = crate::projects::parse_card(&path, &body) {
+                    if card.name == project {
+                        return Ok(Some(path));
+                    }
+                }
+            }
+            Ok(None)
+        })
+        .map_err(|e| e)?;
+    hit.ok_or_else(|| format!("项目不存在：{project}"))
+}
+
 /// agent_execute 的产物落盘（T-130①）：单文件 = <output_dir>/<日期>.md（同日重跑自动加序号）。
 /// Nova 写盘（创建任务即授权，合规则 9(3)）；agent 保持只读白名单，Nova 只写这一个产物文件。
 /// 沿 save_knowledge 落盘语义：safe_join 防越界 → 唯一化路径 → 自写标记 → 原子写 → 同步索引。
@@ -2164,32 +2195,26 @@ fn exec_node_once(
             if title.is_empty() {
                 return Err("新建任务节点的任务名不能为空".into());
             }
-            let priority_raw = text_of("priority");
-            let task = app.db().with(root, |c| {
-                projects::create_task(
-                    c,
-                    root,
-                    &text_of("project_id"),
-                    &title,
-                    &text_of("notes"),
-                    if priority_raw.is_empty() { "medium" } else { priority_raw.as_str() },
-                    &text_of("due_date"),
-                    "",
-                )
-            })?;
-            Ok(serde_json::json!({ "task_id": task.id, "title": task.title, "status": task.status }))
+            // T-162：任务 = 项目卡 `## 任务` 节的勾选行；project 参数 = 卡路径或卡名（都缺 = 节点错误）
+            let project = resolve_card(app, root, &text_of("project"))?;
+            let card = crate::projects::task_add(app, root, &project, &title, &text_of("due_date"), false, false, "")?;
+            Ok(serde_json::json!({ "project": card.path, "title": title, "status": "todo" }))
         }
         "update_task" => {
-            let task_id = text_of("task_id");
-            if task_id.is_empty() {
-                return Err("更新任务节点的任务 id 不能为空".into());
+            let title = text_of("title");
+            if title.is_empty() {
+                return Err("更新任务节点的任务名不能为空".into());
             }
             let status = text_of("status");
             if status.is_empty() {
                 return Err("更新任务节点的目标状态不能为空".into());
             }
-            let task = app.db().with(root, |c| projects::move_task_status(c, root, &task_id, &status))?;
-            Ok(serde_json::json!({ "task_id": task.id, "status": task.status }))
+            let project = resolve_card(app, root, &text_of("project"))?;
+            let card = crate::projects::get_card(app, root, &project)?;
+            let t = card.tasks.iter().find(|t| t.text == title).ok_or_else(|| format!("任务不存在：{title}"))?;
+            let card = crate::projects::task_set_state(app, root, &project, t.line, &title, status.as_str())?;
+            let now = card.tasks.iter().find(|t| t.text == title).map(|t| t.state.as_str()).unwrap_or(status.as_str()).to_string();
+            Ok(serde_json::json!({ "project": card.path, "title": title, "status": now }))
         }
         "loop_each" => {
             let steps = json_param(input, "steps", "子步骤 steps")?;
@@ -2385,14 +2410,25 @@ mod tests {
     use super::*;
     use crate::ai::vector::tests::mem;
 
-    /// 建一个三节点线性工作流（n2 建任务 → n3 把它推到 doing），返回 workflow id
+    /// 测试夹具：建一张卡（工作流任务节点的落点，T-162 后任务都在卡内）
+    fn seed_card(app: &App, root: &str) -> String {
+        crate::projects::create_card(app, root, &Default::default(), "工作流项目", "", "medium", &[]).unwrap().path
+    }
+
+    /// 卡内任务文本清单（todo 投影直读）
+    fn card_texts(app: &App, root: &str, path: &str) -> Vec<String> {
+        crate::projects::get_card(app, root, path).unwrap().tasks.into_iter().map(|t| t.text).collect()
+    }
+
+    /// 建一个三节点线性工作流（n2 建任务 → n3 把它推到 doing），返回 workflow id。
+    /// 项目 = 「工作流项目」卡；真正执行的用例要先 `seed_card`
     fn linear_wf(conn: &Connection, root: &str, name: &str, retry: i64) -> String {
         let def = serde_json::json!({
             "trigger": { "type": "manual" },
             "nodes": [
                 { "id": "n1", "type": "manual_trigger", "next": "n2" },
-                { "id": "n2", "type": "create_task", "params": { "title": "工作流建的任务" }, "next": "n3" },
-                { "id": "n3", "type": "update_task", "input_map": { "task_id": "$nodes.n2.task_id", "status": "doing" }, "retry": { "max_attempts": retry } }
+                { "id": "n2", "type": "create_task", "params": { "project": "工作流项目", "title": "工作流建的任务" }, "next": "n3" },
+                { "id": "n3", "type": "update_task", "input_map": { "project": "工作流项目", "title": "$nodes.n2.title", "status": "doing" }, "retry": { "max_attempts": retry } }
             ]
         });
         create_workflow(conn, root, name, def).unwrap().id
@@ -2420,41 +2456,53 @@ mod tests {
 
     #[test]
     fn four_emit_points_record_events() {
-        let conn = mem();
-
-        // ① task.created / task.updated（projects.rs create_task / patch_task 成功处，与业务同事务）
-        let t = crate::projects::create_task(&conn, "/v", "", "发射点任务", "", "medium", "", "").unwrap();
-        let created = events_of(&conn, EVT_TASK_CREATED);
-        assert_eq!(created.len(), 1, "create_task 恰增 1 行");
+        let dir = crate::util::test_dir("auto-emit-tasks");
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        app.grant(&root);
+        // ① task.created / task.updated（projects task_add / task_set_state 成功处）
+        let path = seed_card(&app, &root);
+        crate::projects::task_add(&app, &root, &path, "发射点任务", "", false, false, "").unwrap();
+        let created = app.db().with_read(&root, |c| Ok::<_, String>(events_of(c, EVT_TASK_CREATED))).unwrap();
+        assert_eq!(created.len(), 1, "task_add 恰增 1 行");
         let payload: serde_json::Value = serde_json::from_str(&created[0].1).unwrap();
-        assert_eq!(payload["task_id"], t.id.as_str());
-        assert_eq!(payload["project_id"], "");
+        assert_eq!(payload["project"], path.as_str());
+        assert_eq!(payload["title"], "发射点任务");
         assert_eq!(payload["status"], "todo");
-        let ev_id: String = conn.query_row("SELECT correlation_id FROM events WHERE type = ?1", [EVT_TASK_CREATED], |r| r.get(0)).unwrap();
-        assert_eq!(ev_id, t.id, "correlation_id = task id");
+        let ev_id: String = app
+            .db()
+            .with_read(&root, |c| c.query_row("SELECT correlation_id FROM events WHERE type = ?1", [EVT_TASK_CREATED], |r| r.get(0)))
+            .unwrap();
+        assert_eq!(ev_id, format!("{path}::发射点任务"), "correlation_id = 卡路径::文本");
 
-        crate::projects::patch_task(&conn, "/v", &t.id, crate::projects::TaskPatch { title: Some("改名".into()), ..Default::default() }).unwrap();
-        let updated = events_of(&conn, EVT_TASK_UPDATED);
+        let card = crate::projects::get_card(&app, &root, &path).unwrap();
+        let t = card.tasks.iter().find(|t| t.text == "发射点任务").unwrap();
+        crate::projects::task_set_state(&app, &root, &path, t.line, "发射点任务", "doing").unwrap();
+        let updated = app.db().with_read(&root, |c| Ok::<_, String>(events_of(c, EVT_TASK_UPDATED))).unwrap();
         assert_eq!(updated.len(), 1);
         let payload: serde_json::Value = serde_json::from_str(&updated[0].1).unwrap();
-        assert_eq!(payload["task_id"], t.id.as_str());
-        assert_eq!(payload["status"], "todo");
-
-        // ② run.state_changed（orchestrator patch_run 状态写点）
-        let p = crate::projects::create_project(&conn, "/v", "发射项目", "", "medium").unwrap();
-        let run = crate::orchestrator::create_run(&conn, "/v", &p.id, "", "目标", "pi").unwrap();
-        // 先推进到 running（合法流转链，绕过模型调用）
-        conn.execute("UPDATE agent_runs SET state = 'running' WHERE id = ?1", [&run.id]).unwrap();
-        crate::orchestrator::patch_run(&conn, "/v", &run.id, crate::orchestrator::RunPatch { state: Some("verifying".into()), ..Default::default() }).unwrap();
-        let changed = events_of(&conn, EVT_RUN_STATE_CHANGED);
+        assert_eq!(payload["title"], "发射点任务");
+        assert_eq!(payload["status"], "doing");
+        // ② run.state_changed（orchestrator patch_run 状态写点）：同库同一 App（发射点断言不受库切换干扰）
+        let run = app
+            .db()
+            .with(&root, |c| crate::orchestrator::create_run(c, &root, &path, "", "目标", "pi"))
+            .unwrap();
+        app.db().with(&root, |c| c.execute("UPDATE agent_runs SET state = 'running' WHERE id = ?1", [&run.id]).map_err(|e| e.to_string())).unwrap();
+        app.db()
+            .with(&root, |c| crate::orchestrator::patch_run(c, &root, &run.id, crate::orchestrator::RunPatch { state: Some("verifying".into()), ..Default::default() }))
+            .unwrap();
+        let changed = app.db().with_read(&root, |c| Ok::<_, String>(events_of(c, EVT_RUN_STATE_CHANGED))).unwrap();
         assert_eq!(changed.len(), 1, "状态写点恰增 1 行");
         let payload: serde_json::Value = serde_json::from_str(&changed[0].1).unwrap();
         assert_eq!(payload["run_id"], run.id.as_str());
         assert_eq!(payload["from"], "running");
         assert_eq!(payload["to"], "verifying");
         // 无状态变更的 patch（只补步骤）不发射
-        crate::orchestrator::patch_run(&conn, "/v", &run.id, crate::orchestrator::RunPatch { output_text: Some("x".into()), ..Default::default() }).unwrap();
-        assert_eq!(events_of(&conn, EVT_RUN_STATE_CHANGED).len(), 1);
+        app.db()
+            .with(&root, |c| crate::orchestrator::patch_run(c, &root, &run.id, crate::orchestrator::RunPatch { output_text: Some("x".into()), ..Default::default() }))
+            .unwrap();
+        assert_eq!(app.db().with_read(&root, |c| Ok::<_, String>(events_of(c, EVT_RUN_STATE_CHANGED))).unwrap().len(), 1);
 
         // ③ doc.saved（notes.rs save_strict 成功返回处）
         let dir = crate::util::test_dir("auto-emit-doc");
@@ -2531,6 +2579,7 @@ mod tests {
         let root = dir.to_string_lossy().into_owned();
         let app = App::new();
         app.grant(&root);
+        let path = seed_card(&app, &root);
         let wf = app.db().with(&root, |c| Ok::<_, String>(linear_wf(c, &root, "建任务并推进", 1))).unwrap();
         let run = app.db().with(&root, |c| start_manual_run(c, &root, &wf)).unwrap();
         app.db().with(&root, |c| set_run_state(c, &root, &run.id, "running")).unwrap();
@@ -2541,14 +2590,14 @@ mod tests {
         let logs = app.db().with_read(&root, |c| Ok::<_, String>(run_logs(c, &run.id))).unwrap();
         assert_eq!(logs.len(), 3, "node_logs 3 行");
         assert!(logs.iter().all(|l| l.state == "succeeded"), "{:?}", logs.iter().map(|l| l.state.clone()).collect::<Vec<_>>());
-        assert_eq!(logs[2].input["task_id"].as_str().map(|s| !s.is_empty()).unwrap_or(false), true, "$nodes.n2.task_id 引用取到了任务 id");
+        assert_eq!(logs[2].input["title"], "工作流建的任务", "$nodes.n2.title 引用取到了任务文本");
         assert_eq!(logs[2].input["status"], "doing", "字面量直取");
 
-        // 引用真的解析到了：任务被推到 doing
-        let task_id = logs[1].output["task_id"].as_str().unwrap().to_string();
-        let task = app.db().with_read(&root, |c| crate::projects::get_task(c, &task_id)).unwrap().unwrap();
-        assert_eq!(task.status, "doing");
-        // create_task 节点顺带发了 task.created 事件（既有发射点，零新代码）
+        // 引用真的解析到了：任务被推到 doing（盘上行带 @doing）
+        let raw = std::fs::read_to_string(dir.join("projects/工作流项目.md")).unwrap();
+        assert!(raw.contains("- [ ] 工作流建的任务 @doing"), "任务行推到 doing：{raw}");
+        let _ = path;
+        // create_task 节点顺带发了 task.created 事件（发射点在 projects 核内）
         let created: i64 = app
             .db()
             .with_read(&root, |c| c.query_row("SELECT COUNT(*) FROM events WHERE type = ?1", [EVT_TASK_CREATED], |r| r.get(0)))
@@ -2564,11 +2613,12 @@ mod tests {
         let root = dir.to_string_lossy().into_owned();
         let app = App::new();
         app.grant(&root);
+        seed_card(&app, &root);
         let def = serde_json::json!({
             "trigger": { "type": "manual" },
             "nodes": [
                 { "id": "n1", "type": "manual_trigger", "next": "n2" },
-                { "id": "n2", "type": "update_task", "params": { "task_id": "tk-不存在", "status": "doing" }, "retry": { "max_attempts": 3 } }
+                { "id": "n2", "type": "update_task", "params": { "project": "工作流项目", "title": "不存在的任务", "status": "doing" }, "retry": { "max_attempts": 3 } }
             ]
         });
         let wf = app.db().with(&root, |c| create_workflow(c, &root, "会失败的工作流", def)).unwrap().id;
@@ -2576,7 +2626,7 @@ mod tests {
         app.db().with(&root, |c| set_run_state(c, &root, &run.id, "running")).unwrap();
         let done = execute_run(&app, None, &root, &run.id).unwrap();
         assert_eq!(done.state, "failed");
-        assert_eq!(done.error, "任务不存在或已删除", "run.error = 节点原始错误透传");
+        assert_eq!(done.error, "任务不存在：不存在的任务", "run.error = 节点原始错误透传");
 
         let logs = app.db().with_read(&root, |c| Ok::<_, String>(run_logs(c, &run.id))).unwrap();
         assert_eq!(logs.len(), 4, "触发节点 1 行 + 失败节点 3 行");
@@ -2594,6 +2644,7 @@ mod tests {
         let root = dir.to_string_lossy().into_owned();
         let app = App::new();
         app.grant(&root);
+        let card_path = seed_card(&app, &root);
         let gate_wf = |next_false: bool| {
             let mut gate = serde_json::json!({ "id": "n2", "type": "human_approval", "params": { "prompt": "确认后继续" }, "next": "n3" });
             if next_false {
@@ -2605,8 +2656,8 @@ mod tests {
                 "nodes": [
                     { "id": "n1", "type": "manual_trigger", "next": "n2" },
                     gate,
-                    { "id": "n3", "type": "create_task", "params": { "title": "批准后建的任务" } },
-                    { "id": "n4", "type": "create_task", "params": { "title": "驳回后建的任务" } }
+                    { "id": "n3", "type": "create_task", "params": { "project": "工作流项目", "title": "批准后建的任务" } },
+                    { "id": "n4", "type": "create_task", "params": { "project": "工作流项目", "title": "驳回后建的任务" } }
                 ]
             })
         };
@@ -2625,8 +2676,7 @@ mod tests {
         assert_eq!(again.state, "waiting_approval");
         let approved = approve_run(&app, None, &root, &run.id, true).unwrap();
         assert_eq!(approved.state, "completed", "批准后走到完成");
-        let tasks = app.db().with_read(&root, |c| crate::projects::list_tasks(c, &root, None, None, None, None)).unwrap();
-        assert!(tasks.iter().any(|t| t.title == "批准后建的任务"), "批准分支的任务建成：{:?}", tasks.iter().map(|t| t.title.clone()).collect::<Vec<_>>());
+        assert!(card_texts(&app, &root, &card_path).contains(&"批准后建的任务".to_string()), "批准分支的任务建成：{:?}", card_texts(&app, &root, &card_path));
         // 驳回分支的节点没走：无日志
         let logs = app.db().with_read(&root, |c| Ok::<_, String>(run_logs(c, &run.id))).unwrap();
         assert!(!logs.iter().any(|l| l.node_id == "n4"), "分支未走的节点零日志");
@@ -2647,8 +2697,7 @@ mod tests {
         execute_run(&app, None, &root, &run3.id).unwrap();
         let rejected = approve_run(&app, None, &root, &run3.id, false).unwrap();
         assert_eq!(rejected.state, "completed", "驳回分支走到 n4 完成运行");
-        let tasks = app.db().with_read(&root, |c| crate::projects::list_tasks(c, &root, None, None, None, None)).unwrap();
-        assert!(tasks.iter().any(|t| t.title == "驳回后建的任务"), "驳回分支的任务建成");
+        assert!(card_texts(&app, &root, &card_path).contains(&"驳回后建的任务".to_string()), "驳回分支的任务建成");
     }
 
     // ---------- T-09：rows-affected 判定（读校验 → 写入 微秒间隙的 TOCTOU 硬化） ----------
@@ -2778,6 +2827,7 @@ mod tests {
         let root = dir.to_string_lossy().into_owned();
         let app = App::new();
         app.grant(&root);
+        let path = seed_card(&app, &root);
         let wf = app.db().with(&root, |c| Ok::<_, String>(linear_wf(c, &root, "可续跑", 1))).unwrap();
 
         // 清扫：running → interrupted，waiting_approval 保留
@@ -2804,8 +2854,7 @@ mod tests {
         // 续跑：interrupted → running，自首个未完成节点（n2）继续到完成
         let resumed = resume_run(&app, None, &root, &run.id).unwrap();
         assert_eq!(resumed.state, "completed");
-        let tasks = app.db().with_read(&root, |c| crate::projects::list_tasks(c, &root, None, None, None, None)).unwrap();
-        assert_eq!(tasks.len(), 1, "只补跑了未完成的节点");
+        assert_eq!(card_texts(&app, &root, &path).len(), 1, "只补跑了未完成的节点");
         // completed 不能重跑
         assert!(resume_run(&app, None, &root, &run.id).is_err());
     }
@@ -3002,24 +3051,25 @@ mod tests {
                 { "id": "n1", "type": "manual_trigger", "next": "n2" },
                 { "id": "n2", "type": "loop_each", "params": {
                     "items": ["甲", "乙"],
-                    "steps": [ { "type": "create_task", "input_map": { "title": "$item" } } ]
+                    "steps": [ { "type": "create_task", "input_map": { "project": "工作流项目", "title": "$item" } } ]
                 }, "next": "n3" },
-                { "id": "n3", "type": "create_task", "params": { "title": "循环后" } }
+                { "id": "n3", "type": "create_task", "params": { "project": "工作流项目", "title": "循环后" } }
             ]
         });
+        let card_path = seed_card(&app, &root);
         let wf = app.db().with(&root, |c| create_workflow(c, &root, "循环工作流", def)).unwrap().id;
         let run = app.db().with(&root, |c| start_manual_run(c, &root, &wf)).unwrap();
         app.db().with(&root, |c| set_run_state(c, &root, &run.id, "running")).unwrap();
         let done = execute_run(&app, None, &root, &run.id).unwrap();
         assert_eq!(done.state, "completed", "循环逐项跑完再走后继节点");
-        let tasks = app.db().with_read(&root, |c| crate::projects::list_tasks(c, &root, None, None, None, None)).unwrap();
-        let titles: Vec<_> = tasks.iter().map(|t| t.title.as_str()).collect();
+        let card_texts_owned = card_texts(&app, &root, &card_path);
+        let titles: Vec<_> = card_texts_owned.iter().map(String::as_str).collect();
         assert!(titles.contains(&"甲") && titles.contains(&"乙") && titles.contains(&"循环后"), "{titles:?}");
         let logs = app.db().with_read(&root, |c| Ok::<_, String>(run_logs(c, &run.id))).unwrap();
         let loop_log = logs.iter().find(|l| l.node_id == "n2").unwrap();
         assert_eq!(loop_log.output["count"], 2, "每项产出一条结果");
         assert_eq!(
-            loop_log.output["results"][0]["task_id"].as_str().map(|s| !s.is_empty()).unwrap_or(false),
+            loop_log.output["results"][0]["title"].as_str().map(|s| !s.is_empty()).unwrap_or(false),
             true,
             "$item 引用进子步骤 input_map"
         );
@@ -3031,16 +3081,18 @@ mod tests {
                 { "id": "n1", "type": "manual_trigger", "next": "n2" },
                 { "id": "n2", "type": "loop_each", "params": {
                     "items": ["tk-不存在"],
-                    "steps": [ { "type": "update_task", "input_map": { "task_id": "$item", "status": "doing" } } ]
+                    "steps": [ { "type": "update_task", "input_map": { "project": "工作流项目", "title": "$item", "status": "doing" } } ]
                 } }
             ]
         });
+        // 复用上面的卡（同一测试内不再开新卡）
+        let _ = &card_path;
         let wf2 = app.db().with(&root, |c| create_workflow(c, &root, "循环失败", bad)).unwrap().id;
         let run2 = app.db().with(&root, |c| start_manual_run(c, &root, &wf2)).unwrap();
         app.db().with(&root, |c| set_run_state(c, &root, &run2.id, "running")).unwrap();
         let failed = execute_run(&app, None, &root, &run2.id).unwrap();
         assert_eq!(failed.state, "failed");
-        assert_eq!(failed.error, "任务不存在或已删除");
+        assert_eq!(failed.error, "任务不存在：tk-不存在");
     }
 
     // ---------- T-58：并行分支（fork-join：全部分支跑完节点才继续） ----------
@@ -3057,20 +3109,21 @@ mod tests {
                 { "id": "n1", "type": "manual_trigger", "next": "n2" },
                 { "id": "n2", "type": "parallel", "params": {
                     "branches": [
-                        [ { "type": "create_task", "params": { "title": "并甲" } } ],
-                        [ { "type": "create_task", "params": { "title": "并乙" } } ]
+                        [ { "type": "create_task", "params": { "project": "工作流项目", "title": "并甲" } } ],
+                        [ { "type": "create_task", "params": { "project": "工作流项目", "title": "并乙" } } ]
                     ]
                 }, "next": "n3" },
-                { "id": "n3", "type": "create_task", "params": { "title": "join 之后" } }
+                { "id": "n3", "type": "create_task", "params": { "project": "工作流项目", "title": "join 之后" } }
             ]
         });
+        let card_path = seed_card(&app, &root);
         let wf = app.db().with(&root, |c| create_workflow(c, &root, "并行工作流", def)).unwrap().id;
         let run = app.db().with(&root, |c| start_manual_run(c, &root, &wf)).unwrap();
         app.db().with(&root, |c| set_run_state(c, &root, &run.id, "running")).unwrap();
         let done = execute_run(&app, None, &root, &run.id).unwrap();
         assert_eq!(done.state, "completed", "全部分支跑完才继续（join）");
-        let tasks = app.db().with_read(&root, |c| crate::projects::list_tasks(c, &root, None, None, None, None)).unwrap();
-        let titles: Vec<_> = tasks.iter().map(|t| t.title.as_str()).collect();
+        let card_texts_owned = card_texts(&app, &root, &card_path);
+        let titles: Vec<_> = card_texts_owned.iter().map(String::as_str).collect();
         assert!(titles.contains(&"并甲") && titles.contains(&"并乙") && titles.contains(&"join 之后"), "{titles:?}");
         let logs = app.db().with_read(&root, |c| Ok::<_, String>(run_logs(c, &run.id))).unwrap();
         let par_log = logs.iter().find(|l| l.node_id == "n2").unwrap();
@@ -3083,8 +3136,8 @@ mod tests {
                 { "id": "n1", "type": "manual_trigger", "next": "n2" },
                 { "id": "n2", "type": "parallel", "params": {
                     "branches": [
-                        [ { "type": "create_task", "params": { "title": "好的分支" } } ],
-                        [ { "type": "update_task", "params": { "task_id": "tk-不存在", "status": "doing" } } ]
+                        [ { "type": "create_task", "params": { "project": "工作流项目", "title": "好的分支" } } ],
+                        [ { "type": "update_task", "params": { "project": "工作流项目", "title": "不存在的任务", "status": "doing" } } ]
                     ]
                 } }
             ]
@@ -3108,9 +3161,10 @@ mod tests {
             "trigger": { "type": "webhook" },
             "nodes": [
                 { "id": "n1", "type": "webhook_trigger", "next": "n2" },
-                { "id": "n2", "type": "create_task", "params": { "title": "hook 建的任务" } }
+                { "id": "n2", "type": "create_task", "params": { "project": "工作流项目", "title": "hook 建的任务" } }
             ]
         });
+        let card_path = seed_card(&app, &root);
         let wf = app.db().with(&root, |c| create_workflow(c, &root, "Webhook 工作流", def)).unwrap().id;
         let token = app.db().with_read(&root, |c| {
             let raw: String = c.query_row("SELECT definition_json FROM workflows WHERE id = ?1", [&wf], |r| r.get(0)).map_err(|e| e.to_string())?;
@@ -3143,8 +3197,7 @@ mod tests {
         let logs = app.db().with_read(&root, |c| Ok::<_, String>(run_logs(c, &runs[0]))).unwrap();
         assert_eq!(logs[0].node_type, "webhook_trigger");
         assert_eq!(logs[0].output["title"], "hook", "触发节点输出 = POST 载荷");
-        let tasks = app.db().with_read(&root, |c| crate::projects::list_tasks(c, &root, None, None, None, None)).unwrap();
-        assert!(tasks.iter().any(|t| t.title == "hook 建的任务"), "动作节点建出任务");
+        assert!(card_texts(&app, &root, &card_path).contains(&"hook 建的任务".to_string()), "动作节点建出任务");
         assert_eq!(app.db().with_read(&root, |c| list_runs(c, &root)).unwrap().len(), 1);
 
         app.db().with(&root, |c| patch_workflow(c, &wf, WorkflowPatch { enabled: Some(false), ..Default::default() })).unwrap();

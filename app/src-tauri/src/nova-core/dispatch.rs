@@ -249,8 +249,7 @@ fn authorize(app: &App, root: &str) -> Result<(), RpcError> {
 }
 
 /// 分页裁剪：`{limit, offset}`（lib 照旧全量，dispatch 截片）。登记面：list_notes /
-/// trash_list / get_tags / get_tag_notes(notes) / ai_conversations / todo_list /
-/// project_list / task_list
+/// trash_list / get_tags / get_tag_notes(notes) / ai_conversations / todo_list / project_list
 fn page_of(p: &Value) -> (usize, usize) {
     let limit = param_opt_usize(p, "limit")
         .unwrap_or(DEFAULT_PAGE)
@@ -883,75 +882,53 @@ fn bot_config(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     ))
 }
 
-// ---- Projects 读面 ----
+// ---- Projects 读面（T-162 项目卡：md 唯一事实源，path 是身份键） ----
 
-/// project_list → project_list；分页 {limit, offset}（铁律）
+/// project_list → 项目卡清单（projects_folder 扫描；分页 {limit, offset} 铁律）
 fn project_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let items = app
-        .db()
-        .with_read(&root, |c| projects::list_projects(c, &root))?;
+    let folder = app_lib::settings::sanitize_projects_folder(&settings::load_dir(_home).projects_folder);
+    let items = app.db().with_read(&root, |c| projects::list_cards(c, &folder))?;
     Ok(to_plain(trim_page(items, page_of(p)))?)
 }
 
-/// project_get → project_get
+/// project_get → 单卡全量（by path）
 fn project_get(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let id = param_str(p, "id")?;
-    to_value(app.db().with_read(&root, |c| projects::get_project(c, &id)))
+    to_value(projects::get_card(app, &root, &param_str(p, "path")?).map(Some))
 }
 
-/// task_list → task_list；过滤参数（project_id/status/due_from/due_to）+ 分页 {limit, offset}（铁律）
-fn task_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+/// project_task_add → 卡上加任务（parent = 父任务文本，空 = 根任务）
+fn project_task_add(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let project_id = param_opt_str(p, "project_id");
-    let status = param_opt_str(p, "status");
-    let due_from = param_opt_str(p, "due_from");
-    let due_to = param_opt_str(p, "due_to");
-    let items = app.db().with_read(&root, |c| {
-        projects::list_tasks(c, &root, project_id, status, due_from, due_to)
-    })?;
-    Ok(to_plain(trim_page(items, page_of(p)))?)
+    let (path, title, due) = (param_str(p, "path")?, param_str(p, "title")?, param_str(p, "due")?);
+    to_value(projects::task_add(
+        app,
+        &root,
+        &path,
+        &title,
+        &due,
+        p.get("important").and_then(Value::as_bool).unwrap_or(false),
+        p.get("urgent").and_then(Value::as_bool).unwrap_or(false),
+        &param_opt_str(p, "parent_text").unwrap_or_default(),
+    ))
 }
 
-/// task_get → task_get
-fn task_get(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+/// project_task_set_state → 看板状态通道（line/text 定位，to ∈ todo/doing/done/cancelled）
+fn project_task_set_state(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let id = param_str(p, "id")?;
-    to_value(app.db().with_read(&root, |c| projects::get_task(c, &id)))
-}
-
-/// project_list_docs → project_list_docs
-fn project_list_docs(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let id = param_str(p, "id")?;
-    to_value(app.db().with_read(&root, |c| projects::list_docs(c, &id)))
-}
-
-/// project_list_activity → project_list_activity（limit/offset 沿原命令语义：limit 钳 1..=200）
-fn project_list_activity(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let id = param_str(p, "id")?;
-    let limit = param_opt_usize(p, "limit").unwrap_or(20).max(1).min(200);
-    let offset = param_opt_usize(p, "offset").unwrap_or(0);
-    to_value(
-        app.db()
-            .with_read(&root, |c| projects::activity_page(c, &id, limit, offset)),
-    )
-}
-
-/// task_list_deps → task_list_deps
-fn task_list_deps(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let id = param_str(p, "id")?;
-    to_value(app.db().with_read(&root, |c| projects::list_deps(c, &id)))
+    let (path, line, text, to) = (
+        param_str(p, "path")?,
+        param_opt(p, "line")?.unwrap_or(-1),
+        param_str(p, "text")?,
+        param_str(p, "to")?,
+    );
+    // 事件发射点在 projects::task_set_state 核内（与 Tauri 命令同路），这里不重复发
+    to_plain(projects::task_set_state(app, &root, &path, line, &text, &to)?)
 }
 /// recreate_note → vault::recreate（删除笔记的恢复面：按 trash 记录重建）
 fn recreate_note(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
@@ -1191,185 +1168,127 @@ fn param_opt<T: serde::de::DeserializeOwned>(p: &Value, key: &str) -> Result<Opt
     }
 }
 
-// ---- Projects/Tasks 写面 ----
+// ---- Projects 写面（T-162 项目卡） ----
 
-/// project_create → projects::create_project
-fn project_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+/// project_create → projects::create_card（template = 预置任务清单，可省）
+fn project_create(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (name, goal, priority) = (
-        param_str(p, "name")?,
-        param_str(p, "goal")?,
-        param_str(p, "priority")?,
-    );
-    to_value(app.db().with(&root, |c| {
-        projects::create_project(c, &root, &name, &goal, &priority)
-    }))
+    let (name, goal, priority) = (param_str(p, "name")?, param_str(p, "goal")?, param_str(p, "priority")?);
+    let template: Vec<String> = param_opt(p, "template")?.unwrap_or_default();
+    to_value(projects::create_card(app, &root, &settings::load_dir(home), &name, &goal, &priority, &template))
 }
 
-/// project_patch → projects::patch_project
+/// project_patch → projects::patch_card（by path）
 fn project_patch(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (id, patch) = (param_str(p, "id")?, from_param(p, "patch")?);
-    to_value(
-        app.db()
-            .with(&root, |c| projects::patch_project(c, &root, &id, patch)),
-    )
+    let (path, patch) = (param_str(p, "path")?, from_param(p, "patch")?);
+    to_value(projects::patch_card(app, &root, &path, patch))
 }
 
-/// project_delete → projects::delete_project
+/// project_delete → 卡 md 进回收站（archived 终态的移除 = 删 md，PRD §4）
 fn project_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let id = param_str(p, "id")?;
-    to_value(
-        app.db()
-            .with(&root, |c| projects::delete_project(c, &root, &id)),
-    )
+    let path = param_str(p, "path")?;
+    projects::card_exists(app, &root, &path)?;
+    to_plain(vault::trash(app, &root, &path)?)
 }
 
-/// project_add_decision → projects::add_decision
-fn project_add_decision(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+/// project_add_record → 记录节追加（决策等里程碑）
+fn project_add_record(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (id, text) = (param_str(p, "id")?, param_str(p, "text")?);
-    to_value(
-        app.db()
-            .with(&root, |c| projects::add_decision(c, &root, &id, &text)),
-    )
+    let (path, text) = (param_str(p, "path")?, param_str(p, "text")?);
+    to_value(projects::append_record(app, &root, &path, &text).map(|_| serde_json::json!({ "ok": true })))
 }
 
-/// task_create → projects::create_task
-fn task_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+/// project_add_doc / project_remove_doc → `## 文档` 节行增删
+fn project_add_doc(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (project_id, title, notes, priority, due_date, parent_id) = (
-        param_str(p, "project_id")?,
-        param_str(p, "title")?,
-        param_str(p, "notes")?,
-        param_str(p, "priority")?,
-        param_str(p, "due_date")?,
-        param_str(p, "parent_id")?,
+    let (path, doc) = (param_str(p, "path")?, param_str(p, "doc")?);
+    to_value(projects::add_doc(app, &root, &path, &doc))
+}
+
+fn project_remove_doc(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let (path, doc) = (param_str(p, "path")?, param_str(p, "doc")?);
+    to_value(projects::remove_doc(app, &root, &path, &doc))
+}
+
+/// project_task_move / project_task_edit / project_task_delete → 勾选行操作（line/text 定位）
+fn project_task_move(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let (path, line, text, before_line) = (
+        param_str(p, "path")?,
+        param_opt(p, "line")?.unwrap_or(-1),
+        param_str(p, "text")?,
+        param_opt(p, "before_line")?.unwrap_or(-1),
     );
-    to_value(app.db().with(&root, |c| {
-        projects::create_task(
-            c,
-            &root,
-            &project_id,
-            &title,
-            &notes,
-            &priority,
-            &due_date,
-            &parent_id,
-        )
-    }))
+    to_value(projects::task_move(app, &root, &path, line, &text, before_line))
 }
 
-/// task_patch → projects::patch_task + 发射点收尾（EVT_TASK_UPDATED 登记与推送）
-fn task_patch(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+fn project_task_edit(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (id, patch) = (param_str(p, "id")?, from_param(p, "patch")?);
-    let task = app
-        .db()
-        .with(&root, |c| projects::patch_task(c, &root, &id, patch))?;
-    automation::dispatch_and_launch(app, &root, automation::EVT_TASK_UPDATED, &task.id);
-    to_plain(task)
+    let (path, line, text, title, due) = (
+        param_str(p, "path")?,
+        param_opt(p, "line")?.unwrap_or(-1),
+        param_str(p, "text")?,
+        param_str(p, "title")?,
+        param_str(p, "due")?,
+    );
+    to_value(projects::task_edit(
+        app,
+        &root,
+        &path,
+        line,
+        &text,
+        &title,
+        &due,
+        p.get("important").and_then(Value::as_bool).unwrap_or(false),
+        p.get("urgent").and_then(Value::as_bool).unwrap_or(false),
+    ))
 }
 
-/// task_delete → projects::delete_task
-fn task_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+fn project_task_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let id = param_str(p, "id")?;
-    to_value(
-        app.db()
-            .with(&root, |c| projects::delete_task(c, &root, &id)),
-    )
+    let (path, line, text) = (param_str(p, "path")?, param_opt(p, "line")?.unwrap_or(-1), param_str(p, "text")?);
+    to_value(projects::task_delete(app, &root, &path, line, &text))
 }
 
-/// task_move_status → projects::move_task_status
-fn task_move_status(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+/// project_tasks_write → AI 写盘闸门（AC5）：DiffView 确认后的「任务」节文本原样落节
+fn project_tasks_write(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (id, to) = (param_str(p, "id")?, param_str(p, "to")?);
-    let task = app
-        .db()
-        .with(&root, |c| projects::move_task_status(c, &root, &id, &to))?;
-    // 发射点收尾（T-57 工作流联动）：状态变更事件登记工作流 + 实时推送（与 task_patch 同型）
-    automation::dispatch_and_launch(app, &root, automation::EVT_TASK_UPDATED, &task.id);
-    to_plain(task)
+    let (path, body) = (param_str(p, "path")?, param_str(p, "body")?);
+    to_value(projects::tasks_write(app, &root, &path, &body))
 }
 
-/// task_reorder → projects::reorder_task
-fn task_reorder(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+/// project_agent_status → 在途派活缓存列回填（不进 md，按 (路径, 文本) 重连）
+fn project_agent_status(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let (id, before_id) = (param_str(p, "id")?, param_str(p, "before_id")?);
-    to_value(
-        app.db()
-            .with(&root, |c| projects::reorder_task(c, &root, &id, &before_id)),
-    )
+    let (path, text, status) = (param_str(p, "path")?, param_str(p, "text")?, param_str(p, "status")?);
+    to_value(app.db().with(&root, |c| projects::agent_status_set(c, &path, &text, &status)).map(|_| serde_json::json!(null)))
 }
 
-/// task_add_dep → projects::add_dep
-fn task_add_dep(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let (id, depends_on) = (param_str(p, "id")?, param_str(p, "depends_on")?);
-    to_value(
-        app.db()
-            .with(&root, |c| projects::add_dep(c, &root, &id, &depends_on)),
-    )
-}
-
-/// task_remove_dep → projects::remove_dep
-fn task_remove_dep(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let (id, depends_on) = (param_str(p, "id")?, param_str(p, "depends_on")?);
-    to_value(
-        app.db()
-            .with(&root, |c| projects::remove_dep(c, &id, &depends_on)),
-    )
-}
-
-/// project_link_doc → projects::link_doc（事件语义同原命令：research → research_completed）
-fn project_link_doc(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let (id, doc_path) = (param_str(p, "id")?, param_str(p, "doc_path")?);
-    let (research, _) = app.db().with(&root, |c| {
-        projects::link_doc(c, Path::new(&root), &root, &id, &doc_path)
-    })?;
-    to_plain(if research {
-        "research_completed".to_string()
-    } else {
-        "doc_changed".to_string()
-    })
-}
-
-/// project_unlink_doc → projects::unlink_doc
-fn project_unlink_doc(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
-    let root = param_str(p, "root")?;
-    authorize(app, &root)?;
-    let (id, doc_path) = (param_str(p, "id")?, param_str(p, "doc_path")?);
-    to_value(app.db().with(&root, |c| {
-        projects::unlink_doc(c, &root, &id, &doc_path).map(|_| ())
-    }))
-}
-
-/// project_save_summary → projects::save_summary（summary 落盘；folder 从 NOVA_HOME 设置解析）
+/// project_save_summary → projects::save_summary（周报落盘 + 文档节关联 + 记录行；folder 从 NOVA_HOME 设置解析）
 fn project_save_summary(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
-    let folder = settings::load_dir(home).pages_folder;
+    let cfg = settings::load_dir(home);
     to_value(projects::save_summary(
         app,
         &root,
-        &param_str(p, "id")?,
-        &folder,
+        &cfg,
+        &param_str(p, "path")?,
+        &cfg.pages_folder,
         &param_str(p, "content")?,
     ))
 }
@@ -2985,25 +2904,20 @@ fn build_table() -> HashMap<&'static str, Handler> {
     // Projects 读面
     put("project_list", project_list);
     put("project_get", project_get);
-    put("task_list", task_list);
-    put("task_get", task_get);
-    put("project_list_docs", project_list_docs);
-    put("project_list_activity", project_list_activity);
-    put("task_list_deps", task_list_deps);
+    put("project_task_add", project_task_add);
+    put("project_task_set_state", project_task_set_state);
     // Projects/Tasks 写面
     put("project_create", project_create);
     put("project_patch", project_patch);
     put("project_delete", project_delete);
-    put("project_add_decision", project_add_decision);
-    put("task_create", task_create);
-    put("task_patch", task_patch);
-    put("task_delete", task_delete);
-    put("task_move_status", task_move_status);
-    put("task_reorder", task_reorder);
-    put("task_add_dep", task_add_dep);
-    put("task_remove_dep", task_remove_dep);
-    put("project_link_doc", project_link_doc);
-    put("project_unlink_doc", project_unlink_doc);
+    put("project_add_record", project_add_record);
+    put("project_add_doc", project_add_doc);
+    put("project_remove_doc", project_remove_doc);
+    put("project_task_move", project_task_move);
+    put("project_task_edit", project_task_edit);
+    put("project_task_delete", project_task_delete);
+    put("project_tasks_write", project_tasks_write);
+    put("project_agent_status", project_agent_status);
     put("project_save_summary", project_save_summary);
     // Bots（T-52 最小版）
     put("bots_list", bots_list);
@@ -4079,7 +3993,6 @@ mod tests {
         let root = root_of(&dir);
         for method in [
             "project_list",
-            "task_list",
             "ai_conversations",
             "trash_list",
         ] {

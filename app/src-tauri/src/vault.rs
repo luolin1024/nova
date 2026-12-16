@@ -52,6 +52,9 @@ pub struct OpenSummary {
     pub latest: Option<NoteMeta>,
     /// 增量/全量扫描在后台单飞在途；完成事件 `vault-scan-done`
     pub scan_in_progress: bool,
+    /// 存量项目五表迁移导出失败的原因（T-162）：旧表已保留只读，重启自动重试；成功/无存量 = 空
+    #[serde(default)]
+    pub migration_error: String,
 }
 
 /// 打开结果与其后台索引任务
@@ -112,6 +115,16 @@ pub fn open(app: &App, root: &str) -> Res<OpenSummary> {
     }
     // B4：打开成功即入授权名单，后续命令的 root 校验以它为准
     app.grant(root);
+    // 存量项目五表迁移导出（T-162 / AC6）：写在扫描之前——卡片落盘即被首扫收进索引。
+    // 失败不阻塞开库：旧表保留只读，错误随 OpenSummary 带给前端提示，重启自动重试
+    let config = app.handle().and_then(|h| settings::load(h).ok()).unwrap_or_default();
+    let migration_error = match crate::projects::migrate_legacy(app, root, &config) {
+        Ok(_) => String::new(),
+        Err(e) => {
+            tracing::warn!("项目迁移导出失败（旧数据已保留）：{e}");
+            format!("项目数据迁移失败：{e}。旧数据已保留，重启后自动重试")
+        }
+    };
     // 单飞：同一库已有扫描在途（重复 open）不叠加
     let mut scan_in_progress = true;
     if app.begin_scan(root) {
@@ -130,7 +143,7 @@ pub fn open(app: &App, root: &str) -> Res<OpenSummary> {
             finish_in_background(app, root, plan);
         }
     }
-    Ok(OpenSummary { notes: count_rows(app.db(), root), indexing: 0, latest: None, scan_in_progress })
+    Ok(OpenSummary { notes: count_rows(app.db(), root), indexing: 0, latest: None, scan_in_progress, migration_error })
 }
 
 /// 测试与计时入口：同步扫描（FixOpenScan 全语义）+ 全量清单随开库回传。
@@ -192,7 +205,7 @@ fn scan_and_finish(app: &App, root: &str) {
     }
     let summary = match serde_json::to_value(ScanDone {
         root,
-        summary: OpenSummary { notes: result.notes, indexing: result.indexing, latest: result.latest, scan_in_progress: false },
+        summary: OpenSummary { notes: result.notes, indexing: result.indexing, latest: result.latest, scan_in_progress: false, migration_error: String::new() },
     }) {
         Ok(v) => v,
         Err(e) => {

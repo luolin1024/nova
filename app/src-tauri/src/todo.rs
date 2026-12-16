@@ -47,6 +47,46 @@ pub struct TodoItem {
     pub done_at: String,
 }
 
+/// 勾选行的看板状态（PRD 2026-12-16 项目重设计 §4）：todo（`- [ ]`）↔ doing（`- [ ] @doing`）
+/// → done（`- [x]`）；未完成任意态 → cancelled（`- [x] @取消`）；cancelled → done 可改；
+/// 勾回未完成 = 回 todo 并清 `@doing/@取消`。
+pub fn task_state(l: &TodoLine) -> &'static str {
+    if l.done {
+        if l.cancelled { "cancelled" } else { "done" }
+    } else if l.doing {
+        "doing"
+    } else {
+        "todo"
+    }
+}
+
+/// 任务状态合法流转（同上口径；UI 只画合法按钮，Rust 命令层再次校验）
+pub fn can_transition_task(from: &str, to: &str) -> bool {
+    matches!(
+        (from, to),
+        ("todo", "doing")
+            | ("doing", "todo")
+            | ("doing", "done")
+            | ("todo", "cancelled")
+            | ("doing", "cancelled")
+            | ("cancelled", "done")
+            | ("cancelled", "todo")
+            | ("done", "todo")
+            | ("done", "doing")
+    )
+}
+
+/// 状态落到行的三个标记位（写盘方向）：done/cancelled 置 `[x]` 与 `@取消`，doing 置 `@doing`，
+/// 回到未完成（todo）时三者全清
+pub fn apply_task_state(l: &mut TodoLine, to: &str) {
+    l.done = matches!(to, "done" | "cancelled");
+    l.cancelled = to == "cancelled";
+    l.doing = to == "doing";
+    if !l.done {
+        l.done_at.clear();
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Rule {
     Daily,
@@ -137,7 +177,8 @@ fn today_iso() -> String {
 /// md 勾选行的解析结果：行号 / 文本 / 完成态 / 截止 / 重复规则 / 提醒时刻 / 重要 / 紧急 / 完成日。
 /// 行尾元数据（T-151/T-152/T-153 落盘契约）：`@yyyy-mm-dd`（截止）、`@daily`/`@weekdays`/
 /// `@weekly:1,3`/`@custom:N`（重复）、`@HH:MM`（提醒时刻）、`@重要` / `@紧急`（四象限旗标）、
-/// `@done:yyyy-mm-dd`（完成日：勾选写入、取消摘除）。
+/// `@done:yyyy-mm-dd`（完成日：勾选写入、取消摘除）；`@doing`（进行中）/`@取消`（已取消）为
+/// T-162 项目看板新增标记——任务清单视图不区分（done 列已覆盖）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TodoLine {
     pub line: i64,
@@ -149,12 +190,16 @@ pub struct TodoLine {
     pub important: bool,
     pub urgent: bool,
     pub done_at: String,
+    /// 进行中（行尾 `@doing`）
+    pub doing: bool,
+    /// 已取消（行尾 `@取消`，`- [x] @取消`）
+    pub cancelled: bool,
 }
 
 /// 单行解析：`- [ ] 文本 @2026-12-20 @daily @09:00 @重要 @紧急 @done:2026-12-16`（`*`/`+` 同形）。
 /// 行尾 `@` 元数据 token 从右往左逐个剥取，遇到不认识的即停——邮箱 `a@x.com`、随想提及等
 /// 原样保留在文本里。
-fn parse_line(raw: &str) -> Option<TodoLine> {
+pub(crate) fn parse_line(raw: &str) -> Option<TodoLine> {
     let t = raw.trim_start();
     let rest = t.strip_prefix("- [").or_else(|| t.strip_prefix("* [")).or_else(|| t.strip_prefix("+ ["))?;
     let (mark, text) = rest.split_once(']')?;
@@ -182,6 +227,10 @@ fn parse_line(raw: &str) -> Option<TodoLine> {
             l.done_at = rest.to_string();
         } else if l.remind.is_empty() && is_hm(inner) {
             l.remind = inner.to_string();
+        } else if inner == "doing" && !l.doing {
+            l.doing = true;
+        } else if inner == "取消" && !l.cancelled {
+            l.cancelled = true;
         } else {
             break;
         }
@@ -201,8 +250,14 @@ pub fn extract(masked: &str) -> Vec<TodoLine> {
 }
 
 /// 勾选行组装（写盘方向，[`parse_line`] 的逆）：`- [ ] 文本 @2026-12-20 @daily @09:00 @重要 @紧急 @done:…`
-fn todo_line(l: &TodoLine) -> String {
+pub(crate) fn todo_line(l: &TodoLine) -> String {
     let mut s = format!("- [{}] {}", if l.done { "x" } else { " " }, l.text);
+    if l.doing {
+        s.push_str(" @doing");
+    }
+    if l.cancelled {
+        s.push_str(" @取消");
+    }
     if !l.due.is_empty() {
         s.push_str(&format!(" @{}", l.due));
     }
@@ -227,12 +282,19 @@ fn todo_line(l: &TodoLine) -> String {
 /// 索引器助手：整行重写某笔记的待办（todos 是 md 的投影，删 index.db 可重建，T-151 AC4）。
 /// 返回影响行数（删 + 增）：调用方据此在提交后发 todos-changed（T-142 缺陷 A，UI 保鲜事件）
 pub fn rewrite_note(conn: &Connection, note_path: &str, items: &[TodoLine]) -> rusqlite::Result<usize> {
+    // 在途 agent_status 缓存（T-162）按 (note_path, 文本) 随行重挂：投影整行重写不清掉它
+    let mut statuses: Vec<(String, String)> = {
+        let mut stmt = conn.prepare("SELECT text, agent_status FROM todos WHERE note_path=?1 AND source='note' AND agent_status != ''")?;
+        let rows = stmt.query_map([note_path], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
     let mut touched = conn.execute("DELETE FROM todos WHERE note_path=?1 AND source='note'", [note_path])?;
     for l in items {
+        let agent_status = statuses.iter().position(|(t, _)| *t == l.text).map(|i| statuses.remove(i).1).unwrap_or_default();
         touched += conn.execute(
-            "INSERT INTO todos (note_path, line, text, done, source, due, recurrence, remind, important, urgent, done_at) \
-             VALUES (?1, ?2, ?3, ?4, 'note', ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![note_path, l.line, l.text, l.done as i64, l.due, l.rule, l.remind, l.important as i64, l.urgent as i64, l.done_at],
+            "INSERT INTO todos (note_path, line, text, done, source, due, recurrence, remind, important, urgent, done_at, agent_status) \
+             VALUES (?1, ?2, ?3, ?4, 'note', ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![note_path, l.line, l.text, l.done as i64, l.due, l.rule, l.remind, l.important as i64, l.urgent as i64, l.done_at, agent_status],
 
         )?;
     }
@@ -469,11 +531,14 @@ pub fn set_state(app: &App, root: &str, id: i64, done: bool) -> Res<()> {
         return app.db().with(root, |c| c.execute("DELETE FROM todos WHERE id=?1", [id])).map(|_| ());
     };
     // 完成时推进下一期（以 md 行上的规则/截止为准）；取消勾选不动 due。
-    // T-152：完成即记完成日（行尾 @done:yyyy-mm-dd），取消勾选摘除
+    // T-152：完成即记完成日（行尾 @done:yyyy-mm-dd），取消勾选摘除；
+    // T-162：勾选/勾回统一走 apply_task_state（勾回未完成 = 清 @doing/@取消 回 todo）
     let mut nl = l.clone();
-    nl.done = done;
+    apply_task_state(&mut nl, if done { "done" } else { "todo" });
     nl.due = if done { next_due(&l.rule, &l.due, &today_iso()).unwrap_or_else(|| l.due.clone()) } else { l.due.clone() };
-    nl.done_at = if done { today_iso() } else { String::new() };
+    if done {
+        nl.done_at = today_iso();
+    }
     splice_line(&mut t.content, idx, Some(&todo_line(&nl)));
     write_file(app, &full, &t)?;
     crate::index::index_paths(app, root, &[note_path])?;

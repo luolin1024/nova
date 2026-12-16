@@ -17,6 +17,8 @@ const DEFAULT_MODE: &str = "journal";
 const DEFAULT_THEME: &str = "system";
 const DEFAULT_JOURNAL_FOLDER: &str = "journal";
 const DEFAULT_PAGES_FOLDER: &str = "pages";
+/// 项目卡文件夹（T-162 / PRD 2026-12-16）：项目 = 这下面的 md 卡
+const DEFAULT_PROJECTS_FOLDER: &str = "projects";
 const DEFAULT_TEMPLATES_FOLDER: &str = "templates";
 const MAX_RECENT: usize = 10;
 
@@ -36,6 +38,8 @@ pub struct AppSettings {
     pub theme: String,
     pub journal_folder: String,
     pub pages_folder: String,
+    /// 项目卡文件夹（T-162）：项目卡 md 的落点，识别与列表都扫这里
+    pub projects_folder: String,
     /// 日志模板（T-118⑥，T-120 消费）：日志笔记（YYYY-MM-DD.md）创建时套用的库内 .md 模板，
     /// 值为库内相对路径；默认 None，sanitize 空 / 非法值归 None（未配置）
     pub journal_template: Option<String>,
@@ -287,6 +291,7 @@ impl Default for AppSettings {
             theme: DEFAULT_THEME.to_string(),
             journal_folder: DEFAULT_JOURNAL_FOLDER.to_string(),
             pages_folder: DEFAULT_PAGES_FOLDER.to_string(),
+            projects_folder: DEFAULT_PROJECTS_FOLDER.to_string(),
             journal_template: None,
             templates_folder: DEFAULT_TEMPLATES_FOLDER.to_string(),
             last_doc: HashMap::new(),
@@ -396,6 +401,7 @@ impl AppSettings {
         }
         self.journal_folder = sanitize_folder(&self.journal_folder, DEFAULT_JOURNAL_FOLDER);
         self.pages_folder = sanitize_folder(&self.pages_folder, DEFAULT_PAGES_FOLDER);
+        self.projects_folder = sanitize_projects_folder(&self.projects_folder);
         // 模板两键（T-118⑥）：严格库内相对路径口径——templates_folder 空 / 非法回填默认；
         // journal_template 空 / 非法 = None（未配置）
         self.templates_folder = sanitize_rel_path(&self.templates_folder).unwrap_or_else(|| DEFAULT_TEMPLATES_FOLDER.to_string());
@@ -603,6 +609,12 @@ fn sanitize_rel_path(value: &str) -> Option<String> {
     }
     let s = sanitize_folder(&raw, "");
     (!s.is_empty()).then_some(s)
+}
+
+/// 项目卡文件夹（T-162）：sanitize_folder 同款校验（PRD §3.1），非法回落 `projects`。
+/// 导入/读写两侧共用（projects.rs / 设置页）
+pub fn sanitize_projects_folder(value: &str) -> String {
+    sanitize_folder(value, DEFAULT_PROJECTS_FOLDER)
 }
 
 /// 文件夹设置只接受库内相对路径；不合法时回落默认值

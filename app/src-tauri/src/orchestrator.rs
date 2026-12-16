@@ -317,16 +317,22 @@ fn goal_head(goal: &str) -> String {
     if head.trim().is_empty() { "（无目标）".into() } else { head.trim().into() }
 }
 
-/// 状态变更写 project_activity（kind='run'）。未归属项目的运行没有时间线（projects::record 的口径）
-fn record_run(conn: &Connection, root: &str, project_id: &str, event: &str, run_id: &str, goal: &str) -> Res<()> {
-    projects::record(conn, root, project_id, "run", serde_json::json!({ "event": event, "run_id": run_id, "title": goal_head(goal) }))
+/// 派活终态写项目卡记录节（T-162 PRD §4 追加时机）。 verb ∈ 完成 / 失败 / 取消；
+/// 未归属项目的运行没有记录（与旧 project_activity 同口径）。失败不阻塞主链路
+fn note_run_terminal(app: &App, root: &str, id: &str, verb: &str) {
+    let ok = app.db().with_read(root, |c| get_row(c, id)).ok().flatten();
+    if let Some(row) = ok {
+        if !row.project_id.is_empty() {
+            let _ = crate::projects::append_record(app, root, &row.project_id, &format!("派活「{}」{verb}", goal_head(&row.goal)));
+        }
+    }
 }
 
-/// 状态变更的统一出口：调用方先过 can_transition，这里只负责落库 + 活动
-fn set_state(conn: &Connection, row: &RunRow, to: &str, event: &str, root: &str) -> Res<()> {
+/// 状态变更的统一出口：调用方先过 can_transition，这里只负责落库
+fn set_state(conn: &Connection, row: &RunRow, to: &str, _event: &str, _root: &str) -> Res<()> {
     conn.execute("UPDATE agent_runs SET state = ?2, updated_at = ?3 WHERE id = ?1", params![row.id, to, now_secs()])
         .map_err(str_err)?;
-    record_run(conn, root, &row.project_id, event, &row.id, &row.goal)
+    Ok(())
 }
 
 fn append_steps(conn: &Connection, row: &RunRow, extra: Vec<Step>) -> Res<()> {
@@ -460,17 +466,24 @@ pub fn create_run(conn: &Connection, root: &str, project_id: &str, task_id: &str
     if let Err(e) = crate::agent_gateway::gateway_of(runtime) {
         return Err(e);
     }
+    // T-162：归属 = 卡路径 + 任务文本（勾选行按 (路径, 文本) 重连，PRD §3.1）
     let mut project_id = project_id.trim().to_string();
     let task_id = task_id.trim();
-    if !project_id.is_empty() && crate::projects::get_project(conn, &project_id)?.is_none() {
+    if !project_id.is_empty() && !crate::projects::is_card(conn, &project_id)? {
         return Err("项目不存在或已删除".into());
     }
     if !task_id.is_empty() {
-        let t = crate::projects::get_task(conn, task_id)?.ok_or_else(|| "任务不存在或已删除".to_string())?;
-        if !project_id.is_empty() && t.project_id != project_id {
-            return Err("任务不属于该项目".into());
+        let hit: Option<String> = {
+            let mut stmt = conn
+                .prepare("SELECT note_path FROM todos WHERE text = ?1 AND source = 'note' AND (?2 = '' OR note_path = ?2) LIMIT 1")
+                .map_err(str_err)?;
+            stmt.query_row(params![task_id, project_id], |r| r.get(0)).optional().map_err(str_err)?
+        };
+        let path = hit.ok_or_else(|| "任务不存在或已删除".to_string())?;
+        if project_id.is_empty() && !crate::projects::is_card(conn, &path)? {
+            return Err("任务不属于任何项目卡".into());
         }
-        project_id = t.project_id;
+        project_id = path;
     }
     let now = now_secs();
     let id = new_id("run");
@@ -479,16 +492,15 @@ pub fn create_run(conn: &Connection, root: &str, project_id: &str, task_id: &str
         params![id, root, project_id, task_id, goal, runtime, now],
     )
     .map_err(str_err)?;
-    record_run(conn, root, &project_id, "created", &id, goal)?;
     Ok(get_row(conn, &id)?.unwrap_or_else(|| unreachable!("刚插入的行必须能读回来")).view())
 }
 
-/// 运行的仓库关联：项目的 repo_path（未归属项目 = 空，PRD §3 的「未关联」口径）
+/// 运行的仓库关联：项目卡的 repo frontmatter（未归属项目 = 空，PRD §3 的「未关联」口径）
 fn repo_of(conn: &Connection, project_id: &str) -> Res<String> {
     Ok(if project_id.is_empty() {
         String::new()
     } else {
-        crate::projects::get_project(conn, project_id)?.map(|p| p.repo_path).unwrap_or_default()
+        crate::projects::card_of(conn, project_id)?.map(|p| p.repo).unwrap_or_default()
     })
 }
 
@@ -541,18 +553,25 @@ fn collect_material(app: &App, root: &str, row: &RunRow) -> Res<(String, Vec<Con
     let mut refs: Vec<ContextRef> = Vec::new();
     let mut material = String::new();
     if !row.project_id.is_empty() {
-        if let Some(p) = app.db().with_read(root, |c| crate::projects::get_project(c, &row.project_id))? {
-            material.push_str(&format!("## 项目：{}\n状态：{}｜目标：{}｜描述：{}\n\n", p.name, p.status, p.goal, p.description));
-            refs.push(ContextRef { kind: "project".into(), key: p.id.clone(), title: p.name.clone() });
-            for path in app.db().with_read(root, |c| crate::projects::list_docs(c, &p.id))? {
-                push_doc(root, &path, &mut material, &mut refs);
+        if let Some(p) = app.db().with_read(root, |c| crate::projects::card_of(c, &row.project_id))? {
+            material.push_str(&format!("## 项目：{}\n状态：{}｜目标：{}\n\n", p.name, p.status, p.goal));
+            refs.push(ContextRef { kind: "project".into(), key: p.path.clone(), title: p.name.clone() });
+            for path in &p.docs {
+                push_doc(root, path, &mut material, &mut refs);
             }
         }
     }
     if !row.task_id.is_empty() {
-        if let Some(t) = app.db().with_read(root, |c| crate::projects::get_task(c, &row.task_id))? {
-            material.push_str(&format!("## 任务：{}（{}）\n{}\n\n", t.title, t.status, t.notes));
-            refs.push(ContextRef { kind: "task".into(), key: t.id.clone(), title: t.title.clone() });
+        let t: Option<(String, String)> = app.db().with_read(root, |c| {
+            let mut stmt =
+                c.prepare("SELECT text, due FROM todos WHERE text = ?1 AND source = 'note' AND (?2 = '' OR note_path = ?2) LIMIT 1").map_err(str_err)?;
+            stmt.query_row(params![row.task_id, row.project_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .optional()
+                .map_err(str_err)
+        })?;
+        if let Some((text, due)) = t {
+            material.push_str(&format!("## 任务：{}{}\n\n", text, if due.is_empty() { String::new() } else { format!("（截止 {due}）") }));
+            refs.push(ContextRef { kind: "task".into(), key: text.clone(), title: text });
         }
     }
     // 经验召回（§H Experience Reuse）：goal 查混合检索 top-3，命中落在已确认经验的 md 上才收。
@@ -620,7 +639,7 @@ pub fn finish_plan(app: &App, root: &str, id: &str, raw: &str, model: &str, refs
         )
         .map_err(str_err)?;
         append_steps(c, &row, vec![step])?;
-        record_run(c, root, &row.project_id, "planned", id, &row.goal)
+        Ok::<(), String>(())
     })?;
     Ok(app.db().with_read(root, |c| get_row(c, id))?.unwrap_or_else(|| unreachable!("刚更新过的行必须能读回来")).view())
 }
@@ -632,9 +651,10 @@ fn fail_planning(app: &App, root: &str, row: &RunRow, message: &str) -> String {
             "UPDATE agent_runs SET state = 'failed', error = ?2, updated_at = ?3 WHERE id = ?1",
             params![row.id, message, now_secs()],
         )
-        .map_err(str_err)?;
-        record_run(c, root, &row.project_id, "failed", &row.id, &row.goal)
+        .map_err(str_err)
     });
+    // 派活终态（失败）写卡记录节
+    note_run_terminal(app, root, &row.id, "失败");
     message.to_string()
 }
 
@@ -684,7 +704,6 @@ pub fn approve_plan(conn: &Connection, root: &str, id: &str, edited_plan: Option
     let step = Step { ts: now_secs(), kind: "note".into(), label: "计划确认".into(), detail: "用户确认计划，开始执行".into(), ok: true };
     conn.execute("UPDATE agent_runs SET state = 'running', updated_at = ?2 WHERE id = ?1", params![id, now_secs()]).map_err(str_err)?;
     append_steps(conn, &row, vec![step])?;
-    record_run(conn, root, &row.project_id, "approved", id, &row.goal)?;
     Ok(get_row(conn, id)?.unwrap_or_else(|| unreachable!("刚更新过的行必须能读回来")).view())
 }
 
@@ -1009,7 +1028,7 @@ pub fn confirm_memory(app: &App, root: &str, id: &str, folder: &str, drafts: Vec
                     params![m.id, now],
                 )
                 .map_err(str_err)?;
-                record_run(c, root, &row.project_id, "memory_reinforced", id, &row.goal)
+                Ok::<(), String>(())
             })?;
             confirmed.push(app.db().with_read(root, |c| memory_get(c, root, &m.id))?.ok_or_else(|| format!("经验不存在：{}", m.id))?);
             continue;
@@ -1041,7 +1060,7 @@ pub fn confirm_memory(app: &App, root: &str, id: &str, folder: &str, drafts: Vec
                 ],
             )
             .map_err(str_err)?;
-            record_run(c, root, &row.project_id, "memory_confirmed", id, &row.goal)
+            Ok::<(), String>(())
         })?;
         confirmed.push(app.db().with_read(root, |c| memory_get(c, root, &mem_id))?.unwrap_or_else(|| unreachable!("刚插入的行必须能读回来")));
     }
@@ -1058,22 +1077,21 @@ pub fn confirm_memory(app: &App, root: &str, id: &str, folder: &str, drafts: Vec
 /// 启动清扫（research 先例）：上次进程留下的 planning / running / verifying 全部标 interrupted。
 /// 逐行写活动留痕；waiting_approval 是人工闸门（计划已持久化），跨重启保留不动。返回清扫行数
 pub fn sweep_runs(conn: &Connection, root: &str) -> Res<usize> {
-    let stale: Vec<(String, String, String)> = {
+    let stale: Vec<(String,)> = {
         let mut stmt = conn
             .prepare("SELECT id, project_id, goal FROM agent_runs WHERE vault_root = ?1 AND state IN ('planning', 'running', 'verifying')")
             .map_err(str_err)?;
         let rows = stmt
-            .query_map([root], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+            .query_map([root], |r| Ok((r.get::<_, String>(0)?,)))
             .map_err(str_err)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(str_err)?
     };
-    for (id, project_id, goal) in &stale {
+    for (id, ..) in &stale {
         conn.execute(
             "UPDATE agent_runs SET state = 'interrupted', error = ?2, updated_at = ?3 WHERE id = ?1",
             params![id, INTERRUPTED_TEXT, now_secs()],
         )
         .map_err(str_err)?;
-        record_run(conn, root, project_id, "interrupted", id, goal)?;
     }
     Ok(stale.len())
 }
@@ -1166,7 +1184,12 @@ pub async fn run_approve_plan(handle: tauri::AppHandle, root: String, id: String
 #[tauri::command]
 pub async fn run_cancel(handle: tauri::AppHandle, root: String, id: String) -> Result<RunView, String> {
     crate::state::authorize_root(&handle, &root)?;
-    state::blocking(handle, move |app| app.db().with(&root, |c| cancel_run(c, &root, &id))).await
+    state::blocking(handle, move |app| {
+        let view = app.db().with(&root, |c| cancel_run(c, &root, &id))?;
+        note_run_terminal(app, &root, &id, "取消");
+        Ok(view)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1176,6 +1199,10 @@ pub async fn run_patch_steps(handle: tauri::AppHandle, root: String, id: String,
         let view = app.db().with(&root, |c| patch_run(c, &root, &id, patch))?;
         // 发射点收尾：run.state_changed 触发的工作流登记 + 实时推送（重复发射被运行登记去重挡下）
         crate::automation::dispatch_and_launch(app, &root, crate::automation::EVT_RUN_STATE_CHANGED, &id);
+        // 派活终态（pi 工具环失败回写走这里）：失败写卡记录节
+        if view.state == "failed" {
+            note_run_terminal(app, &root, &id, "失败");
+        }
         Ok(view)
     })
     .await
@@ -1216,11 +1243,14 @@ fn runtime_is_claude(app: &App, root: &str, id: &str) -> Res<bool> {
 /// 交付段的 dir 核心（nova-core sidecar 同管线；按 runtime 分派：claude 产物 = 产出 md +
 /// 仓库文件变更，pi 沿既有落盘）
 pub fn deliver_dir(app: &App, root: &str, id: &str, folder: &str, title: &str, content: &str) -> Res<RunView> {
-    if runtime_is_claude(app, root, id)? {
+    let view = if runtime_is_claude(app, root, id)? {
         deliver_claude(app, root, id, folder, title)
     } else {
         deliver_run(app, root, id, folder, title, content)
-    }
+    }?;
+    // 派活终态（交付）写卡记录节（T-162 PRD §4）
+    note_run_terminal(app, root, id, "完成");
+    Ok(view)
 }
 
 #[tauri::command]
@@ -1294,32 +1324,48 @@ mod tests {
 
     use super::*;
     use crate::ai::vector::tests::mem;
-    use crate::projects::{create_project, create_task};
 
-    fn project(conn: &Connection, root: &str, name: &str) -> Res<crate::projects::ProjectView> {
-        Ok(create_project(conn, root, name, "", "medium").unwrap())
+    /// 测试用卡身份：id = 卡路径（新模型的身份键；沿用旧字段名让用例改面最小）
+    struct CardId {
+        id: String,
     }
 
-    fn task(conn: &Connection, root: &str, project: &str, title: &str) -> Res<crate::projects::TaskView> {
-        Ok(create_task(conn, root, project, title, "", "medium", "", "").unwrap())
+    /// 测试用任务身份：id = 任务文本（勾选行按 (路径, 文本) 重连）
+    struct TaskId {
+        id: String,
+    }
+
+    /// conn 侧造卡（无文件系统用例）：notes 投影直插一张带 frontmatter 的卡
+    fn project_opts(conn: &Connection, root: &str, name: &str, repo: &str, docs: &[&str]) -> Res<CardId> {
+        let path = format!("projects/{name}.md");
+        let mut body = format!("---\ntype: project\nstatus: active\nrepo: {repo}\n---\n\n# {name}\n\n目标\n\n## 文档\n\n");
+        for d in docs {
+            body.push_str(&format!("- [[{d}]]\n"));
+        }
+        body.push_str("\n## 任务\n\n## 记录\n\n");
+        conn.execute(
+            "INSERT INTO notes (path, title, mtime, size, content_hash, created_at, updated_at, body, tokens, h1, indexed) VALUES (?1, ?2, 0, 0, '', 0, 0, ?3, '', '', 1)",
+            rusqlite::params![path, name, body],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(CardId { id: path })
+    }
+
+    fn project(conn: &Connection, root: &str, name: &str) -> Res<CardId> {
+        project_opts(conn, root, name, "", &[])
+    }
+
+    fn task(conn: &Connection, root: &str, project: &CardId, title: &str) -> Res<TaskId> {
+        conn.execute(
+            "INSERT INTO todos (note_path, line, text, done, source, created_at) VALUES (?1, 0, ?2, 0, 'note', 0)",
+            rusqlite::params![project.id, title],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(TaskId { id: title.to_string() })
     }
 
     fn run(conn: &Connection, root: &str, project: &str, task: &str, goal: &str) -> Res<RunView> {
         Ok(create_run(conn, root, project, task, goal, "pi").unwrap())
-    }
-
-    /// 该项目名下 kind='run' 且 event 匹配的活动是否存在
-    fn has_event(conn: &Connection, project_id: &str, event: &str) -> bool {
-        crate::projects::activity_page(conn, project_id, 200, 0)
-            .unwrap()
-            .iter()
-            .any(|a| a.kind == "run" && a.payload["event"] == event)
-    }
-
-    fn has_event_of(app: &App, root: &str, project_id: &str, event: &str) -> bool {
-        app.db()
-            .with_read(root, |c| crate::projects::activity_page(c, project_id, 200, 0).map(|v| v.iter().any(|a| a.kind == "run" && a.payload["event"] == event)))
-            .unwrap()
     }
 
     /// 手工推进到指定状态（沿合法流转链逐级走；绕过模型调用）
@@ -1393,28 +1439,24 @@ mod tests {
     // ---------- 发起 ----------
 
     #[test]
-    fn run_create_validates_and_records_activity() {
+    fn run_create_validates_and_binds_by_path_and_text() {
         let conn = mem();
         assert_eq!(create_run(&conn, "/v", "", "", "  ", "pi").unwrap_err(), "运行目标不能为空");
-        assert_eq!(create_run(&conn, "/v", "pj-无", "", "目标", "pi").unwrap_err(), "项目不存在或已删除");
-        assert_eq!(create_run(&conn, "/v", "", "tk-无", "目标", "pi").unwrap_err(), "任务不存在或已删除");
+        assert_eq!(create_run(&conn, "/v", "projects/无.md", "", "目标", "pi").unwrap_err(), "项目不存在或已删除");
+        assert_eq!(create_run(&conn, "/v", "", "无任务", "目标", "pi").unwrap_err(), "任务不存在或已删除");
 
         let p = project(&conn, "/v", "索引重构").unwrap();
         let other = project(&conn, "/v", "别的项目").unwrap();
-        let t = task(&conn, "/v", &p.id, "迁移读取路径").unwrap();
-        assert_eq!(create_run(&conn, "/v", &other.id, &t.id, "目标", "pi").unwrap_err(), "任务不属于该项目");
-        // 只给任务：项目继承任务归属；只给项目：任务留空也行
+        let t = task(&conn, "/v", &p, "迁移读取路径").unwrap();
+        // 卡过滤下查无此文本 = 不存在（按 (路径, 文本) 重连）
+        assert_eq!(create_run(&conn, "/v", &other.id, &t.id, "目标", "pi").unwrap_err(), "任务不存在或已删除");
+        // 只给任务：项目继承任务归属（且必须是项目卡）；只给项目：任务留空也行
         let r1 = run(&conn, "/v", "", &t.id, "把读取路径迁移到增量索引").unwrap();
         assert_eq!(r1.project_id, p.id);
         assert_eq!(r1.task_id, t.id);
         assert_eq!((r1.state.as_str(), r1.runtime.as_str()), ("created", "pi"));
         let r2 = run(&conn, "/v", &p.id, "", "整理文档结构").unwrap();
         assert!(r2.task_id.is_empty());
-        assert!(has_event(&conn, &p.id, "created"), "发起运行写 activity");
-        // goal 摘要进 payload（时间线新的在前：取最早一条 run 活动 = r1 的发起）
-        let activity = crate::projects::activity_page(&conn, &p.id, 200, 0).unwrap();
-        let created = activity.iter().rev().find(|a| a.kind == "run").unwrap();
-        assert_eq!(created.payload["title"], "把读取路径迁移到增量索引");
         assert_eq!(list_runs(&conn, "/v", None, None).unwrap().len(), 2);
         assert_eq!(list_runs(&conn, "/v", Some(p.id.clone()), None).unwrap().len(), 2);
         assert_eq!(list_runs(&conn, "/v", Some(p.id.clone()), Some(r1.task_id.clone())).unwrap().len(), 1);
@@ -1442,9 +1484,8 @@ mod tests {
         let repo = dir.join("repo");
         std::fs::create_dir_all(&repo).unwrap();
         let conn = mem();
-        let with_repo = project(&conn, "/v", "有仓库").unwrap();
+        let with_repo = project_opts(&conn, "/v", "有仓库", &repo.to_string_lossy(), &[]).unwrap();
         let no_repo = project(&conn, "/v", "无仓库").unwrap();
-        crate::projects::patch_project(&conn, "/v", &with_repo.id, crate::projects::ProjectPatch { repo_path: Some(repo.to_string_lossy().into_owned()), ..Default::default() }).unwrap();
 
         // 未关联仓库：PRD §3 文案，停在 waiting_approval
         let r = create_run(&conn, "/v", &no_repo.id, "", "修 bug", "claude").unwrap();
@@ -1497,11 +1538,8 @@ mod tests {
         std::fs::write(&hello, "你好").unwrap();
         let app = App::new();
         app.grant(&root);
-        let p = app.db().with(&root, |c| project(c, &root, "仓库项目")).unwrap();
-        app.db()
-            .with(&root, |c| crate::projects::patch_project(c, &root, &p.id, crate::projects::ProjectPatch { repo_path: Some(repo.to_string_lossy().into_owned()), ..Default::default() }))
-            .unwrap();
-        let t = app.db().with(&root, |c| task(c, &root, &p.id, "建 hello")).unwrap();
+        let p = app.db().with(&root, |c| project_opts(c, &root, "仓库项目", &repo.to_string_lossy(), &[])).unwrap();
+        let t = app.db().with(&root, |c| task(c, &root, &p, "建 hello")).unwrap();
 
         let mk_run = |goal: &str| -> RunView {
             let r = app.db().with(&root, |c| create_run(c, &root, &p.id, &t.id, goal, "claude")).unwrap();
@@ -1556,7 +1594,6 @@ mod tests {
         assert!(artifacts.iter().any(|a| a.kind == "code" && a.title == "hello.md"), "{artifacts:?}");
         assert!(artifacts.iter().any(|a| a.kind == "md"), "{artifacts:?}");
         assert!(v.steps.iter().any(|s| s.kind == "deliver" && s.label == "文件变更登记"), "{:?}", v.steps);
-        assert!(has_event_of(&app, &root, &p.id, "delivered"));
 
         // 无文件变更的兜底：只有产出 md 一条（PRD 验收 4）
         let bare = mk_run("纯产出目标");
@@ -1651,7 +1688,7 @@ mod tests {
         let app = App::new();
         app.grant(&root);
         let p = app.db().with(&root, |c| project(c, &root, "索引重构")).unwrap();
-        let t = app.db().with(&root, |c| task(c, &root, &p.id, "迁移读取路径")).unwrap();
+        let t = app.db().with(&root, |c| task(c, &root, &p, "迁移读取路径")).unwrap();
         let r = app.db().with(&root, |c| run(c, &root, &p.id, &t.id, "迁移读取路径")).unwrap();
 
         // created 不能直接收计划（必须先落 planning）
@@ -1673,7 +1710,6 @@ mod tests {
         assert_eq!(v.context_refs.len(), 2);
         assert_eq!(v.context_refs[1].kind, "memory");
         assert!(v.steps.iter().any(|s| s.kind == "plan"), "计划步骤留痕");
-        assert!(has_event_of(&app, &root, &p.id, "planned"), "planned 写 activity");
 
         // 不可解析的产出 → failed + error 落库
         let r2 = app.db().with(&root, |c| run(c, &root, &p.id, &t.id, "第二个目标")).unwrap();
@@ -1686,7 +1722,6 @@ mod tests {
         assert!(e.contains("无法解析"), "{e}");
         let failed = app.db().with_read(&root, |c| get_run(c, &r2.id)).unwrap().unwrap();
         assert_eq!((failed.state.as_str(), failed.error.as_str()), ("failed", e.as_str()));
-        assert!(has_event_of(&app, &root, &p.id, "failed"));
     }
 
     /// ChatReview PRD（follow-up Run）：发起时预置的批注引用（kind='annotation'）在规划期重建 refs 后
@@ -1698,7 +1733,7 @@ mod tests {
         let app = App::new();
         app.grant(&root);
         let p = app.db().with(&root, |c| project(c, &root, "批注项目")).unwrap();
-        let t = app.db().with(&root, |c| task(c, &root, &p.id, "批注任务")).unwrap();
+        let t = app.db().with(&root, |c| task(c, &root, &p, "批注任务")).unwrap();
         let r = app.db().with(&root, |c| {
             let v = run(c, &root, &p.id, &t.id, "按批注修改").unwrap();
             c.execute(
@@ -1733,18 +1768,8 @@ mod tests {
         std::fs::write(dir.join("pages/增量索引原理.md"), "# 增量索引原理\n\n只重算变化的文件。\n").unwrap();
         let app = App::new();
         app.grant(&root);
-        let p = app.db().with(&root, |c| project(c, &root, "索引重构")).unwrap();
-        app.db()
-            .with(&root, |c| create_task(c, &root, &p.id, "迁移读取路径", "把读取路径切到增量", "high", "", ""))
-            .unwrap();
-        app.db()
-            .with(&root, |c| crate::projects::link_doc(c, std::path::Path::new(&root), &root, &p.id, "pages/增量索引原理.md").map(|_| ()))
-            .unwrap();
-        let t = app
-            .db()
-            .with_read(&root, |c| crate::projects::list_tasks(c, &root, Some(p.id.clone()), None, None, None))
-            .unwrap()
-            .remove(0);
+        let p = app.db().with(&root, |c| project_opts(c, &root, "索引重构", "", &["pages/增量索引原理.md"])).unwrap();
+        let t = app.db().with(&root, |c| task(c, &root, &p, "迁移读取路径")).unwrap();
         let r = app.db().with(&root, |c| run(c, &root, &p.id, &t.id, "迁移读取路径到增量索引")).unwrap();
 
         let (_, prompt, refs) = plan_context(&app, &root, &r.id).unwrap();
@@ -1772,7 +1797,7 @@ mod tests {
         let app = App::new();
         app.grant(&root);
         let p = app.db().with(&root, |c| project(c, &root, "索引重构")).unwrap();
-        let t = app.db().with(&root, |c| task(c, &root, &p.id, "迁移读取路径")).unwrap();
+        let t = app.db().with(&root, |c| task(c, &root, &p, "迁移读取路径")).unwrap();
         let r = app.db().with(&root, |c| run(c, &root, &p.id, &t.id, "迁移读取路径")).unwrap();
 
         // 未到确认闸门不能确认
@@ -1792,7 +1817,6 @@ mod tests {
         let v = app.db().with(&root, |c| approve_plan(c, &root, &r.id, Some(edited))).unwrap();
         assert_eq!(v.state, "running");
         assert_eq!(v.plan.unwrap().goal, "改过的目标");
-        assert!(has_event_of(&app, &root, &p.id, "approved"));
 
         // 步骤增量回写：running 收 tool 步骤；verifying 收尾并回写 output 与 token 数
         let tool_step = |label: &str| Step { ts: now_secs(), kind: "tool".into(), label: label.into(), detail: "d".into(), ok: true };
@@ -1825,7 +1849,6 @@ mod tests {
             })
             .unwrap();
         assert_eq!((v.state.as_str(), v.output_text.as_str(), v.tokens_in, v.tokens_out), ("verifying", "执行完成", 120, 45));
-        assert!(has_event_of(&app, &root, &p.id, "executed"));
         // verifying 之后步骤照常收（deliver 自己也要记一步）
         app.db()
             .with(&root, |c| patch_run(c, &root, &r.id, RunPatch { append_steps: Some(vec![tool_step("mcp/write")]), ..Default::default() }))
@@ -1843,7 +1866,6 @@ mod tests {
         assert_eq!(artifacts.len(), 1);
         assert_eq!((artifacts[0].kind.as_str(), artifacts[0].task_id.as_str()), ("md", t.id.as_str()));
         assert!(dir.join("pages/迁移读取路径成果.md").exists(), "成果 md 落盘");
-        assert!(has_event_of(&app, &root, &p.id, "delivered"));
 
         // 反馈：waiting_review → completed；review 原样落库
         let v = app
@@ -1852,7 +1874,6 @@ mod tests {
             .unwrap();
         assert_eq!(v.state, "completed");
         assert_eq!(v.review["rating"], "good");
-        assert!(has_event_of(&app, &root, &p.id, "reviewed"));
         // 终态之后：不能取消、不能重复提交
         assert!(app.db().with(&root, |c| cancel_run(c, &root, &r.id)).is_err());
         assert!(app.db().with(&root, |c| submit_review(c, &root, &r.id, serde_json::json!({}))).is_err());
@@ -1901,8 +1922,6 @@ mod tests {
         let on_disk = std::fs::read_to_string(dir.join(&m.body_path)).unwrap();
         assert!(on_disk.contains("# 经验：经验甲") && on_disk.contains("## 问题"), "经验 md 落盘：{on_disk}");
         assert!(app.db().with_read(&root, |c| get_run(c, &r.id)).unwrap().unwrap().state == "learned");
-        assert!(has_event_of(&app, &root, &p.id, "memory_confirmed"));
-        assert!(has_event_of(&app, &root, &p.id, "learned"));
 
         // 终态不可再确认
         let again = vec![MemoryDraft { kind: String::new(), title: "经验乙".into(), body: "乙".into(), tags: Vec::new() }];
@@ -1924,7 +1943,6 @@ mod tests {
         assert!((confirmed[0].confidence - 0.6).abs() < 1e-9, "confidence 0.5 → 0.6");
         assert_eq!(app.db().with_read(&root, |c| list_memories(c, &root, None)).unwrap().len(), 1, "仍是单行");
         assert_eq!(std::fs::read_dir(dir.join("pages")).unwrap().count(), 1, "没有写重复 md");
-        assert!(has_event_of(&app, &root, &p.id, "memory_reinforced"));
 
         // run_list / memory_list 按 run 过滤；清单里只有已确认的
         assert_eq!(app.db().with_read(&root, |c| list_memories(c, &root, Some(r.id.clone()))).unwrap().len(), 1);
@@ -1965,7 +1983,6 @@ mod tests {
         }
         assert_eq!(find("运行丁").state, "waiting_approval", "待确认的运行跨重启保留（计划已持久化）");
         assert_eq!(find("运行戊").state, "completed", "终态不动");
-        assert!(has_event(&conn, &p.id, "interrupted"), "清扫逐行写活动");
         // 幂等
         assert_eq!(sweep_runs(&conn, "/v").unwrap(), 0);
     }
