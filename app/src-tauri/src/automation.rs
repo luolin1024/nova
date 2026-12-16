@@ -10,7 +10,8 @@
 //!
 //! 节点复用既有管线：ai_analysis / knowledge_search 走 `crate::ai` 的 complete_once / retrieve_hits
 //! （openai/anthropic 双协议自适配零新代码）；agent_execute 调 Orchestrator create_run→approve→
-//! execute_claude 既有链；create_task / update_task 写 projects.rs 既有表；save_knowledge 沿
+//! execute_claude 既有链；create_task / update_task 走 projects.rs 项目卡勾选行（md 唯一事实源）；save_knowledge 沿
+
 //! research save_report 落盘语义。human_approval 挂起等待，复用确认闸门语义（批准走 next，
 //! 驳回走 next_false，无驳回分支则取消运行）。
 //! T-58 前半：loop_each 循环节点（items 逐项跑 steps 子步骤，`$item` 引用当前项）与 parallel

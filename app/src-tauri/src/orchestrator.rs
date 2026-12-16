@@ -12,8 +12,9 @@
 //!
 //! 拆分同 projects.rs / research.rs：核心函数只吃 `&Connection`（单测直用内存库），需要 App 的
 //! 三个例外（run_plan / run_deliver / run_confirm_memory 的落盘与 AI 依赖）显式收 `&App`；
-//! Tauri 命令统一 authorize_root + state::blocking；状态变更写 project_activity（kind='run'），
-//! 前端零自行维护。
+//! Tauri 命令统一 authorize_root + state::blocking；状态变更沿项目卡 md `## 记录` 节落盘
+//! （md 唯一事实源，T-162 后五表已收缩），前端零自行维护。
+
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};

@@ -785,14 +785,6 @@ export interface HomeOverview {
   recent_artifacts: ArtifactView[]
 }
 
-export interface TaskFilter {
-  /** undefined = 全部；'' = 我的任务（未归属）；项目 id = 该项目 */
-  project_id?: string
-  status?: TaskStatus
-  due_from?: string
-  due_to?: string
-}
-
 // ---------- Automation MVP（PRD docs/prd/2026-12-07-Automation-MVP-PRD.md；与 automation.rs 的 serde 结构一一对应） ----------
 
 export type WorkflowTriggerKind = 'manual' | 'event' | 'schedule' | 'file' | 'webhook'

@@ -295,6 +295,8 @@ CREATE INDEX idx_activity_project ON project_activity(project_id, created_at);
 /// Plan 不独立建表（plan_json 挂 agent_runs，任务书 Plan 字段全含）；artifacts / memories 都是
 /// 「知识库 md 文件为事实源 + 登记行」——不建第二事实源。状态变更由 orchestrator.rs 写
 /// project_activity（kind='run'）。结构与 §F 字段表一致，JSON 列默认空。
+/// 【历史遗留】T-162 五表收缩后此表只读：仅在存量导出（projects::migrate_legacy）中读取，不再写入。
+
 const MIGRATION_V14: &str = r#"
 CREATE TABLE agent_runs (
   id TEXT PRIMARY KEY,

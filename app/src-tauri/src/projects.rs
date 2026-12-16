@@ -1025,16 +1025,19 @@ pub fn migrate_legacy(app: &App, root: &str, config: &crate::settings::AppSettin
     Ok(true)
 }
 
-/// 五表收缩（PRD §6：0 张项目专表）。只在导出全部成功后调用
+/// 五表收缩（PRD §6：0 张项目专表）。只在导出全部成功后调用。
+/// 事务包裹（RvW7 P2-④）：五表要么全删要么全留，杜绝中途失败留半删残表
 fn drop_legacy_tables(conn: &Connection) -> Res<()> {
-    conn.execute_batch(
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute_batch(
         "DROP TABLE IF EXISTS projects;
          DROP TABLE IF EXISTS tasks;
          DROP TABLE IF EXISTS task_deps;
          DROP TABLE IF EXISTS project_docs;
          DROP TABLE IF EXISTS project_activity;",
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
 }
 
 // ---------- Tauri 命令 ----------
@@ -1478,9 +1481,35 @@ mod tests {
         assert_eq!(left2, 0);
     }
 
+    /// AC6 硬失败断言（RvW7 P2-③）：导出目标不可写（projects 路径被同名文件挡住建不了目录）
+    /// → Err 带「导出失败/重试」归因，五表原样保留可重试
+    #[test]
+    fn legacy_export_hard_failure_keeps_tables() {
+        use crate::settings::AppSettings;
+        let dir = crate::util::test_dir("proj-t162-ac6-hardfail");
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        seed_legacy_project(&app, &root, "pj-1", "硬失败", "active", "high");
+        std::fs::write(dir.join("projects"), "占位：同名文件挡住目录创建").unwrap();
+        let err = migrate_legacy(&app, &root, &AppSettings::default()).unwrap_err();
+        assert!(err.contains("导出失败") && err.contains("重试"), "硬失败归因：{err}");
+        let left: i64 = app
+            .db()
+            .with_read(&root, |c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('projects','tasks','task_deps','project_docs','project_activity')",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(left, 5, "硬失败五表原样保留：{left}");
+    }
+
     /// 半成品重试幂等：上次导出中断留下的同名卡（含迁移标记）→ 覆盖重写而不是再开后缀
     #[test]
     fn migration_retry_overwrites_own_partial_output() {
+
         let dir = crate::util::test_dir("proj-t162-ac6-retry");
         let root = dir.to_string_lossy().into_owned();
         let app = app();
