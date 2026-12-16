@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { backend, type NoteMeta, type TodoItem } from '../lib/backend'
+import { backend, onVaultEvent, type NoteMeta, type TodoItem } from '../lib/backend'
 import { flipCheckline, isIllegalPath, isSourceMissing, recurrenceLabel, weeklyDays, weeklyRule } from '../lib/todos'
 import { addDays, dueReminderText, today, weekDays } from '../lib/projects'
 import { cls, setTodosFilter, setTodosViewMode, toast, useStore, type TodosFilter, type TodosViewMode } from '../lib/store'
@@ -267,6 +267,23 @@ export function TodosView({ root, metas, onJump }: Props) {
   useEffect(() => {
     const iv = setInterval(() => void reload(root), 60_000)
     return () => clearInterval(iv)
+  }, [root])
+
+  // T-142 缺陷 A：索引/对账在提交了 todos 行变更后发 todos-changed（事件晚于提交）→ 这里再
+  // refetch 一次。外删源等后台收敛不再等 60s 轮询；不依赖 fs-changed 与提交的到达顺序
+  useEffect(() => {
+    let disposed = false
+    let unlisten: (() => void) | null = null
+    void onVaultEvent('todos-changed', p => {
+      if (p.root === root) void reload(root)
+    }).then(u => {
+      if (disposed) u()
+      else unlisten = u
+    })
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
   }, [root])
 
   useDueReminders(items)

@@ -528,7 +528,14 @@ export type AiEvent =
   | { type: 'notice'; message: string }
   | { type: 'error'; message: string }
 
-export type VaultEventName = 'vault-index-progress' | 'vault-index-done' | 'vault-fs-changed' | 'vault-scan-done' | 'ai-index-progress' | 'ai-index-error'
+export type VaultEventName =
+  | 'vault-index-progress'
+  | 'vault-index-done'
+  | 'vault-fs-changed'
+  | 'vault-scan-done'
+  | 'ai-index-progress'
+  | 'ai-index-error'
+  | /** 索引/对账提交了 todos 行变更（T-142 缺陷 A）：任务清单据此在数据变更后再 refetch */ 'todos-changed'
 
 export interface VaultEventPayload {
   root: string

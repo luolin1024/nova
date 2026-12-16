@@ -49,6 +49,21 @@ test('snakeKey: 顶层参数键 camel → snake（嵌套由各自 serde 管）',
   assert.equal(snakeKey('citeTitles'), 'cite_titles')
 })
 
+test('T-142 缺陷 B：ai_create_todo_authed 的 note_path 键原样过线（snake 直通）；camel 形态也归一为 note_path', () => {
+  // dispatch todo_create 读 p.get("note_path")：线格式丢/改键 = 指定文档静默落当日日志（丢参即红）
+  const line = serializeRequest(1, 'ai_create_todo_authed', {
+    root: '/v',
+    text: '绑定待办己',
+    due: '',
+    note_path: 'pages/指定文档.md',
+    source: 'ai',
+  })
+  const params = JSON.parse(line).params
+  assert.equal(params.note_path, 'pages/指定文档.md')
+  const camel = JSON.parse(serializeRequest(2, 'ai_create_todo_authed', { notePath: 'pages/x.md' })).params
+  assert.equal(camel.note_path, 'pages/x.md', 'camelCase 键经壳归一后同样命中 dispatch 的读取键')
+})
+
 test('resolveMethod: 壳零翻译（*_authed 别名已下沉 dispatch.rs 注册表）', () => {
   assert.equal(resolveMethod('ai_stream_authed'), 'ai_stream_authed')
   assert.equal(resolveMethod('ai_search_notes_authed'), 'ai_search_notes_authed')

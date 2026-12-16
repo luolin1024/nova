@@ -766,7 +766,8 @@ fn rewrite_links_tags(conn: &Connection, id: i64, links: &[(String, String)], ta
     Ok(())
 }
 
-fn upsert(conn: &Connection, p: &Prepared) -> rusqlite::Result<()> {
+/// 返回本轮提交的 todos 影响行数（rewrite_note 的删+增）：run() 汇总后在提交后发 todos-changed
+fn upsert(conn: &Connection, p: &Prepared) -> rusqlite::Result<usize> {
     let at = p.mtime / 1000;
     let id: Option<i64> = conn
         .query_row("SELECT id FROM notes WHERE path=?1", [&p.rel], |r| r.get(0))
@@ -797,16 +798,17 @@ fn upsert(conn: &Connection, p: &Prepared) -> rusqlite::Result<()> {
     tf_replace(conn, id, old.as_ref().map(|(t, ti)| (t.as_str(), ti.as_str())), &p.tokens, &p.title)?;
     rewrite_links_tags(conn, id, &p.links, &p.tags)?;
     // 任务清单（PRD §0.6）：勾选行整行重写（只动 source='note'）
-    crate::todo::rewrite_note(conn, &p.rel, &p.todos)?;
+    let todos_touched = crate::todo::rewrite_note(conn, &p.rel, &p.todos)?;
     // S7②：登记「待切片」。AI 侧只处理这份待办，不再每次检索全库扫正文
     conn.execute("INSERT INTO chunk_pending (doc_path) VALUES (?1) ON CONFLICT (doc_path) DO NOTHING", [&p.rel])?;
-    Ok(())
+    Ok(todos_touched)
 }
 
 /// 删除一个笔记行及其 FTS 行（links 入链由外键 `ON DELETE SET NULL` 退回待解析，
 /// 出链随 `src_note` 级联删除）；AI 衍生表由它们的主人清理（S1）。
 /// 删除牵动的目标集就地增量重解（容量门①）：退回 NULL 的入链当场转正给重名接替者。
-fn remove(conn: &Connection, rel: &str) -> rusqlite::Result<()> {
+/// 返回清掉的 note 待办行数：run() 汇总后在提交后发 todos-changed（T-142 缺陷 A）
+fn remove(conn: &Connection, rel: &str) -> rusqlite::Result<usize> {
     let targets = removed_targets(conn, rel, false)?;
     let gone: Option<(i64, String, String)> = conn
         .query_row("SELECT id, tokens, title FROM notes WHERE path=?1", [rel], |r| {
@@ -820,9 +822,10 @@ fn remove(conn: &Connection, rel: &str) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM notes WHERE path=?1", [rel])?;
     // 源删则任务删（T-142）：外部删除（watcher stale / 幽灵对账）的 note 待办随行清理；
     // 应用内 trash/permanent 在 vault 层显式调 todo::forget（与这里同一条路）
-    crate::todo::forget(conn, rel, false)?;
+    let forgotten = crate::todo::forget(conn, rel, false)?;
     crate::ai::store::forget_document(conn, rel)?;
-    resolve_targets(conn, &targets)
+    resolve_targets(conn, &targets)?;
+    Ok(forgotten)
 }
 
 /// 一轮删除牵动的目标集（删前取、删后由 `resolve_targets` 重解）：
@@ -848,7 +851,7 @@ fn removed_targets(conn: &Connection, rel: &str, is_dir: bool) -> rusqlite::Resu
 }
 
 /// 删除一个路径下的全部笔记行：文件删自身，目录删其下所有笔记（悬空集增量重解同 [`remove`]）
-pub fn remove_tree(conn: &Connection, rel: &str, is_dir: bool) -> rusqlite::Result<()> {
+pub fn remove_tree(conn: &Connection, rel: &str, is_dir: bool) -> rusqlite::Result<usize> {
     if !is_dir {
         return remove(conn, rel);
     }
@@ -867,9 +870,10 @@ pub fn remove_tree(conn: &Connection, rel: &str, is_dir: bool) -> rusqlite::Resu
     }
     conn.execute("DELETE FROM notes WHERE substr(path, 1, length(?1)) = ?1", [&prefix])?;
     // 同 remove()：目录删除同样源删则任务删（T-142）
-    crate::todo::forget(conn, rel, true)?;
+    let forgotten = crate::todo::forget(conn, rel, true)?;
     crate::ai::store::forget_tree(conn, &prefix)?;
-    resolve_targets(conn, &targets)
+    resolve_targets(conn, &targets)?;
+    Ok(forgotten)
 }
 
 /// 改名 / 移动（notes 表的主人，S1）：只改路径，id 不变——FTS 行与链接都按 id 引用，不用动。
@@ -1060,12 +1064,21 @@ pub fn run(app: &App, root: &str, changed: &[Scanned], stale: &[String], generat
     let total = changed.len();
     let mut done = 0;
     let mut skipped = 0;
+    // T-142 缺陷 A：汇总本轮提交的 todos 行变更（rewrite/forget），提交后发一次 todos-changed——
+    // UI 据此在数据变更后再 refetch，不依赖 fs-changed 与提交的到达顺序（此前只有 60s 轮询兜底）
+    let mut todos_touched = 0usize;
+    let emit_todos = |app: &App, root: &str, touched: usize| {
+        if touched > 0 {
+            app.emit_value("todos-changed", serde_json::json!({ "root": root }));
+        }
+    };
     let superseded = || generation.is_some_and(|g| app.index_gen() != g);
     let incremental = changed.len() <= RESOLVE_INCREMENTAL_LIMIT;
     let mut targets: HashSet<String> = HashSet::new();
     for batch in changed.chunks(BATCH) {
         if superseded() {
             finish_targets(app, root, &targets)?;
+            emit_todos(app, root, todos_touched);
             return Ok(());
         }
         let prepared = par_map(batch.len(), |i: usize| prepare(app.tokenizer(), &batch[i]));
@@ -1074,7 +1087,7 @@ pub fn run(app: &App, root: &str, changed: &[Scanned], stale: &[String], generat
         app.db().with(root, |c| {
             let tx = c.unchecked_transaction()?;
             for p in prepared.into_iter().flatten() {
-                upsert(&tx, &p)?;
+                todos_touched += upsert(&tx, &p)?;
                 if incremental {
                     // 本轮牵动的目标：笔记自身身份（别人的悬空链接由此转正）+ 新链接目标（新增悬空）
                     for form in identity_targets(&p.rel, &p.title, &p.h1) {
@@ -1094,13 +1107,14 @@ pub fn run(app: &App, root: &str, changed: &[Scanned], stale: &[String], generat
     }
     if superseded() {
         finish_targets(app, root, &targets)?;
+        emit_todos(app, root, todos_touched);
         return Ok(());
     }
     app.notify_skipped_files(root, skipped);
     app.db().with(root, |c| {
         let tx = c.unchecked_transaction()?;
         for rel in stale {
-            remove(&tx, rel)?; // 删除自洽：入链退回与重名接替由 remove 内的增量重解处理
+            todos_touched += remove(&tx, rel)?; // 删除自洽：入链退回与重名接替由 remove 内的增量重解处理
         }
         if incremental {
             resolve_targets(&tx, &targets)?;
@@ -1108,7 +1122,9 @@ pub fn run(app: &App, root: &str, changed: &[Scanned], stale: &[String], generat
             resolve_links(&tx)?;
         }
         tx.commit()
-    })
+    })?;
+    emit_todos(app, root, todos_touched);
+    Ok(())
 }
 
 /// 被新一代任务取代时的半程收尾：把已提交批次牵动的目标解析掉再退出。
@@ -1218,6 +1234,51 @@ mod tests {
         crate::todo::rewrite_note(&conn, "a.md", &[(2, "任务甲".into(), false, "".into())]).unwrap();
         remove_tree(&conn, "a.md", false).unwrap();
         assert_eq!(count().unwrap(), 0, "remove_tree 同语义删行");
+    }
+
+    /// T-142 缺陷 A 回归：扫描聚合（run）提交了 todos 行变更后必须发 todos-changed——
+    /// UI 在数据变更后再 refetch 的唯一依据（此前只有 60s 轮询兜底，外删源的行滞留清单）；
+    /// 零 todos 变更的轮不发射（保存无关笔记不惊扰清单）
+    #[test]
+    fn run_emits_todos_changed_after_commit() {
+        let dir = crate::util::test_dir("index-todos-changed");
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        app.grant(&root);
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let sink_seen = seen.clone();
+        app.set_event_sink(std::sync::Arc::new(move |name: &str, payload: &serde_json::Value| {
+            if name == "todos-changed" {
+                sink_seen.lock().unwrap().push(payload.clone());
+            }
+        }));
+
+        // 前置：带勾选行的笔记随扫描落库（rewrite 影响行数 > 0 → 提交后发一次）
+        std::fs::write(dir.join("a.md"), "# 甲\n\n- [ ] 任务甲\n").unwrap();
+        let scanned = stat(&dir, "a.md").unwrap();
+        run(&app, &root, &[scanned], &[], None).unwrap();
+        let count = |note_path: &str| -> i64 {
+            app.db()
+                .with(&root, |c| -> rusqlite::Result<i64> {
+                    c.query_row("SELECT COUNT(*) FROM todos WHERE note_path=?1 AND source='note'", [note_path], |r| r.get(0))
+                })
+                .unwrap()
+        };
+        assert_eq!(count("a.md"), 1, "前置：勾选任务落库");
+        assert_eq!(seen.lock().unwrap().len(), 1, "rewrite 提交后发 todos-changed");
+        assert_eq!(seen.lock().unwrap()[0]["root"], root, "payload 带 root（前端同库过滤）");
+
+        // 缺陷场景：外删源 → run(stale) 提交删行 → 再发一次（数据层已正确，事件补 UI 保鲜）
+        std::fs::remove_file(dir.join("a.md")).unwrap();
+        run(&app, &root, &[], &["a.md".into()], None).unwrap();
+        assert_eq!(count("a.md"), 0, "源删则任务删（数据层，既有行为）");
+        assert_eq!(seen.lock().unwrap().len(), 2, "删行提交后再发一次 todos-changed");
+
+        // 无 todos 变更的轮（普通笔记索引）不发
+        std::fs::write(dir.join("b.md"), "# 乙\n\n正文无勾选\n").unwrap();
+        let scanned = stat(&dir, "b.md").unwrap();
+        run(&app, &root, &[scanned], &[], None).unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 2, "零 todos 变更不发事件");
     }
 
     #[test]

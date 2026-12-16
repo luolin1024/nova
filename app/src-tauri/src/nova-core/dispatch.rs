@@ -4227,6 +4227,33 @@ mod tests {
         );
     }
 
+    /// T-142 缺陷 B 回归：ai_create_todo_authed 的 note_path 参数经 dispatch 参数解析直通 DB——
+    /// 丢参即红（此前单测只测 todo::create_bound 直调与无 note_path 的别名建待办，参数解析层没盖住）
+    #[test]
+    fn todo_create_note_path_survives_dispatch_to_db() {
+        let dir = temp_dir("todo-note-path-rig");
+        let app = build_vault(&dir);
+        let home = temp_dir("todo-note-path-rig-home");
+        let root = root_of(&dir);
+        let response = call(
+            &app,
+            &home,
+            "ai_create_todo_authed",
+            json!({ "root": root, "text": "绑定待办己", "due": "", "source": "ai", "note_path": "pages/指定文档.md" }),
+        );
+        assert!(response["ok"].as_bool().unwrap(), "{:?}", response["err"]);
+        let response = call(&app, &home, "todo_list", json!({ "root": root }));
+        let row = response["result"]
+            .as_array()
+            .unwrap()
+            .into_iter()
+            .find(|t| t["text"] == "绑定待办己")
+            .unwrap()
+            .clone();
+        assert_eq!(row["note_path"], "pages/指定文档.md", "note_path 丢参即红：绑定指定文档");
+        assert_eq!(row["source"], "note", "绑定来源文档 = note 行（源删则任务删由此成立）");
+    }
+
     #[test]
     fn relay_rejects_non_allowlisted_path_without_network() {
         let dir = temp_dir("relay-rig");

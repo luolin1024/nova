@@ -8,6 +8,7 @@ import type { AssistantMessage, AssistantMessageEvent, Model, TranscriptContext,
 import { Agent } from '@earendil-works/pi-agent-core'
 import {
   bridgeTools,
+  chat,
   clip,
   historyToTranscript,
   trimHistory,
@@ -370,6 +371,104 @@ test('relayRuntime 装配 anthropic：模型元数据带协议，streamFn 可用
   assert.equal(typeof runtime.streamFn, 'function')
   const openai = relayRuntime('qwen', 'http://localhost:11434/v1', 'openai', { error: null })
   assert.equal(openai.model.api, 'openai-completions')
+})
+
+// ---------- T-142 缺陷 B 回归：create_todo 的 note_path 全链路（丢参即红） ----------
+
+/** 真 chat() 链路打桩：__TAURI_INTERNALS__.invoke 收到的参数对象与壳 serializeRequest 处理的是同一个 */
+function tauriStub(handlers: (cmd: string, args: Record<string, unknown>) => unknown | Promise<unknown>) {
+  const calls: { cmd: string; args: Record<string, unknown> }[] = []
+  const g = globalThis as unknown as { window?: unknown }
+  const prev = g.window
+  g.window = {
+    __TAURI_INTERNALS__: {
+      invoke(cmd: string, args: Record<string, unknown>) {
+        calls.push({ cmd, args: structuredClone(args) })
+        return Promise.resolve(handlers(cmd, args))
+      },
+      transformCallback() {
+        return 0
+      },
+      unregisterCallback() {},
+    },
+  }
+  return {
+    calls,
+    restore() {
+      g.window = prev
+    },
+  }
+}
+
+const sse = (events: object[]) => events.map(e => `data: ${JSON.stringify(e)}`).join('\n\n') + '\n\n[DONE]\n\n'
+const TOOL_SSE = sse([
+  { choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'nova__create_todo', arguments: '{"text":"绑定待办己","due":"","note_path":"pages/指定文档.md"}' } }] } }] },
+  { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] },
+])
+const ANSWER_SSE = sse([
+  { choices: [{ index: 0, delta: { role: 'assistant', content: '已创建待办。' } }] },
+  { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+])
+const TODO_TOOL: ChatToolBridge = {
+  server: 'nova',
+  name: 'create_todo',
+  description: 'd',
+  parameters: { type: 'object', properties: { text: { type: 'string' }, due: { type: 'string' }, note_path: { type: 'string' } }, required: ['text'] },
+}
+
+test('缺陷 B 回归：create_todo 的 note_path 从模型工具调用直通 ai_create_todo_authed 参数（任意层丢参即红）', async () => {
+  let relayRound = 0
+  const stub = tauriStub((cmd, args) => {
+    if (cmd === 'ai_chat_prepare_authed') {
+      return { hits: [], notices: [], max_tool_rounds: 5, system_prompt: 'sys', user_content: '把待办加到 pages/指定文档.md 里', tools: [TODO_TOOL] }
+    }
+    if (cmd === 'ai_relay') {
+      // 中继管道按 ai_relay 的 Channel 回调推 SSE（真壳同形状：status → chunk* → end）。
+      // 同步推：relayFetch 在构造 ReadableStream 的 start 回调里就设好 onmessage，早于 invoke
+      const round = relayRound++
+      const onmessage = 'onEvent' in args && args.onEvent !== null && typeof args.onEvent === 'object' && 'onmessage' in args.onEvent
+        ? (args.onEvent as unknown as { onmessage?: (e: unknown) => void }).onmessage
+        : undefined
+      onmessage?.({ type: 'status', status: 200, content_type: 'text/event-stream', error: null })
+      onmessage?.({ type: 'chunk', data: round === 0 ? TOOL_SSE : ANSWER_SSE })
+      onmessage?.({ type: 'end' })
+      return null
+    }
+    if (cmd === 'ai_create_todo_authed') {
+      return { id: 1, note_path: typeof args.note_path === 'string' ? args.note_path : '', line: 0, text: typeof args.text === 'string' ? args.text : '', done: false, source: 'note', due: '', recurrence: '', important: false, urgent: false }
+    }
+    if (cmd === 'ai_chat_save_authed') return 1
+    throw new Error(`unexpected invoke: ${cmd}`)
+  })
+  try {
+    await chat({
+      root: '/v',
+      question: '把待办加到 pages/指定文档.md 里：绑定待办己',
+      history: [],
+      conversationId: null,
+      citeContext: null,
+      skillId: null,
+      citeTitles: [],
+      onEvent: () => {},
+      runKey: 0,
+      chatModel: 'mock-chat',
+      baseUrl: 'http://127.0.0.1:9/v1',
+      protocol: 'openai',
+      thinking: 'off',
+    })
+  } finally {
+    stub.restore()
+  }
+  const create = stub.calls.find(c => c.cmd === 'ai_create_todo_authed')
+  assert.ok(create, '工具环走到了 ai_create_todo_authed：' + JSON.stringify(stub.calls.map(c => c.cmd)))
+  const notePath = typeof create?.args.note_path === 'string' ? create.args.note_path : undefined
+  assert.equal(
+    notePath,
+    'pages/指定文档.md',
+    'note_path 丢参即红（此前 nova 分支只转发 text/due，指定文档静默落当日日志）',
+  )
+  const source = typeof create?.args.source === 'string' ? create.args.source : undefined
+  assert.equal(source, 'ai', 'source=ai 走绑定链')
 })
 
 test('trimHistory（条 14）：ctx_limit 超限裁旧留新，至少保留最新一条，0 = 不裁剪', () => {

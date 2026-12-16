@@ -246,7 +246,7 @@ pub fn sync(app: &App, root: &str) -> Res<SyncDelta> {
     let disk: HashSet<String> = plan.disk.iter().cloned().collect();
     let IncPlan { entries, refreshed, from_snapshot, .. } = plan;
     if from_snapshot {
-        snapshot_finalize(app.db(), root, entries, &refreshed, &disk);
+        snapshot_finalize(app, root, entries, &refreshed, &disk);
     } else if let Err(e) = snapshot_write_full(app.db(), root) {
         tracing::warn!("scan-snapshot rebuild {root}: {e}");
     }
@@ -675,7 +675,7 @@ fn finish_in_background(app: &App, root: &str, plan: IncPlan) -> (OpenResult, Op
         // 无事发生的暖开：只做行数对账（外部流程动过库就清幽灵行），一致则零写入返回。
         // 对账的磁盘集现算（异常分支，不占开库关键路径）
         if row_count != entries.len() {
-            snapshot_finalize(app.db(), root, entries, &[], &disk_set(root));
+            snapshot_finalize(app, root, entries, &[], &disk_set(root));
         }
         index::spawn_backlog_resolve(app, root);
         prewarm_graph(app, &root);
@@ -706,7 +706,7 @@ fn finish_in_background(app: &App, root: &str, plan: IncPlan) -> (OpenResult, Op
             }
             index::spawn_backlog_resolve(&app, &root);
             if from_snapshot {
-                snapshot_finalize(&app.db(), &root, entries, &refreshed, &disk_set);
+                snapshot_finalize(&app, &root, entries, &refreshed, &disk_set);
             } else if let Err(e) = snapshot_write_full(app.db(), &root) {
                 tracing::warn!("scan-snapshot rebuild {root}: {e}");
             }
@@ -719,18 +719,19 @@ fn finish_in_background(app: &App, root: &str, plan: IncPlan) -> (OpenResult, Op
 /// 收口（索引任务 join 后 / 同步内联后）：本轮涉及路径按行的最新值重记条目，行数对不上
 /// （外部流程动过库）就清幽灵行再整份按库重建。失败只记日志——快照缺失回落全量，不损语义。
 fn snapshot_finalize(
-    db: &crate::db::Db,
+    app: &App,
     root: &str,
     mut entries: HashMap<String, SnapEntry>,
     refreshed: &[String],
     disk: &HashSet<String>,
 ) {
-    if let Err(e) = snapshot_finalize_inner(db, root, &mut entries, refreshed, disk) {
+    if let Err(e) = snapshot_finalize_inner(app, &app.db(), root, &mut entries, refreshed, disk) {
         tracing::warn!("scan-snapshot finalize {root}: {e}");
     }
 }
 
 fn snapshot_finalize_inner(
+    app: &App,
     db: &crate::db::Db,
     root: &str,
     entries: &mut HashMap<String, SnapEntry>,
@@ -753,7 +754,7 @@ fn snapshot_finalize_inner(
         Ok(stmt.query_row([], |r| r.get::<_, i64>(0))? as usize)
     })?;
     if counted != entries.len() {
-        reconcile_ghost_rows(db, root, disk)?;
+        reconcile_ghost_rows(app, db, root, disk)?;
         return snapshot_write_full(db, root);
     }
     snapshot_write_entries(root, entries)
@@ -761,7 +762,7 @@ fn snapshot_finalize_inner(
 
 /// 对账：磁盘上已不存在的行（外部流程删文件没走应用）清掉——幽灵行会让清单出现打不开的笔记。
 /// 反向漂移（行在、条目没了）由随后的整份重建吸收。
-fn reconcile_ghost_rows(db: &crate::db::Db, root: &str, disk: &HashSet<String>) -> Res<Vec<String>> {
+fn reconcile_ghost_rows(app: &App, db: &crate::db::Db, root: &str, disk: &HashSet<String>) -> Res<Vec<String>> {
     let ghosts: Vec<String> = db
         .with_read(root, |c| -> rusqlite::Result<Vec<String>> {
             let mut stmt = c.prepare("SELECT path FROM notes")?;
@@ -771,13 +772,18 @@ fn reconcile_ghost_rows(db: &crate::db::Db, root: &str, disk: &HashSet<String>) 
         .filter(|p| !disk.contains(p))
         .collect();
     if !ghosts.is_empty() {
+        let mut todos_touched = 0usize;
         db.with(root, |c| -> rusqlite::Result<()> {
             let tx = c.unchecked_transaction()?;
             for p in &ghosts {
-                index::remove_tree(&tx, p, false)?;
+                todos_touched += index::remove_tree(&tx, p, false)?;
             }
             tx.commit()
         })?;
+        // T-142 缺陷 A：对账提交了删行 → 提交后发 todos-changed（UI 在数据变更后再 refetch）
+        if todos_touched > 0 {
+            app.emit_value("todos-changed", serde_json::json!({ "root": root }));
+        }
     }
     Ok(ghosts)
 }
@@ -875,7 +881,7 @@ fn sync_ghost_check(app: &App, root: &str, plan: &IncPlan) {
     if !plan.from_snapshot || plan.row_count == plan.entries.len() {
         return;
     }
-    snapshot_finalize(app.db(), root, plan.entries.clone(), &[], &disk_set(root));
+    snapshot_finalize(app, root, plan.entries.clone(), &[], &disk_set(root));
 }
 
 /// 单层目录子项（懒树分页协议，nova-core dispatch.rs 同合同：树按目录懒加载，一次一层；

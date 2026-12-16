@@ -164,27 +164,29 @@ pub fn extract(masked: &str) -> Vec<(i64, String, bool, String)> {
     out
 }
 
-/// 索引器助手：整行重写某笔记的待办（只动 source='note'，落库独立项不受影响）
-pub fn rewrite_note(conn: &Connection, note_path: &str, items: &[(i64, String, bool, String)]) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM todos WHERE note_path=?1 AND source='note'", [note_path])?;
+/// 索引器助手：整行重写某笔记的待办（只动 source='note'，落库独立项不受影响）。
+/// 返回影响行数（删 + 增）：调用方据此在提交后发 todos-changed（T-142 缺陷 A，UI 保鲜事件）
+pub fn rewrite_note(conn: &Connection, note_path: &str, items: &[(i64, String, bool, String)]) -> rusqlite::Result<usize> {
+    let mut touched = conn.execute("DELETE FROM todos WHERE note_path=?1 AND source='note'", [note_path])?;
     for (line, text, done, due) in items {
-        conn.execute(
+        touched += conn.execute(
             "INSERT INTO todos (note_path, line, text, done, source, due) VALUES (?1, ?2, ?3, ?4, 'note', ?5)",
             params![note_path, line, text, *done as i64, due],
         )?;
     }
-    Ok(())
+    Ok(touched)
 }
 
 /// 删除一个笔记（或目录前缀下所有笔记）的全部待办行：源删则任务删（T-142）。应用内删除
 /// （trash / permanent，明确意图）随主人清理不变；外部删除（watcher stale / 幽灵对账）
-/// 经 index::remove / remove_tree 汇到同一条路；存量悬空行由 V31 迁移一次性收敛
-pub fn forget(conn: &Connection, note_path: &str, is_dir: bool) -> rusqlite::Result<()> {
+/// 经 index::remove / remove_tree 汇到同一条路；存量悬空行由 V31 迁移一次性收敛。
+/// 返回删掉的行数（0 = 该路径没有 note 待办）：调用方据此在提交后发 todos-changed（缺陷 A）
+pub fn forget(conn: &Connection, note_path: &str, is_dir: bool) -> rusqlite::Result<usize> {
     if !is_dir {
-        return conn.execute("DELETE FROM todos WHERE note_path=?1 AND source='note'", [note_path]).map(|_| ());
+        return conn.execute("DELETE FROM todos WHERE note_path=?1 AND source='note'", [note_path]);
     }
     let prefix = format!("{note_path}/");
-    conn.execute("DELETE FROM todos WHERE source='note' AND substr(note_path, 1, length(?1)) = ?1", [&prefix]).map(|_| ())
+    conn.execute("DELETE FROM todos WHERE source='note' AND substr(note_path, 1, length(?1)) = ?1", [&prefix])
 }
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TodoItem> {
