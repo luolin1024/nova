@@ -27,9 +27,9 @@ test('mergeWidgetConfig：hidden 只留已知 id、去重', () => {
   assert.deepEqual(mergeWidgetConfig(d, { hidden: 'x' }), { order: d, hidden: [] })
 })
 
-test('defaultWidgetConfig：7 卡全显，与注册表同序', () => {
+test('defaultWidgetConfig：8 卡全显，与注册表同序', () => {
   const cfg = defaultWidgetConfig()
-  assert.equal(cfg.order.length, 7)
+  assert.equal(cfg.order.length, 8)
   assert.deepEqual(cfg.hidden, [])
   assert.deepEqual(cfg.order, ids)
 })

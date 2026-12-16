@@ -167,6 +167,8 @@ export interface AppSettings {
   theme: 'light' | 'dark' | 'system'
   journal_folder: string
   pages_folder: string
+  /** 项目卡文件夹（T-162 PRD §3.1）：项目卡（<名>.md）存放的库内相对目录；留空/非法 = Rust 侧回落 projects */
+  projects_folder?: string
   /** 日志模板（T-118⑥，T-120 消费）：日志创建时套用的库内 .md 模板相对路径；null = 未配置 */
   journal_template?: string | null
   /** 模板文件夹（T-118⑥，T-120 消费）：插入模板/新建选模板读取的库内相对目录；缺省 templates */

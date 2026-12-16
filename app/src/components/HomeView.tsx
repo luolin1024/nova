@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { backend, type ConversationInfo, type HomeOverview, type NoteMeta } from '../lib/backend'
+import { backend, type ConversationInfo, type HomeOverview, type NoteMeta, type ProjectView } from '../lib/backend'
 import { RUN_STATE_DOT, RUN_STATE_LABELS } from '../lib/orchestrator'
-import { cls } from '../lib/store'
+import { cls, openProjectCard } from '../lib/store'
 import {
   HOME_WIDGETS,
   lastNDates,
@@ -26,6 +26,8 @@ interface Props {
   onOpenDoc(path: string): void
   /** 跳到项目视图（处理运行 / 提炼经验）；official.projects 停用时为 undefined（入口随注册表摘除） */
   onOpenProjects?(): void
+  /** official.projects 启用中（活跃项目卡仅在启用时呈现：卡体与「编辑卡片」项一并摘除） */
+  projectsOn?: boolean
   /** 库内笔记清单（App 的 s.metas 同源）：成长统计 / 最近笔记 / 空库判定 */
   metas: NoteMeta[]
   /** AI 会话清单（App 的 s.aiConvs 同源，与会话列表同一条链） */
@@ -62,7 +64,7 @@ function Card({ title, wide, children }: { title: string; wide?: boolean; childr
   )
 }
 
-export function HomeView({ root, onOpenDoc, onOpenProjects, metas, aiConvs, onOpenConversation, onOpenTool, onOpenToday, onNewNote }: Props) {
+export function HomeView({ root, onOpenDoc, onOpenProjects, projectsOn = false, metas, aiConvs, onOpenConversation, onOpenTool, onOpenToday, onNewNote }: Props) {
   const [data, setData] = useState<HomeOverview | null>(null)
   const [journalDays, setJournalDays] = useState<ReadonlySet<string>>(new Set())
   const [cfg, setCfg] = useState<HomeWidgetConfig>(loadWidgetConfig)
@@ -112,6 +114,25 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, metas, aiConvs, onOp
       alive = false
     }
   }, [root])
+
+  // 活跃项目卡（PRD §5-1）：名称 + 进度 done/total + 最近记录一行，单击直达该项目看板（AC4）
+  const [projects, setProjects] = useState<ProjectView[] | null>(null)
+  useEffect(() => {
+    if (!root || !projectsOn) {
+      setProjects(null)
+      return
+    }
+    let alive = true
+    void backend
+      .projectList(root)
+      .then(v => alive && setProjects(v.filter(p => p.status === 'active')))
+      .catch(() => {
+        if (alive) setProjects([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [root, projectsOn])
 
   const weeklyNew = useMemo(() => newThisWeek(metas, Date.now()), [metas])
   const week = lastNDates(7, new Date())
@@ -183,6 +204,45 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, metas, aiConvs, onOp
 
   const renderCard = (id: string): ReactNode => {
     switch (id) {
+      case 'projects': {
+        if (!projectsOn) return null // official.projects 停用：卡体摘除（可见序已在下方过滤，双保险）
+        const cards = projects ?? []
+        return (
+          <Card key={id} title={titles.get(id) ?? id}>
+            {projects === null ? (
+              <p className="text-small text-faint">加载中…</p>
+            ) : cards.length === 0 ? (
+              <p className="text-small text-faint">还没有活跃项目。在「快速跳转 → 项目」建一张卡，要推进的事就会出现在这里。</p>
+            ) : (
+              <ul className="space-y-1">
+                {cards.map(p => {
+                  const done = p.tasks.filter(t => t.state === 'done' || t.state === 'cancelled').length
+                  const latest = p.records[p.records.length - 1] ?? ''
+                  return (
+                    <li key={p.path}>
+                      <button
+                        type="button"
+                        aria-label={`打开项目${p.name}`}
+                        title={`${p.name}（点击打开看板）`}
+                        onClick={() => openProjectCard(p.path)}
+                        className={rowBtn}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate font-medium text-ink">{p.name}</span>
+                          <span className="flex-none text-caption text-faint tabular-nums">
+                            任务 {done}/{p.tasks.length}
+                          </span>
+                        </span>
+                        {latest && <span className="mt-0.5 block truncate text-caption text-faint">{latest}</span>}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </Card>
+        )
+      }
       case 'growth':
         return (
           <Card key={id} title={titles.get(id) ?? id}>
@@ -315,7 +375,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, metas, aiConvs, onOp
   }
 
   const emptyVault = metas.length === 0
-  const visibleIds = cfg.order.filter(id => !cfg.hidden.includes(id))
+  const visibleIds = cfg.order.filter(id => !cfg.hidden.includes(id) && (projectsOn || id !== 'projects'))
 
   return (
     <div className="mx-auto max-w-measure px-7.5 pb-30 pt-8.5" aria-label="主页视图">
@@ -341,7 +401,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, metas, aiConvs, onOp
                   aria-label="卡片显隐与排序"
                   className="absolute right-0 top-full z-(--nova-z-popover) mt-1 w-64 rounded-md border border-line bg-panel p-2 shadow-overlay"
                 >
-                  {cfg.order.map((id, i) => (
+                  {cfg.order.filter(id => projectsOn || id !== 'projects').map((id, i) => (
                     <div key={id} className="flex items-center gap-1 py-1">
                       <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-small text-ink">
                         <input

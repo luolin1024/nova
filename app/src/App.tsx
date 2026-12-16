@@ -1382,7 +1382,9 @@ function Shell() {
                 root={root}
                 onOpenDoc={openDoc}
                 onOpenProjects={() => openToolTab('projects')}
+                projectsOn={officialViews.some(p => p.view === 'projects')}
                 metas={s.metas}
+
                 aiConvs={s.aiConvs}
                 onOpenConversation={id => {
                   if (root) openConversation(root, id)

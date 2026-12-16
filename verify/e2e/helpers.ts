@@ -133,15 +133,26 @@ export async function until<T = unknown>(page: Page, expr: string, ms = 20000, s
 export const clickButton = (page: Page, text: string, scope = 'document') =>
   page.evaluate(`[...${scope}.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === ${JSON.stringify(text)})?.click()`)
 
-/** 遥测同意弹窗（真首启必现）：点「继续」放行后续交互 */
+/** 等应用挂载（工作模式栏出现）：CDP target 先于 React 挂载就绪，挂载前点击会静默扑空 */
+export async function waitMounted(page: Page) {
+  const ok = await until(page, `!!document.querySelector('[aria-label="工作模式"]')`, 20000, 150)
+  if (!ok) throw new Error('应用 20s 未挂载（工作模式栏未出现）')
+}
+
+/** 遥测同意弹窗：出现才点「继续」。国内口径（2026-12-15）不弹隐私提示——3s 内不出现即过（兼容旧包与关提示构建） */
 export async function dismissConsent(page: Page) {
-  await page.evaluate(`(() => {
-    const d = document.querySelector('[aria-labelledby="nova-consent-title"]')
-    if (!d) return false
-    ;[...d.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '继续')?.click()
-    return true
-  })()`)
-  await sleep(600)
+  await until(
+    page,
+    `(() => {
+      const d = document.querySelector('[aria-labelledby="nova-consent-title"]')
+      if (!d) return false
+      ;[...d.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '继续')?.click()
+      return true
+    })()`,
+    3000,
+    150,
+  )
+  await sleep(400)
 }
 
 export async function openDock(page: Page) {

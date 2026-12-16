@@ -32,7 +32,7 @@ interface Props {
   root: string | null
 }
 
-type Draft = Pick<AppSettings, 'journal_folder' | 'pages_folder' | 'journal_template' | 'templates_folder' | 'image_dir' | 'theme'>
+type Draft = Pick<AppSettings, 'journal_folder' | 'pages_folder' | 'projects_folder' | 'journal_template' | 'templates_folder' | 'image_dir' | 'theme'>
 
 const THEMES: { key: AppSettings['theme']; text: string }[] = [
   { key: 'light', text: '浅色' },
@@ -43,6 +43,7 @@ const THEMES: { key: AppSettings['theme']; text: string }[] = [
 const pick = (s: AppSettings): Draft => ({
   journal_folder: s.journal_folder,
   pages_folder: s.pages_folder,
+  projects_folder: s.projects_folder ?? 'projects',
   journal_template: s.journal_template ?? null,
   templates_folder: s.templates_folder ?? 'templates',
   image_dir: s.image_dir,
@@ -341,6 +342,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
       await onSave({
         journal_folder: draft.journal_folder.trim().replace(/^\/+|\/+$/g, ''),
         pages_folder: draft.pages_folder.trim().replace(/^\/+|\/+$/g, ''),
+        projects_folder: (draft.projects_folder ?? '').trim().replace(/^\/+|\/+$/g, ''),
         journal_template: (draft.journal_template ?? '').trim().replace(/^\/+|\/+$/g, '') || null,
         templates_folder: (draft.templates_folder ?? '').trim().replace(/^\/+|\/+$/g, ''),
         image_dir: draft.image_dir.trim().replace(/^\/+|\/+$/g, ''),
@@ -388,6 +390,8 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
 
   const journalError = folderError(draft.journal_folder)
   const pagesError = folderError(draft.pages_folder)
+  // 项目文件夹（T-162）：留空 = 回默认 projects（Rust sanitize_projects_folder 同口径），非空走同款形状校验
+  const projectsError = (draft.projects_folder ?? '').trim() === '' ? null : folderError(draft.projects_folder ?? '')
   const imgDirError = folderError(draft.image_dir)
   const journalTplError = templateError(draft.journal_template ?? '', 'file')
   const tplDirError = templateError(draft.templates_folder ?? '', 'dir')
@@ -642,6 +646,23 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                 {tplDirError && (
                   <p id={`${base}-tpldir-error`} role="alert" className="mt-1 text-caption text-danger">
                     {tplDirError}
+                  </p>
+                )}
+              </Row>
+              <Row label="项目文件夹" labelledBy={`${base}-projects`} hint="项目卡（<名称>.md）存放的库内文件夹（相对路径）；留空保存 = 回到默认 projects">
+                <input
+                  id={`${base}-projects`}
+                  aria-invalid={!!projectsError}
+                  aria-describedby={projectsError ? `${base}-projects-error` : undefined}
+                  spellCheck={false}
+                  value={draft.projects_folder}
+                  onChange={e => setDraft(d => ({ ...d, projects_folder: e.target.value }))}
+                  placeholder="projects"
+                  className={cls(inputClass, projectsError && 'border-danger')}
+                />
+                {projectsError && (
+                  <p id={`${base}-projects-error`} role="alert" className="mt-1 text-caption text-danger">
+                    {projectsError}
                   </p>
                 )}
               </Row>

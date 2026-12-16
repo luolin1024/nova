@@ -7,8 +7,9 @@ export interface HomeWidgetDef {
   title: string
 }
 
-/** 7 内置卡：默认全显、此序即默认序（上手极简：零配置即完整仪表盘） */
+/** 8 内置卡：默认全显、此序即默认序（上手极简：零配置即完整仪表盘）；活跃项目在栏首（PRD §5-1 三秒可达） */
 export const HOME_WIDGETS: readonly HomeWidgetDef[] = [
+  { id: 'projects', title: '活跃项目' },
   { id: 'growth', title: '成长统计' },
   { id: 'streak', title: '连击' },
   { id: 'ai', title: '继续上次 AI 会话' },
