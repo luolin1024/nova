@@ -615,17 +615,19 @@ fn search_tool() -> ChatTool {
     }
 }
 
-/// 内置待办创建工具（PRD §0.6）：AI 会话创建的任务落库（任务清单模式聚合显示）
+/// 内置待办创建工具（PRD §0.6 / T-142）：物理追加 `- [ ]` 进来源文档并绑定——缺省当日日志，
+/// 用户明确指定目标文档时绑指定文档（任务清单模式聚合显示）
 fn create_todo_tool() -> ChatTool {
     ChatTool {
         server: BUILTIN_SERVER.into(),
         name: CREATE_TODO_TOOL.into(),
-        description: "在当前知识库的任务清单里创建一条待办任务（来源标记为 AI 会话创建）".into(),
+        description: "在当前知识库创建一条待办任务：默认物理写进当日日志并绑定该日志为来源；用户明确指定目标文档时传 note_path 绑定指定文档".into(),
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
                 "text": { "type": "string", "description": "任务内容（一句话，可执行）" },
-                "due": { "type": "string", "description": "截止日 yyyy-mm-dd（用户明确说了日期才填）" }
+                "due": { "type": "string", "description": "截止日 yyyy-mm-dd（用户明确说了日期才填）" },
+                "note_path": { "type": "string", "description": "目标文档的库内相对路径（可选；缺省写当日日志。缺 .md 后缀自动补齐，裸文件名落 pages/）" }
             },
             "required": ["text"]
         }),
@@ -1640,11 +1642,6 @@ pub async fn ai_search_notes(handle: tauri::AppHandle, root: String, query: Stri
         search_notes(app, &config, &config_dir(&handle)?, &models, &root, &query)
     })
     .await
-}
-
-/// 内置待办创建工具的执行（Pi 工具桥的 Rust 端，PRD §0.6）：AI 会话创建的任务落 index.db
-pub fn ai_create_todo(app: &App, root: &str, text: &str, due: &str, source: &str) -> Result<crate::todo::TodoItem, String> {
-    crate::todo::create(app, root, text, due, source)
 }
 
 /// MCP 工具的执行（Pi 工具桥的 Rust 端）：P5 授权网关与写类逐次确认都在这条 Rust 调用内

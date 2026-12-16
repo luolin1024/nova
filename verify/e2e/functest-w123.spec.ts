@@ -411,7 +411,7 @@ test('T3 AC4 长笔记滚动与光标恢复（切签 + 跨重启）', async ({},
 })
 
 // ---------- T4：AC8 任务回写契约 ----------
-test('T4 AC8 任务回写（手动/AI/笔记勾选/孤儿）', async ({}, testInfo) => {
+test('T4 AC8 任务回写（手动/AI/笔记勾选/源删）', async ({}, testInfo) => {
   test.setTimeout(420_000)
   const { dir, home, userdata } = stageF('t4')
   const VAULT = `${dir}/演示库`
@@ -477,23 +477,16 @@ test('T4 AC8 任务回写（手动/AI/笔记勾选/孤儿）', async ({}, testIn
     expect(onDisk, '来源 .md 勾选框翻转为 [x]').toBe('flipped')
     await shotF(page, 'ac8-note-writeback')
 
-    // ① 孤儿（W1Fix5 直判口径）：外部删源 → 勾选 → 孤儿标记 + 仅状态 + 无 toast
-    fs.writeFileSync(`${VAULT}/pages/孤儿源.md`, '# 孤儿源\n\n- [ ] 孤儿勾选任务丁\n')
-    expect(await until(page, `(() => { const ok = [...document.querySelectorAll('[aria-label="任务清单"] li')].some(li => li.textContent.includes('孤儿勾选任务丁')); if (!ok) { document.querySelector('[aria-label="工作模式"] button[aria-label="知识库"]')?.click(); setTimeout(() => document.querySelector('[aria-label="工作模式"] button[aria-label="任务清单"]')?.click(), 600) } return ok ? 'ok' : null })()`, 60000, 1000), '孤儿源索引入列').toBeTruthy()
-    fs.rmSync(`${VAULT}/pages/孤儿源.md`)
+    // ① 源删则任务删（T-142）：外部删源 → 索引收敛 → 待办行消失、无 toast 打扰
+    fs.writeFileSync(`${VAULT}/pages/外删源.md`, '# 外删源\n\n- [ ] 外删勾选任务丁\n')
+    expect(await until(page, `(() => { const ok = [...document.querySelectorAll('[aria-label="任务清单"] li')].some(li => li.textContent.includes('外删勾选任务丁')); if (!ok) { document.querySelector('[aria-label="工作模式"] button[aria-label="知识库"]')?.click(); setTimeout(() => document.querySelector('[aria-label="工作模式"] button[aria-label="任务清单"]')?.click(), 600) } return ok ? 'ok' : null })()`, 60000, 1000), '外删源索引入列').toBeTruthy()
+    fs.rmSync(`${VAULT}/pages/外删源.md`)
     await page.evaluate(`${modeBtn('知识库')}.click()`)
     await until(page, `!!document.querySelector('.ProseMirror')`, 15000, 300)
     await page.evaluate(`${modeBtn('任务清单')}.click()`)
-    expect(await until(page, `[...document.querySelectorAll('[aria-label="任务清单"] li')].some(li => li.textContent.includes('孤儿勾选任务丁'))`, 30000, 500), '删源后待办行保留（孤儿候选）').toBeTruthy()
-    const existsProbe = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('note_exists', { root: ${JSON.stringify(VAULT)}, path: 'pages/孤儿源.md' }).then(v => JSON.stringify(v)).catch(e => 'INVOKE-ERR:' + String(e).slice(0, 120))`)
-    console.log('[T4] note_exists probe:', existsProbe)
-    await page.evaluate(`(() => { const li = [...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('孤儿勾选任务丁')); li.querySelector('input[type="checkbox"]').click() })()`)
-    await sleep(2000)
-    const toasts = await page.evaluate(`[...document.querySelectorAll('[role="status"], [role="alert"]')].map(e => (e.textContent ?? '').slice(0, 90)).filter(Boolean)`)
-    console.log('[T4] orphan post-click toasts:', JSON.stringify(toasts))
-    expect(await until(page, `(() => { const li = [...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('孤儿勾选任务丁')); return li && li.querySelector('input[type="checkbox"]')?.checked && [...li.querySelectorAll('span')].some(sp => sp.textContent?.trim() === '孤儿') ? 'ok' : null })()`, 20000, 400), '孤儿标记出现且状态翻转（直判存在性）').toBe('ok')
-    expect(await page.evaluate(noConflictToast), '孤儿勾选无报错 toast').toBeTruthy()
-    await shotF(page, 'ac8-orphan')
+    expect(await until(page, `![...document.querySelectorAll('[aria-label="任务清单"] li')].some(li => li.textContent.includes('外删勾选任务丁'))`, 60000, 1000), '外部删源 → 待办行消失（源删则任务删）').toBeTruthy()
+    expect(await page.evaluate(noConflictToast), '删源收敛无报错 toast').toBeTruthy()
+    await shotF(page, 'ac8-source-deleted')
 
     // ② 应用内「移入回收站」删源 → 待办行消失（显式清理语义）
     fs.writeFileSync(`${VAULT}/pages/回收源.md`, '# 回收源\n\n- [ ] 回收源勾选任务戊\n')
@@ -560,12 +553,15 @@ test('T4 AC8 任务回写（手动/AI/笔记勾选/孤儿）', async ({}, testIn
     const aiDone = await until(page, `!document.body.innerText.includes('停止') && document.body.innerText.includes('已创建待办')`, 60000, 500)
     expect(aiDone, 'AI 会话工具环跑完（create_todo + 回答）').toBeTruthy()
     await page.evaluate(`${modeBtn('任务清单')}.click()`)
-    expect(await until(page, `[...document.querySelectorAll('[aria-label="任务清单"] li')].some(li => li.textContent.includes('AI 来源待办乙') && li.textContent.includes('AI 会话创建'))`, 15000, 300), 'AI 项入列带 AI 来源标记').toBeTruthy()
+    const TODAY_EXPR = `(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') })()`
+    expect(await until(page, `(() => { const today = ${TODAY_EXPR}; return [...document.querySelectorAll('[aria-label="任务清单"] li')].some(li => li.textContent.includes('AI 来源待办乙') && li.textContent.includes(today)) ? 'ok' : null })()`, 15000, 300), 'AI 项入列并绑定当日日志（来源胶囊=今天）').toBe('ok')
+    const journalCheck = await until<string>(page, `window.__TAURI_INTERNALS__.invoke('read_note', { root: ${JSON.stringify(VAULT)}, path: 'journal/' + (${TODAY_EXPR}) + '.md' }).then(r => (r.content ?? '').includes('- [ ] AI 来源待办乙') ? 'ok' : null).catch(e => 'ERR:' + String(e).slice(0, 120))`, 15000, 400)
+    expect(journalCheck, '当日日志物理出现 `- [ ]` 任务行').toBe('ok')
     await page.evaluate(`(() => { const li = [...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('AI 来源待办乙')); li.querySelector('input[type="checkbox"]').click() })()`)
-    expect(await until(page, `[...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('AI 来源待办乙'))?.querySelector('input[type="checkbox"]')?.checked`, 15000, 300), 'AI 项勾选翻转').toBeTruthy()
+    expect(await until(page, `[...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('AI 来源待办乙'))?.querySelector('input[type="checkbox"]')?.checked`, 15000, 300), 'AI 项勾选翻转（回写当日日志 .md）').toBeTruthy()
     expect(await page.evaluate(noConflictToast), 'AI 项勾选无报错').toBeTruthy()
     const pagesAfterAi = fs.readdirSync(`${VAULT}/pages`)
-    expect(pagesAfterAi.some(f => { const c = fs.readFileSync(`${VAULT}/pages/${f}`, 'utf8'); return c.includes('AI 来源待办乙') }), 'AI 项不回写 .md').toBe(false)
+    expect(pagesAfterAi.some(f => { const c = fs.readFileSync(`${VAULT}/pages/${f}`, 'utf8'); return c.includes('AI 来源待办乙') }), 'AI 项落当日日志、不落 pages').toBe(false)
     await shotF(page, 'ac8-ai-done')
   } catch (e) { await shotF(page, 't4-fail'); throw e } finally { server.close(); await stopAll() }
 })

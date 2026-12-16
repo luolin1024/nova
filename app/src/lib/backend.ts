@@ -895,23 +895,21 @@ export interface NodeLogView {
 
 export interface TodoItem {
   id: number
-  /** 来源笔记的库内相对路径；AI 创建项为空串 */
+  /** 来源文档的库内相对路径；独立项（manual / AI 遗留）为空串 */
   note_path: string
-  /** 来源笔记里的行号（0 起）；AI 创建项为 -1 */
+  /** 来源文档里的行号（0 起）；独立项为 -1 */
   line: number
   text: string
   done: boolean
-  /** `note`（笔记勾选）/ `ai`（AI 会话创建）/ `manual`（任务清单手动新建） */
+  /** `note`（笔记勾选；T-142 起 AI 创建落当日日志/指定文档，即此类）/ `manual` / `ai`（遗留独立项） */
   source: 'note' | 'ai' | 'manual'
   /** 截止日 yyyy-mm-dd；无为空串 */
   due: string
-  /** 来源失效（路径空/形状非法、来源文件已删除，T-128）：勾选不再回写 .md，仅落库切状态 */
-  orphan: boolean
   /** 重复规则（V30）：'' 不重复 / `daily` / `weekdays` / `weekly:1,3` / `custom:N`（推进在后端 set_state） */
   recurrence: string
-  /** 四象限「重要」标记（仅落库项 / 孤儿行；笔记行恒 false） */
+  /** 四象限「重要」标记（仅落库项；笔记行恒 false） */
   important: boolean
-  /** 四象限「紧急」标记（仅落库项 / 孤儿行；笔记行恒 false） */
+  /** 四象限「紧急」标记（仅落库项；笔记行恒 false） */
   urgent: boolean
 }
 
@@ -1403,7 +1401,7 @@ export const backend = {
     }
     return invoke<string>('recreate_note', { root, target })
   },
-  /** 来源文件存在性直判（任务回写孤儿判定）：确定性，不解析读盘错误文案。
+  /** 来源文件存在性直判（T-142：false = 源删则任务删，勾选转删行通道）：确定性，不解析读盘错误文案。
    *  演示模式无删盘面，恒存在。 */
   noteExists(root: string, path: string): Promise<boolean> {
     if (!isTauri) return Promise.resolve(true)
@@ -1452,7 +1450,7 @@ export const backend = {
       const noteRows = demo
         .list()
         .flatMap(n =>
-          demoTodos(n.content).map((t, i) => ({ id: (n.path + ':' + i) as unknown as number, note_path: n.path, line: t.line, text: t.text, done: t.done, source: 'note' as const, due: t.due, orphan: false, recurrence: '', important: false, urgent: false })),
+          demoTodos(n.content).map((t, i) => ({ id: (n.path + ':' + i) as unknown as number, note_path: n.path, line: t.line, text: t.text, done: t.done, source: 'note' as const, due: t.due, recurrence: '', important: false, urgent: false })),
         )
       return Promise.resolve([...demoAiTodos, ...noteRows])
     }
@@ -1468,24 +1466,25 @@ export const backend = {
     }
     return invoke<void>('todo_edit', { root, id, ...patch })
   },
-  /** 新建待办（source = 'manual' 任务清单手动新建 / 'ai' AI 会话创建）；演示回退落内存数组 */
-  todoCreate(root: string, text: string, due: string, source: 'manual' | 'ai'): Promise<TodoItem> {
+  /** 新建待办（source = 'manual' 独立项 / 'ai' 绑定来源文档：缺省当日日志，notePath 指定目标文档，T-142）；演示回退落内存数组 */
+  todoCreate(root: string, text: string, due: string, source: 'manual' | 'ai', notePath?: string): Promise<TodoItem> {
     if (!isTauri) {
-      const item: TodoItem = { id: Date.now(), note_path: '', line: -1, text, done: false, source, due, orphan: false, recurrence: '', important: false, urgent: false }
+      const item: TodoItem = { id: Date.now(), note_path: '', line: -1, text, done: false, source, due, recurrence: '', important: false, urgent: false }
       demoAiTodos.push(item)
       return Promise.resolve(item)
     }
-    return invoke<TodoItem>('todo_create', { root, text, due, source })
+    return invoke<TodoItem>('todo_create', { root, text, due, source, notePath: notePath ?? null })
   },
-  /** 落库项与孤儿笔记行的完成态切换（orphan=true 同时落孤儿标记；未孤儿化笔记勾选项的回写在前端经 saveNote 哈希链改写 .md） */
-  todoSetState(root: string, id: number, done: boolean, orphan = false): Promise<void> {
+  /** 落库独立项（manual / AI 遗留）完成态切换；T-142 源删则任务删：源缺失的笔记行勾选时后端删行。
+   *  在盘的笔记勾选项回写在前端经 saveNote 哈希链改写 .md */
+  todoSetState(root: string, id: number, done: boolean): Promise<void> {
     if (!isTauri) {
       const hit = demoAiTodos.find(t => t.id === id)
       if (!hit) return Promise.reject(new Error('任务不存在'))
       hit.done = done
       return Promise.resolve()
     }
-    return invoke<void>('todo_set_state', { root, id, done, orphan })
+    return invoke<void>('todo_set_state', { root, id, done })
   },
   todoDelete(root: string, id: number): Promise<void> {
     if (!isTauri) {

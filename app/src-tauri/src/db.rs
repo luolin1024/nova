@@ -529,6 +529,14 @@ ALTER TABLE todos ADD COLUMN recurrence TEXT NOT NULL DEFAULT '';
 ALTER TABLE todos ADD COLUMN important INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE todos ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0;
 "#;
+/// T-142 任务来源契约 v2（负责人 2026-12-16 裁定）：孤儿语义退役——drop V29 的 orphan 列；
+/// 存量悬空行（来源笔记已不在 notes 表：外部删除留下的孤儿候选 / 空路径损坏行）一次性收敛
+/// 删行（源删则任务删，不靠用户交互触发）。
+/// 槽位 31 与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
+const MIGRATION_V31: &str = r#"
+ALTER TABLE todos DROP COLUMN orphan;
+DELETE FROM todos WHERE source='note' AND note_path NOT IN (SELECT path FROM notes);
+"#;
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -561,8 +569,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (28, MIGRATION_V28),
     (29, MIGRATION_V29),
     (30, MIGRATION_V30),
+    // T-142 槽位 31：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
+    (31, MIGRATION_V31),
 ];
-const LATEST: i64 = 30;
+const LATEST: i64 = 31;
 
 struct DbHandle {
     root: String,

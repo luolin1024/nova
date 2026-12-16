@@ -40,14 +40,9 @@ function titleOf(metas: NoteMeta[], path: string): string {
   return metas.find(m => m.path === path)?.title ?? path
 }
 
-/** 孤儿笔记行：路径空/形状非法，或来源文件已删（T-128）——勾选不再回写 .md */
-function orphanedNote(t: TodoItem): boolean {
-  return t.source === 'note' && (t.orphan || isIllegalPath(t.note_path))
-}
-
-/** 可落库编辑（改文本/到期/重复/四象限）：独立项与孤儿行；未孤儿化笔记行随 .md 维护 */
+/** 可落库编辑（改文本/到期/重复/四象限）：独立项（manual / AI 遗留）；笔记行随 .md 维护 */
 function editable(t: TodoItem): boolean {
-  return t.source !== 'note' || t.orphan
+  return t.source !== 'note'
 }
 
 /** ISO 日期 → 周几中文（weekDays/addDays 同一 UTC 口径） */
@@ -234,14 +229,15 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
 }
 
 /**
- * 任务清单模式（工作模式重构 PRD §0.6 / T-130③）：聚合当前知识库全部待办。
- * 来源两路：笔记勾选（`- [ ]`，索引器提取进 index.db）与 AI 会话创建（create_todo 工具 / 手动新建）。
+ * 任务清单模式（工作模式重构 PRD §0.6 / T-130③ / T-142 契约 v2）：聚合当前知识库全部待办。
+ * 来源两路：笔记勾选（`- [ ]`，索引器提取进 index.db；AI 会话创建经 create_todo 工具物理写进
+ * 当日日志/指定文档，即此类）与落库独立项（手动新建 / AI 遗留）。
  * 勾选完成回写来源：笔记项读盘现取 → 翻转勾选行 → saveNote 哈希链（保存落点每次现取，0h F1 教训；
- * 冲突沿既有「文件被外部修改」提示），AI/手动项与孤儿笔记行走 todo_set_state 落库（T-128：孤儿
- * = 路径非法或来源文件已删，标记后仅更新状态，不再回写也不报错打扰）；落库项完成时后端按重复规则
+ * 冲突沿既有「文件被外部修改」提示）。T-142 源删则任务删：来源文件不在盘上（含路径空/非法）时
+ * 勾选走 todo_set_state 让后端删行，列表即时消失、不报错不打扰；独立项完成时后端按重复规则
  * 推进 due 到下一期（同一条目推进，不新建行）。
  * 视图 = 清单 / 四象限（重要×紧急，拖拽换格）/ 时间（周·日 agenda，按 due 分天）；
- * 编辑（文本/到期/重复/重要/紧急）行走 todo_edit，仅落库项与孤儿行（笔记行随 .md 维护）。
+ * 编辑（文本/到期/重复/重要/紧急）行走 todo_edit，仅落库项（笔记行随 .md 维护）。
  * 到期提醒 = 渲染层 Notification（与项目任务 T-57 同口径）；60s 轻轮询保鲜 + 跨天到点。
  */
 export function TodosView({ root, metas, onJump }: Props) {
@@ -277,23 +273,23 @@ export function TodosView({ root, metas, onJump }: Props) {
 
   const shown = useMemo(() => (items ?? []).filter(t => (filter === 'all' ? true : filter === 'open' ? !t.done : t.done)), [items, filter])
 
-  /** 勾选回写：按来源类型分流（PRD §2 状态流转；推进/孤儿在后端 set_state） */
+  /** 勾选回写：按来源类型分流（PRD §2 状态流转；T-142：源删则任务删在后端 set_state 核删） */
   const setDone = async (item: TodoItem, done: boolean) => {
-    if (item.source !== 'note' || orphanedNote(item)) {
-      // 落库独立项（AI/手动）与孤儿笔记行：仅更新状态，不碰 .md（手动此前误走读盘会报「非法路径」）
+    if (item.source !== 'note') {
+      // 落库独立项（AI 遗留/手动）：仅更新状态，不碰 .md
       try {
-        await backend.todoSetState(root, item.id, done, item.source === 'note')
+        await backend.todoSetState(root, item.id, done)
         await reload(root)
       } catch (e) {
         toast(e instanceof Error ? e.message : String(e))
       }
       return
     }
-    // 笔记勾选项：先确定性直判来源文件在不在（AC8：read_note 的错误文案匹配不可靠）——
-    // 不在 → 孤儿通道（持久化标记 + 仅更新状态，不打扰）；在 → 读盘现取翻转 → saveNote 哈希链写回
+    // 笔记勾选项：先确定性直判来源文件在不在（路径非法/不存在 → 源删则任务删：后端删行，
+    // 列表即时消失、不报错不打扰）；在 → 读盘现取翻转 → saveNote 哈希链写回
     try {
-      if (!(await backend.noteExists(root, item.note_path))) {
-        await backend.todoSetState(root, item.id, done, true)
+      if (isIllegalPath(item.note_path) || !(await backend.noteExists(root, item.note_path))) {
+        await backend.todoSetState(root, item.id, done)
         await reload(root)
         return
       }
@@ -317,12 +313,12 @@ export function TodosView({ root, metas, onJump }: Props) {
         toast(`回写失败：${msg}`)
         return
       }
-      // os error 2/3 = NotFound（文案跨语言稳定）：来源文件已删 → 持久化孤儿标记 + 仅更新状态，不打扰
+      // os error 2/3 = NotFound（文案跨语言稳定）：来源文件已删 → 源删则任务删（后端核删，不打扰）
       try {
-        await backend.todoSetState(root, item.id, done, true)
+        await backend.todoSetState(root, item.id, done)
         await reload(root)
-      } catch (e2) {
-        toast(e2 instanceof Error ? e2.message : String(e2))
+      } catch {
+        // 删行通道也失败：不打扰，60s 轮询与下次勾选自愈
       }
     }
   }
@@ -399,23 +395,14 @@ export function TodosView({ root, metas, onJump }: Props) {
           <p className={cls('text-body leading-relaxed', t.done && 'text-muted line-through')}>{t.text}</p>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-caption text-faint">
             {t.source === 'note' ? (
-              orphanedNote(t) ? (
-                <span
-                  title="来源笔记已删除或路径失效：勾选只更新任务本身，不再回写笔记"
-                  className="rounded-full border border-line bg-paper px-2 py-0.5 text-faint"
-                >
-                  孤儿
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  title={`打开「${t.note_path}」`}
-                  onClick={() => onJump(t.note_path)}
-                  className="max-w-50 truncate rounded-full border border-line bg-paper px-2 py-0.5 text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
-                >
-                  {titleOf(metas, t.note_path)}
-                </button>
-              )
+              <button
+                type="button"
+                title={`打开「${t.note_path}」`}
+                onClick={() => onJump(t.note_path)}
+                className="max-w-50 truncate rounded-full border border-line bg-paper px-2 py-0.5 text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+              >
+                {titleOf(metas, t.note_path)}
+              </button>
             ) : t.source === 'manual' ? (
               <span className="rounded-full border border-line bg-paper px-2 py-0.5 text-muted">手动新建</span>
             ) : (

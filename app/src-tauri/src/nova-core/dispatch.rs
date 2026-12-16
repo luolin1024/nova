@@ -803,17 +803,24 @@ fn todo_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     Ok(to_plain(trim_page(items, page_of(p)))?)
 }
 
-/// todo_create → todo_create（source = manual / ai）
-fn todo_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+/// todo_create → todo_create（source = manual 落库独立项 / ai = T-142 绑定来源文档：缺省当日日志，
+/// note_path 指定目标文档）
+fn todo_create(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let text = param_str(p, "text")?;
     let due = param_str(p, "due")?;
     let source = param_str(p, "source")?;
-    to_value(todo::create(app, &root, &text, &due, &source))
+    if source == todo::SOURCE_AI {
+        let target = p.get("note_path").and_then(Value::as_str).map(str::to_string);
+        let config = settings::load_dir(home);
+        to_value(todo::create_bound(app, &root, &text, &due, target.as_deref(), &config))
+    } else {
+        to_value(todo::create(app, &root, &text, &due))
+    }
 }
 
-/// todo_set_state → todo_set_state
+/// todo_set_state → todo_set_state（T-142：源缺失删行在后端核，勾选即删、不报错）
 fn todo_set_state(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
@@ -822,9 +829,7 @@ fn todo_set_state(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError>
         .get("done")
         .and_then(Value::as_bool)
         .ok_or_else(|| RpcError::invalid("缺少参数 done（布尔）"))?;
-    // orphan（孤儿标记，T-128 契约）：shim 曾硬编码 false 丢参——删源后勾选的孤儿通道不可达（FuncTest AC8 五轮实证）
-    let orphan = p.get("orphan").and_then(Value::as_bool).unwrap_or(false);
-    to_value(todo::set_state(app, &root, id, done, orphan))
+    to_value(todo::set_state(app, &root, id, done))
 }
 
 /// todo_delete → todo_delete
@@ -835,8 +840,8 @@ fn todo_delete(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     to_value(todo::delete(app, &root, id))
 }
 
-/// todo_edit → todo::edit（T-130③：落库项 / 孤儿行的文本 / 到期 / 重复 / 四象限标记；
-/// 笔记未孤儿化行不认，随 .md 维护）。四象限拖拽与编辑卡保存都走这里（UIUX R3-1/2）
+/// todo_edit → todo::edit（T-130③：落库项的文本 / 到期 / 重复 / 四象限标记；
+/// 笔记行不认，随 .md 维护）。四象限拖拽与编辑卡保存都走这里（UIUX R3-1/2）
 fn todo_edit(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;

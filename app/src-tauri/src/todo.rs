@@ -1,8 +1,12 @@
-//! 任务清单（PRD `docs/prd/2026-12-08-工作模式重构-PRD.md` §0.6 / V19）：库内待办聚合。
-//! 来源两路：笔记勾选行（source='note'，索引器随该笔记整行重写，`- [ ]`/`- [x]` 提取）与
-//! AI 会话创建 / 手动新建（source='ai'，落库即独立存在）。勾选完成回写：笔记项由前端经
-//! saveNote 哈希链改写 .md（重索引后本表自动跟上），AI 项走 [`todo_set_state`]；
-//! 来源失效的孤儿行（T-128：路径空/形状非法、来源文件已删除）同样走 [`todo_set_state`] 仅切状态。
+//! 任务清单（PRD `docs/prd/2026-12-08-工作模式重构-PRD.md` §0.6 / V19 / T-142 契约 v2）：库内待办聚合。
+//! 任务与来源 md 强绑定：笔记勾选行（source='note'，索引器随该笔记整行重写，`- [ ]`/`- [x]` 提取）
+//! 与手动新建（source='manual'，落库独立项，无文件来源）。AI 会话创建（T-142）物理追加 `- [ ]`
+//! 进当日日志/指定文档并绑定来源，即 note 行（见 [`create_bound`]）。源删则任务删：外部删除
+//! （watcher stale / 幽灵对账）经 index::remove 汇到 [`forget`]，勾选时发现源缺失（[`set_state`]）
+//! 同样删行；存量悬空行由 V31 迁移一次性收敛。勾选完成回写：笔记项由前端经 saveNote 哈希链
+//! 改写 .md（重索引后本表自动跟上），独立项（manual / ai 遗留）走 [`todo_set_state`]。
+
+use std::path::{Path, PathBuf};
 
 use chrono::{Datelike, NaiveDate, Weekday};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -17,24 +21,22 @@ pub const SOURCE_MANUAL: &str = "manual";
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TodoItem {
     pub id: i64,
-    /// 来源笔记的库内相对路径；AI 创建项为空串
+    /// 来源文档的库内相对路径；独立项（manual / ai 遗留）为空串
     pub note_path: String,
-    /// 来源笔记里的行号（0 起）；AI 创建项为 -1
+    /// 来源文档里的行号（0 起）；独立项为 -1
     pub line: i64,
     pub text: String,
     pub done: bool,
-    /// `note` / `ai` / `manual`（manual = 任务清单手动新建）
+    /// `note` / `manual` / `ai`（遗留独立项：T-142 起 AI 创建落来源文档，即 note 行）
     pub source: String,
     /// 截止日 yyyy-mm-dd；无为空串
     pub due: String,
-    /// 来源失效（路径空/形状非法、来源文件已删除）：勾选不再回写 .md，仅落库切状态（T-128）
-    pub orphan: bool,
     /// 重复规则（V30）：'' 不重复 / `daily` / `weekdays` / `weekly:1,3` / `custom:N`。
-    /// 仅落库项（ai/manual）与孤儿行维护——笔记行随 .md 重索引整行重写，恒默认值
+    /// 仅落库项（manual / ai 遗留）维护——笔记行随 .md 重索引整行重写，恒默认值
     pub recurrence: String,
-    /// 四象限「重要」标记（仅落库项 / 孤儿行）
+    /// 四象限「重要」标记（仅落库项）
     pub important: bool,
-    /// 四象限「紧急」标记（仅落库项 / 孤儿行）
+    /// 四象限「紧急」标记（仅落库项）
     pub urgent: bool,
 }
 
@@ -162,8 +164,7 @@ pub fn extract(masked: &str) -> Vec<(i64, String, bool, String)> {
     out
 }
 
-/// 索引器助手：整行重写某笔记的待办（只动 source='note'，AI 创建项不受影响）；
-/// orphan 标记随整行重写清零（INSERT 不带该列 = 默认 0，文件回来了就恢复回写）
+/// 索引器助手：整行重写某笔记的待办（只动 source='note'，落库独立项不受影响）
 pub fn rewrite_note(conn: &Connection, note_path: &str, items: &[(i64, String, bool, String)]) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM todos WHERE note_path=?1 AND source='note'", [note_path])?;
     for (line, text, done, due) in items {
@@ -175,9 +176,9 @@ pub fn rewrite_note(conn: &Connection, note_path: &str, items: &[(i64, String, b
     Ok(())
 }
 
-/// 删除一个笔记（或目录前缀下所有笔记）的待办：**仅应用内删除**（trash / permanent，明确意图）
-/// 随主人清理。外部删除（watcher stale / 幽灵对账）不清——note 待办保留为孤儿候选，
-/// 勾选走 [`set_state`] 孤儿分支（AC8：删源后清单仍在、仅更新状态不报错）
+/// 删除一个笔记（或目录前缀下所有笔记）的全部待办行：源删则任务删（T-142）。应用内删除
+/// （trash / permanent，明确意图）随主人清理不变；外部删除（watcher stale / 幽灵对账）
+/// 经 index::remove / remove_tree 汇到同一条路；存量悬空行由 V31 迁移一次性收敛
 pub fn forget(conn: &Connection, note_path: &str, is_dir: bool) -> rusqlite::Result<()> {
     if !is_dir {
         return conn.execute("DELETE FROM todos WHERE note_path=?1 AND source='note'", [note_path]).map(|_| ());
@@ -195,10 +196,9 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TodoItem> {
         done: r.get::<_, i64>(4)? != 0,
         source: r.get(5)?,
         due: r.get(6)?,
-        orphan: r.get::<_, i64>(7)? != 0,
-        recurrence: r.get(8)?,
-        important: r.get::<_, i64>(9)? != 0,
-        urgent: r.get::<_, i64>(10)? != 0,
+        recurrence: r.get(7)?,
+        important: r.get::<_, i64>(8)? != 0,
+        urgent: r.get::<_, i64>(9)? != 0,
     })
 }
 
@@ -206,41 +206,91 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TodoItem> {
 pub fn list(app: &App, root: &str) -> Res<Vec<TodoItem>> {
     app.db().with_read(root, |c| {
         let mut stmt = c.prepare(
-            "SELECT id, note_path, line, text, done, source, due, orphan, recurrence, important, urgent FROM todos \
+            "SELECT id, note_path, line, text, done, source, due, recurrence, important, urgent FROM todos \
              ORDER BY done ASC, id ASC",
         )?;
         stmt.query_map([], row)?.collect()
     })
 }
 
-/// 新建待办（source = 'manual' 任务清单手动新建 / 'ai' AI 会话创建；都是落库独立项）
-pub fn create(app: &App, root: &str, text: &str, due: &str, source: &str) -> Res<TodoItem> {
+/// 新建待办（任务清单手动新建，落库独立项）；AI 会话创建走 [`create_bound`]（绑定来源文档）
+pub fn create(app: &App, root: &str, text: &str, due: &str) -> Res<TodoItem> {
     let text = text.trim();
     if text.is_empty() {
         return Err("任务内容不能为空".into());
     }
-    let source = match source {
-        SOURCE_AI => SOURCE_AI,
-        SOURCE_MANUAL => SOURCE_MANUAL,
-        _ => SOURCE_MANUAL,
-    };
     let due = due.trim();
     app.db().with(root, |c| -> rusqlite::Result<TodoItem> {
         c.execute(
             "INSERT INTO todos (text, done, source, due, created_at) VALUES (?1, 0, ?2, ?3, strftime('%s','now'))",
-            params![text, source, due],
+            params![text, SOURCE_MANUAL, due],
         )?;
-        Ok(TodoItem { id: c.last_insert_rowid(), note_path: String::new(), line: -1, text: text.to_string(), done: false, source: source.into(), due: due.to_string(), orphan: false, recurrence: String::new(), important: false, urgent: false })
+        Ok(TodoItem { id: c.last_insert_rowid(), note_path: String::new(), line: -1, text: text.to_string(), done: false, source: SOURCE_MANUAL.into(), due: due.to_string(), recurrence: String::new(), important: false, urgent: false })
     })
 }
 
-/// 落库独立项（manual / ai）与已孤儿化笔记行的完成态切换；未孤儿化的笔记勾选项的回写走 .md
-/// （这里不认）。`mark_orphan`：前端发现来源失效（路径空/形状非法、来源文件已删除）时首次落孤儿标记。
-/// 勾成完成时按 recurrence 推进 due 到下一期（同一条目推进，不新建行；无规则 / 规则非法 / 无 due 不动）
-pub fn set_state(app: &App, root: &str, id: i64, done: bool, mark_orphan: bool) -> Res<()> {
-    let row: Option<(String, bool, String, String)> = app.db().with_read(root, |c| {
-        c.query_row("SELECT source, orphan, recurrence, due FROM todos WHERE id=?1", [id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0, r.get(2)?, r.get(3)?))
+/// 确保目标笔记文件在盘上：不存在则按笔记创建惯例落 `# 标题` 头（vault::create 同款），
+/// 登记自写盘防 watcher 回环。返回全路径。
+fn ensure_note_file(app: &App, root_dir: &Path, rel: &str) -> Res<PathBuf> {
+    let full = crate::util::safe_join(root_dir, rel)?;
+    if !full.exists() {
+        let title = crate::index::title_of(rel, "");
+        app.mark_self_write(&full);
+        crate::notes::write_atomic(&full, &crate::notes::encode(crate::notes::Style::default(), &format!("# {title}\n\n")))?;
+    }
+    Ok(full)
+}
+
+/// T-142 任务来源契约 v2：AI 会话创建待办 → 物理追加 `- [ ]` 进来源文档并绑定它（即 note 行，
+/// 源删则任务删由此自然成立）。`target` 缺省 / 空 = 当日日志（`{journal_folder}/{today}.md`，
+/// 无则按笔记创建惯例创建）；指定文档 = 绑定该路径（无目录成分落 pages/，缺 .md 后缀补齐，
+/// 不存在则创建）。返回重索引后清单里的该行。
+pub fn create_bound(app: &App, root: &str, text: &str, due: &str, target: Option<&str>, config: &crate::settings::AppSettings) -> Res<TodoItem> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("任务内容不能为空".into());
+    }
+    let due = due.trim();
+    let root_dir = Path::new(root);
+    let rel = match target.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => {
+            let mut p = t.replace('\\', "/");
+            if !p.to_ascii_lowercase().ends_with(".md") {
+                p.push_str(".md");
+            }
+            if !p.contains('/') {
+                p = format!("{}/{p}", config.pages_folder);
+            }
+            p
+        }
+        None => format!("{}/{}.md", config.journal_folder, today_iso()),
+    };
+    let full = ensure_note_file(app, root_dir, &rel)?;
+    // 追加任务行（行尾 @日期 同 [`extract`] 口径），按读到的风格写回（BOM/CRLF 保真）
+    let mut t = crate::notes::read_text(&full)?;
+    let line = if due.is_empty() { format!("- [ ] {text}") } else { format!("- [ ] {text} @{due}") };
+    if !t.content.is_empty() && !t.content.ends_with('\n') {
+        t.content.push('\n');
+    }
+    t.content.push_str(&line);
+    t.content.push('\n');
+    app.mark_self_write(&full);
+    crate::notes::write_atomic(&full, &crate::notes::encode(t.style, &t.content))?;
+    crate::index::index_paths(app, root, &[rel.clone()])?;
+    list(app, root)?
+        .into_iter()
+        .find(|x| x.source == "note" && x.note_path == rel && x.text == text)
+        .ok_or_else(|| "任务已写入来源文档但索引未捕获".to_string())
+}
+
+/// 独立项（manual / ai 遗留）完成态切换；在盘的笔记勾选项回写走 .md（这里不认）。
+/// T-142 源删则任务删：勾选时发现来源文件不在盘上（外部删除 / 路径空或非法）即删行，
+/// 不报错（前端即时消失、不打扰）。勾成完成时按 recurrence 推进 due 到下一期
+/// （同一条目推进，不新建行；无规则 / 规则非法 / 无 due 不动）
+pub fn set_state(app: &App, root: &str, id: i64, done: bool) -> Res<()> {
+    let row: Option<(String, String, String, String)> = app.db().with_read(root, |c| {
+        c.query_row("SELECT source, note_path, recurrence, due FROM todos WHERE id=?1", [id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?))
         })
         .optional()
     })?;
@@ -253,16 +303,20 @@ pub fn set_state(app: &App, root: &str, id: i64, done: bool, mark_orphan: bool) 
             let due = next(&recurrence, &due);
             app.db().with(root, |c| c.execute("UPDATE todos SET done=?2, due=?3 WHERE id=?1", params![id, done as i64, due])).map(|_| ())
         }
-        Some((source, orphan, recurrence, due)) if source == "note" && (orphan || mark_orphan) => {
-            let due = next(&recurrence, &due);
-            app.db().with(root, |c| c.execute("UPDATE todos SET done=?2, orphan=1, due=?3 WHERE id=?1", params![id, done as i64, due])).map(|_| ())
+        Some((_, note_path, _, _)) => {
+            // safe_join 过非法形状（空串 / 绝对路径 / .. 逃逸 / 点开头条），不在盘上 → 删行
+            let on_disk = crate::util::safe_join(Path::new(root), &note_path).map(|p| p.is_file()).unwrap_or(false);
+            if on_disk {
+                Err("笔记勾选项请在来源笔记里勾选，或从任务清单勾选（会自动回写笔记）".into())
+            } else {
+                app.db().with(root, |c| c.execute("DELETE FROM todos WHERE id=?1 AND source='note'", [id])).map(|_| ())
+            }
         }
-        Some(_) => Err("笔记勾选项请在来源笔记里勾选，或从任务清单勾选（会自动回写笔记）".into()),
         None => Err("任务不存在".into()),
     }
 }
 
-/// 编辑落库项 / 孤儿行（T-130③：改文本 / 到期 / 重复 / 四象限标记）；未孤儿化的笔记勾选项随笔记
+/// 编辑落库项（manual / ai 遗留；T-130③：改文本 / 到期 / 重复 / 四象限标记）；笔记勾选项随笔记
 /// 维护（在 .md 里改），这里不认。recurrence 语法校验：未知串拒收（防止静默死规则）
 pub fn edit(app: &App, root: &str, id: i64, text: &str, due: &str, recurrence: &str, important: bool, urgent: bool) -> Res<()> {
     let text = text.trim();
@@ -276,7 +330,7 @@ pub fn edit(app: &App, root: &str, id: i64, text: &str, due: &str, recurrence: &
     let n = app.db().with(root, |c| {
         c.execute(
             "UPDATE todos SET text=?2, due=?3, recurrence=?4, important=?5, urgent=?6 \
-             WHERE id=?1 AND (source='ai' OR source='manual' OR (source='note' AND orphan=1))",
+             WHERE id=?1 AND (source='ai' OR source='manual')",
             params![id, text, due.trim(), recurrence, important as i64, urgent as i64],
         )
     })?;
@@ -303,15 +357,24 @@ pub async fn todo_list(handle: tauri::AppHandle, root: String) -> Result<Vec<Tod
 }
 
 #[tauri::command]
-pub async fn todo_create(handle: tauri::AppHandle, root: String, text: String, due: String, source: String) -> Result<TodoItem, String> {
+pub async fn todo_create(handle: tauri::AppHandle, root: String, text: String, due: String, source: String, note_path: Option<String>) -> Result<TodoItem, String> {
     state::authorize_root(&handle, &root)?;
-    state::blocking(handle, move |app| create(app, &root, &text, &due, &source)).await
+    let config = crate::settings::load(&handle).unwrap_or_default();
+    state::blocking(handle, move |app| {
+        if source == SOURCE_AI {
+            // T-142：AI 会话创建绑定来源文档（缺省当日日志）
+            create_bound(app, &root, &text, &due, note_path.as_deref(), &config)
+        } else {
+            create(app, &root, &text, &due)
+        }
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn todo_set_state(handle: tauri::AppHandle, root: String, id: i64, done: bool, orphan: Option<bool>) -> Result<(), String> {
+pub async fn todo_set_state(handle: tauri::AppHandle, root: String, id: i64, done: bool) -> Result<(), String> {
     state::authorize_root(&handle, &root)?;
-    state::blocking(handle, move |app| set_state(app, &root, id, done, orphan.unwrap_or(false))).await
+    state::blocking(handle, move |app| set_state(app, &root, id, done)).await
 }
 
 #[tauri::command]
@@ -373,44 +436,88 @@ mod tests {
             .unwrap()
     }
 
-    /// T-128 任务回写契约：空路径/文件已删的 note 行 → 孤儿标记 + 仅状态（mark_orphan 落标记后
-    /// 不带标记也直接勾选成功）；未孤儿化 note 行仍拒绝（行不匹配语义不变）；ai/manual 不受孤儿参数影响
+    /// T-142 契约 v2：源删则任务删——来源文件不在盘上（外部删除 / 空路径 / 非法路径）时
+    /// set_state 删行且 Ok（前端即时消失，不报错不打扰）；来源在盘上的 note 行仍拒绝
+    /// （回写走 .md 语义不变）；ai/manual 落库项状态切换不受影响
     #[test]
-    fn orphan_contract_state_writeback() {
-        let dir = crate::util::test_dir("todo-orphan-contract");
+    fn source_missing_deletes_row() {
+        let dir = crate::util::test_dir("todo-t142-source-gone");
         let root = dir.to_string_lossy().into_owned();
         let app = App::new();
 
-        // 空路径 note 行（陈旧/损坏）：前端读盘守卫命中后 mark_orphan → 落孤儿标记 + 仅更新状态
-        let stale = seed(&app, &root, "", 0, "note");
-        set_state(&app, &root, stale, true, true).unwrap();
-        let rows = list(&app, &root).unwrap();
-        let row = rows.iter().find(|t| t.id == stale).unwrap();
-        assert!(row.done && row.orphan, "空路径 note 行孤儿化 + 状态落库：{row:?}");
-
-        // 未孤儿化的 note 行（文件在，只是行可能变了）仍拒绝——回写走 .md 的语义不变
-        let live = seed(&app, &root, "活着.md", 3, "note");
-        let err = set_state(&app, &root, live, true, false).unwrap_err();
-        assert!(err.contains("笔记勾选项"), "未孤儿化仍拒绝：{err}");
-        assert!(!list(&app, &root).unwrap().iter().find(|t| t.id == live).unwrap().done);
-
-        // 来源文件已删除：首次 mark_orphan 落标记，之后不带标记直接勾选成功（孤儿行回写可达）
+        // 外部删除：盘上无文件 → 勾选即删行
         let gone = seed(&app, &root, "没了.md", 1, "note");
-        set_state(&app, &root, gone, true, true).unwrap();
-        set_state(&app, &root, gone, false, false).unwrap();
-        let row = list(&app, &root).unwrap().into_iter().find(|t| t.id == gone).unwrap();
-        assert!(!row.done && row.orphan, "已孤儿行后续勾选走落库：{row:?}");
+        set_state(&app, &root, gone, true).unwrap();
+        assert!(!list(&app, &root).unwrap().iter().any(|t| t.id == gone), "源删则任务删");
 
-        // ai / manual：状态切换不变，孤儿参数不落（落库项没有来源概念）
+        // 空路径 note 行（陈旧/损坏）：同样删行
+        let stale = seed(&app, &root, "", 0, "note");
+        set_state(&app, &root, stale, false).unwrap();
+        assert!(!list(&app, &root).unwrap().iter().any(|t| t.id == stale), "空路径删行");
+
+        // 非法路径（.. 逃逸）同样删行
+        let bad = seed(&app, &root, "../逃逸.md", 2, "note");
+        set_state(&app, &root, bad, true).unwrap();
+        assert!(!list(&app, &root).unwrap().iter().any(|t| t.id == bad), "非法路径删行");
+
+        // 来源在盘上的 note 行仍拒绝——回写走 .md 的语义不变
+        std::fs::write(dir.join("活着.md"), "# 活着\n\n- [ ] 现存任务\n").unwrap();
+        let live = seed(&app, &root, "活着.md", 3, "note");
+        let err = set_state(&app, &root, live, true).unwrap_err();
+        assert!(err.contains("笔记勾选项"), "来源在盘上仍拒绝：{err}");
+        assert!(list(&app, &root).unwrap().iter().any(|t| t.id == live), "来源在盘上的行保留");
+
+        // ai / manual：状态切换不变
         let ai = seed(&app, &root, "", -1, "ai");
         let manual = seed(&app, &root, "", -1, "manual");
-        set_state(&app, &root, ai, true, true).unwrap();
-        set_state(&app, &root, manual, true, false).unwrap();
+        set_state(&app, &root, ai, true).unwrap();
+        set_state(&app, &root, manual, true).unwrap();
         let rows = list(&app, &root).unwrap();
         for id in [ai, manual] {
-            let row = rows.iter().find(|t| t.id == id).unwrap();
-            assert!(row.done && !row.orphan, "落库项仅状态：{row:?}");
+            assert!(rows.iter().find(|t| t.id == id).unwrap().done, "落库项仅状态");
         }
+    }
+
+    /// T-142：AI 创建默认物理追加进当日日志并绑定该日志（note 行，@日期 剥成截止）；
+    /// 指定文档绑定指定文档（裸标题落 pages/、缺 .md 补齐、不存在则按笔记创建惯例创建）
+    #[test]
+    fn ai_create_binds_journal_and_target_doc() {
+        let dir = crate::util::test_dir("todo-t142-ai-bind");
+        let root = dir.to_string_lossy().into_owned();
+        let app = App::new();
+        let config = crate::settings::AppSettings::default();
+
+        // 默认：当日日志文件出现 `- [ ]` 行，任务绑定该日志
+        let t = create_bound(&app, &root, "买牛奶", "2026-12-20", None, &config).unwrap();
+        let journal = format!("journal/{}.md", today_iso());
+        let content = std::fs::read_to_string(dir.join(&journal)).unwrap();
+        assert!(content.contains("- [ ] 买牛奶 @2026-12-20"), "日志有任务行：{content}");
+        assert_eq!((t.source.as_str(), t.note_path.as_str()), ("note", journal.as_str()), "任务绑定当日日志");
+        assert_eq!(t.due, "2026-12-20", "@日期 剥成截止");
+
+        // 再建一条（日志已在）：追加不重建
+        let t2 = create_bound(&app, &root, "写周报", "", None, &config).unwrap();
+        assert_eq!(t2.note_path, journal, "第二条同样落当日日志");
+        let content = std::fs::read_to_string(dir.join(&journal)).unwrap();
+        assert!(content.contains("- [ ] 买牛奶") && content.contains("- [ ] 写周报"), "两条都在日志里：{content}");
+
+        // 指定文档：存在即追加绑定
+        std::fs::create_dir_all(dir.join("项目")).unwrap();
+        std::fs::write(dir.join("项目/计划.md"), "# 计划\n\n").unwrap();
+        let t3 = create_bound(&app, &root, "评审", "", Some("项目/计划.md"), &config).unwrap();
+        assert_eq!(t3.note_path, "项目/计划.md", "绑定指定文档");
+        assert!(std::fs::read_to_string(dir.join("项目/计划.md")).unwrap().contains("- [ ] 评审"));
+
+        // 指定文档不存在：裸标题落 pages/，带目录路径原样落（均按笔记创建惯例补 `# 标题` 头）
+        let t4 = create_bound(&app, &root, "新文档任务", "", Some("会议纪要"), &config).unwrap();
+        assert_eq!(t4.note_path, "pages/会议纪要.md", "裸标题落 pages/");
+        assert!(dir.join("pages/会议纪要.md").exists(), "不存在则创建");
+        let t5 = create_bound(&app, &root, "带路径任务", "", Some("notes/子/目标"), &config).unwrap();
+        assert_eq!(t5.note_path, "notes/子/目标.md", "带目录路径原样落");
+        assert!(dir.join("notes/子/目标.md").exists());
+
+        // 空 text 拒收
+        assert!(create_bound(&app, &root, "  ", "", None, &config).is_err());
     }
 
     /// W4Fix5 回归（UIUX R3-4）：编辑器增量保存（notes::save → index::index_paths → upsert →
@@ -441,7 +548,7 @@ mod tests {
         let dir = crate::util::test_dir("todo-w4-migration");
         let root = dir.to_string_lossy().into_owned();
         let app = App::new();
-        let t = create(&app, &root, "迁移探针", "2026-12-20", SOURCE_MANUAL).unwrap();
+        let t = create(&app, &root, "迁移探针", "2026-12-20").unwrap();
         assert_eq!((t.recurrence.as_str(), t.important, t.urgent), ("", false, false), "默认值：不重复 / 不标旗");
         let (rec, imp, urg): (String, i64, i64) = app
             .db()
@@ -483,7 +590,7 @@ mod tests {
         assert_eq!(next_due("daily", "2026-1-1", "2026-12-16"), None, "非 ISO 形状");
     }
 
-    /// T-130③ 推进 wiring：set_state 勾成完成时按规则推进 due（manual / 孤儿 note 行两分支），
+    /// T-130③ 推进 wiring：set_state 勾成完成时按规则推进 due（manual 落库项），
     /// 取消勾选与无规则行不动 due
     #[test]
     fn completing_recurring_todo_advances_due() {
@@ -492,37 +599,38 @@ mod tests {
         let app = App::new();
 
         // manual：逾期 daily 任务，完成后 due 推到 today 之后（到期过滤走同一条路）
-        let t = create(&app, &root, "每日站会", "2020-01-01", SOURCE_MANUAL).unwrap();
+        let t = create(&app, &root, "每日站会", "2020-01-01").unwrap();
         edit(&app, &root, t.id, "每日站会", "2020-01-01", "daily", false, false).unwrap();
         let today = today_iso();
-        set_state(&app, &root, t.id, true, false).unwrap();
+        set_state(&app, &root, t.id, true).unwrap();
         let row = list(&app, &root).unwrap().into_iter().find(|x| x.id == t.id).unwrap();
         let expected = next_due("daily", "2020-01-01", &today).unwrap();
         assert!(row.done && row.due == expected && row.due > today, "完成推进下一期：{}", row.due);
         // 取消勾选不推进
-        set_state(&app, &root, t.id, false, false).unwrap();
+        set_state(&app, &root, t.id, false).unwrap();
         let row = list(&app, &root).unwrap().into_iter().find(|x| x.id == t.id).unwrap();
         assert!(!row.done && row.due == expected, "取消勾选不动 due：{}", row.due);
 
         // 无规则：完成不推进 due
-        let plain = create(&app, &root, "一次性任务", "2026-12-01", SOURCE_MANUAL).unwrap();
-        set_state(&app, &root, plain.id, true, false).unwrap();
+        let plain = create(&app, &root, "一次性任务", "2026-12-01").unwrap();
+        set_state(&app, &root, plain.id, true).unwrap();
         let row = list(&app, &root).unwrap().into_iter().find(|x| x.id == plain.id).unwrap();
         assert!(row.done && row.due == "2026-12-01", "无规则不推进：{row:?}");
 
-        // 孤儿 note 行同样推进：先孤儿化 → edit 落规则 → 再完成
-        let gone = seed(&app, &root, "没了.md", 1, "note");
-        set_state(&app, &root, gone, true, true).unwrap();
+        // ai 落库项（遗留独立项）同样推进：edit 落规则 → 完成 → 取消勾选不动
+        let t = seed(&app, &root, "", -1, "ai");
         let today = today_iso();
-        edit(&app, &root, gone, "每日复盘", &today, "weekdays", false, false).unwrap();
-        set_state(&app, &root, gone, false, false).unwrap();
-        set_state(&app, &root, gone, true, false).unwrap();
-        let row = list(&app, &root).unwrap().into_iter().find(|x| x.id == gone).unwrap();
-        assert!(row.done && row.due > today && row.orphan, "孤儿行完成推进：{}", row.due);
+        edit(&app, &root, t, "每日复盘", &today, "weekdays", false, false).unwrap();
+        set_state(&app, &root, t, true).unwrap();
+        let row = list(&app, &root).unwrap().into_iter().find(|x| x.id == t).unwrap();
+        assert!(row.done && row.due > today, "落库项完成推进：{}", row.due);
+        set_state(&app, &root, t, false).unwrap();
+        let row = list(&app, &root).unwrap().into_iter().find(|x| x.id == t).unwrap();
+        assert!(!row.done && row.due > today, "取消勾选不动 due：{}", row.due);
     }
 
-    /// T-130③ 编辑归属：manual / ai / 孤儿 note 行可编辑全字段；未孤儿化 note 行拒绝；
-    /// 空文本与未知重复规则拒收
+    /// T-130③/T-142 编辑归属：manual（与 ai 遗留独立项）可编辑全字段；note 行一律拒绝
+    /// （随 .md 维护，孤儿语义已退役）；空文本与未知重复规则拒收
     #[test]
     fn edits_hit_falling_back_rows_only() {
         let dir = crate::util::test_dir("todo-w4-edit");
@@ -540,12 +648,10 @@ mod tests {
         assert!(err.contains("笔记勾选项"), "未孤儿化仍拒绝：{err}");
         assert_eq!(list(&app, &root).unwrap().into_iter().find(|x| x.id == live).unwrap().text, "任务");
 
-        // 孤儿 note 行：可编辑
+        // 来源已删的 note 行（T-142 下为悬空行）：编辑同样拒绝（删行走 set_state / forget / V31 收敛）
         let gone = seed(&app, &root, "没了.md", 1, "note");
-        set_state(&app, &root, gone, true, true).unwrap();
-        edit(&app, &root, gone, "孤儿也改", "2026-12-30", "weekly:5", true, true).unwrap();
-        let row = list(&app, &root).unwrap().into_iter().find(|x| x.id == gone).unwrap();
-        assert_eq!((row.text.as_str(), row.recurrence.as_str(), row.important, row.urgent), ("孤儿也改", "weekly:5", true, true));
+        let err = edit(&app, &root, gone, "试图改悬空行", "", "", false, false).unwrap_err();
+        assert!(err.contains("不可编辑"), "悬空 note 行拒绝编辑：{err}");
 
         // 拒收：空文本 / 未知规则
         assert!(edit(&app, &root, manual, "   ", "", "", false, false).is_err(), "空文本拒收");

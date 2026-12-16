@@ -9,7 +9,7 @@ const IS_WIN = typeof navigator !== 'undefined' && /win/i.test(String(navigator.
 
 /**
  * 库内相对路径形状守卫（Rust util::safe_join 的前端镜像）：true = 后端必拒读（「非法路径」）。
- * 来源笔记行路径空/形状非法即孤儿（T-128）：不发起读盘，勾选仅落库切状态。
+ * 来源笔记行路径空/形状非法 = 来源必失（T-142 源删则任务删）：不发起读盘，勾选直接走删行通道。
  */
 export function isIllegalPath(path: string): boolean {
   if (path === '') return true
@@ -25,7 +25,7 @@ export function isIllegalPath(path: string): boolean {
 
 /** 读盘报「来源文件已删」（NotFound）的识别：`os error 2/3` 是 Rust io::Error 的原始码，
  *  跨语言/区域设置稳定（中文 Windows =「系统找不到指定的文件。 (os error 2)」，英文同类）。
- *  命中即孤儿（来源没了，勾选仅落库）；其余读盘错误照常报「回写失败」 */
+ *  命中即源删（T-142 源删则任务删，勾选转删行通道）；其余读盘错误照常报「回写失败」 */
 export function isSourceMissing(msg: string): boolean {
   return /os error [23]/.test(msg)
 }

@@ -818,9 +818,9 @@ fn remove(conn: &Connection, rel: &str) -> rusqlite::Result<()> {
         tf_remove(conn, *id, (tokens, title))?;
     }
     conn.execute("DELETE FROM notes WHERE path=?1", [rel])?;
-    // note 待办随行保留（AC8/W1Fix3）：外部删除（watcher stale / 幽灵对账）后任务清单仍列该行，
-    // 勾选走 todo_set_state 孤儿分支；文件回来了 rewrite_note 原行重写、orphan 清零恢复回写。
-    // 应用内 trash/permanent 在 vault 层显式调 todo::forget 清理
+    // 源删则任务删（T-142）：外部删除（watcher stale / 幽灵对账）的 note 待办随行清理；
+    // 应用内 trash/permanent 在 vault 层显式调 todo::forget（与这里同一条路）
+    crate::todo::forget(conn, rel, false)?;
     crate::ai::store::forget_document(conn, rel)?;
     resolve_targets(conn, &targets)
 }
@@ -866,7 +866,8 @@ pub fn remove_tree(conn: &Connection, rel: &str, is_dir: bool) -> rusqlite::Resu
         tf_remove(conn, *id, (tokens, title))?;
     }
     conn.execute("DELETE FROM notes WHERE substr(path, 1, length(?1)) = ?1", [&prefix])?;
-    // 同 remove()：note 待办保留为孤儿候选（目录删除语义一致）
+    // 同 remove()：目录删除同样源删则任务删（T-142）
+    crate::todo::forget(conn, rel, true)?;
     crate::ai::store::forget_tree(conn, &prefix)?;
     resolve_targets(conn, &targets)
 }
@@ -1195,11 +1196,11 @@ mod tests {
         conn.last_insert_rowid()
     }
 
-    /// AC8 回归（W1Fix3）：笔记删除不连带删勾选任务——外部删除（watcher stale / 幽灵对账）
-    /// 只清 notes 行，note 待办保留为孤儿候选（勾选走 todo_set_state 孤儿分支）；
-    /// 应用内 trash/permanent 在 vault 层显式调 todo::forget 清理
+    /// T-142 回归（源删则任务删）：外部删除（watcher stale / 幽灵对账）经 remove / remove_tree
+    /// 清 notes 行时同步清 note 待办；应用内 trash/permanent 在 vault 层显式调 todo::forget
+    /// （同一条路，行为不变）
     #[test]
-    fn note_todos_survive_note_deletion() {
+    fn note_todos_die_with_note_deletion() {
         let conn = Connection::open_in_memory().unwrap();
         crate::db::init(&conn).unwrap();
         note(&conn, "a.md", "甲");
@@ -1210,16 +1211,13 @@ mod tests {
         assert_eq!(count().unwrap(), 1, "前置：勾选任务已随索引落库");
 
         remove(&conn, "a.md").unwrap();
-        assert_eq!(count().unwrap(), 1, "外部删除：notes 行清、勾选任务保留");
+        assert_eq!(count().unwrap(), 0, "外部删除：任务随源删行");
 
-        remove_tree(&conn, "a.md", false).unwrap();
-        assert_eq!(count().unwrap(), 1, "remove_tree 同语义保留（幂等重入不误清）");
-
-        // 文件回来：rewrite_note 原行重写，孤儿标记清零恢复回写（既有语义不变）
+        // 文件回来重建（幂等重入不误伤别的行）；目录删除同样源删则任务删
         note(&conn, "a.md", "甲");
         crate::todo::rewrite_note(&conn, "a.md", &[(2, "任务甲".into(), false, "".into())]).unwrap();
-        let orphan: i64 = conn.query_row("SELECT orphan FROM todos WHERE note_path='a.md'", [], |r| r.get(0)).unwrap();
-        assert_eq!(orphan, 0, "重建后 orphan 清零");
+        remove_tree(&conn, "a.md", false).unwrap();
+        assert_eq!(count().unwrap(), 0, "remove_tree 同语义删行");
     }
 
     #[test]

@@ -540,6 +540,7 @@ export async function chat(input: ChatTurnInput & { runKey: number; chatModel: s
                 root: input.root,
                 text: String((args as { text?: unknown }).text ?? ''),
                 due: String((args as { due?: unknown }).due ?? ''),
+                note_path: String((args as { note_path?: unknown }).note_path ?? ''),
                 source: 'ai',
               })
             : invoke('ai_tool_execute', { server, tool, arguments: args }),
