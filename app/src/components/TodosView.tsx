@@ -40,10 +40,6 @@ function titleOf(metas: NoteMeta[], path: string): string {
   return metas.find(m => m.path === path)?.title ?? path
 }
 
-/** 可落库编辑（改文本/到期/重复/四象限）：独立项（manual / AI 遗留）；笔记行随 .md 维护 */
-function editable(t: TodoItem): boolean {
-  return t.source !== 'note'
-}
 
 /** ISO 日期 → 周几中文（weekDays/addDays 同一 UTC 口径） */
 function weekdayCn(iso: string): string {
@@ -116,7 +112,7 @@ function kindOf(rule: string): RecurKind {
 }
 
 /** 编辑弹卡（T-130③ 行内展开）：文本 / 截止 / 重复（四型）/ 重要·紧急，一次 todoEdit 提交。
- * 未孤儿化笔记行不出此卡（随 .md 维护，见 editable）。 */
+ * T-151：全部任务行可编辑——保存由后端整行回写来源 md 再重索引。 */
 function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatch): void; onCancel(): void }) {
   const [text, setText] = useState(t.text)
   const [due, setDue] = useState(t.due)
@@ -272,15 +268,15 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
 }
 
 /**
- * 任务清单模式（工作模式重构 PRD §0.6 / T-130③ / T-142 契约 v2）：聚合当前知识库全部待办。
- * 来源两路：笔记勾选（`- [ ]`，索引器提取进 index.db；AI 会话创建经 create_todo 工具物理写进
- * 当日日志/指定文档，即此类）与落库独立项（手动新建 / AI 遗留）。
- * 勾选完成回写来源：笔记项读盘现取 → 翻转勾选行 → saveNote 哈希链（保存落点每次现取，0h F1 教训；
- * 冲突沿既有「文件被外部修改」提示）。T-142 源删则任务删：来源文件不在盘上（含路径空/非法）时
- * 勾选走 todo_set_state 让后端删行，列表即时消失、不报错不打扰；独立项完成时后端按重复规则
- * 推进 due 到下一期（同一条目推进，不新建行）。
+ * 任务清单模式（工作模式重构 PRD §0.6 / T-130③ / T-142 契约 v2 / T-151）：聚合当前知识库全部待办。
+ * md 勾选行是唯一事实源：新建（手动 / AI 同一条路）物理追加 `- [ ]` 进当日日志/指定文档并绑定，
+ * 重索引后即 note 行（.nova/index.db 可随时删库重建，任务零丢失）。
+ * 勾选完成回写来源：普通勾选读盘现取 → 翻转勾选行 → saveNote 哈希链（保存落点每次现取，0h F1 教训；
+ * 冲突沿既有「文件被外部修改」提示）；重复任务走 todo_set_state（后端翻转 + 按规则推进 due 一起落 md）。
+ * T-142 源删则任务删：来源文件不在盘上（含路径空/非法）时勾选走 todo_set_state 让后端删行，
+ * 列表即时消失、不报错不打扰。
  * 视图 = 清单 / 四象限（重要×紧急，拖拽换格）/ 时间（周·日 agenda，按 due 分天）；
- * 编辑（文本/到期/重复/重要/紧急）行走 todo_edit，仅落库项（笔记行随 .md 维护）。
+ * 编辑（文本/到期/重复/重要/紧急）行走 todo_edit，由后端整行回写来源 md。
  * 到期提醒 = 渲染层 Notification（与项目任务 T-57 同口径）；60s 轻轮询保鲜 + 跨天到点。
  */
 export function TodosView({ root, metas, onJump }: Props) {
@@ -333,10 +329,11 @@ export function TodosView({ root, metas, onJump }: Props) {
 
   const shown = useMemo(() => (items ?? []).filter(t => (filter === 'all' ? true : filter === 'open' ? !t.done : t.done)), [items, filter])
 
-  /** 勾选回写：按来源类型分流（PRD §2 状态流转；T-142：源删则任务删在后端 set_state 核删） */
+  /** 勾选回写：重复任务走后端（翻转 + 按规则推进 due 一起回写来源 md，T-151）；未绑定存量行
+   * （收敛失败兜底）由后端仅改库。其余绑定行：读盘现取 → 翻转勾选行 → saveNote 哈希链写回
+   * （PRD §2 状态流转；T-142：源删则任务删在后端 set_state 核删） */
   const setDone = async (item: TodoItem, done: boolean) => {
-    if (item.source !== 'note') {
-      // 落库独立项（AI 遗留/手动）：仅更新状态，不碰 .md
+    if (item.recurrence !== '' || item.source !== 'note') {
       try {
         await backend.todoSetState(root, item.id, done)
         await reload(root)
@@ -387,7 +384,8 @@ export function TodosView({ root, metas, onJump }: Props) {
     const text = draft.trim()
     if (!text) return
     try {
-      await backend.todoCreate(root, text, due.trim(), 'manual')
+      // T-151：新建物理落盘当日日志（后端缺省 target = 当日日志）
+      await backend.todoCreate(root, text, due.trim())
       setDraft('')
       setDue('')
       await reload(root)
@@ -406,10 +404,10 @@ export function TodosView({ root, metas, onJump }: Props) {
     }
   }
 
-  /** 四象限拖拽换格：全字段原样带回 + 新 important/urgent（todoEdit 单发） */
+  /** 四象限拖拽换格：全字段原样带回 + 新 important/urgent（todoEdit 单发，后端回写来源 md） */
   const moveQuad = async (id: number, q: { important: boolean; urgent: boolean }) => {
     const t = (items ?? []).find(x => x.id === id)
-    if (!t || !editable(t)) return
+    if (!t) return
     if (t.important === q.important && t.urgent === q.urgent) return
     await saveEdit(id, { text: t.text, due: t.due, recurrence: t.recurrence, remind: t.remind, important: q.important, urgent: q.urgent })
   }
@@ -422,14 +420,14 @@ export function TodosView({ root, metas, onJump }: Props) {
 
   /** 任务行（三视图共用）：opts.drag 开拖拽（四象限）；opts.flags 显示重要/紧急章（清单） */
   const rowFor = (t: TodoItem, opts?: { drag?: boolean; flags?: boolean }) => {
-    if (editingId === t.id && editable(t)) {
+    if (editingId === t.id) {
       return (
         <li key={`${t.source}-${t.id}-edit`} className="mb-2.5">
           <EditCard t={t} onSave={p => void saveEdit(t.id, p)} onCancel={() => setEditingId(null)} />
         </li>
       )
     }
-    const drag = !!opts?.drag && editable(t)
+    const drag = !!opts?.drag
     const overdue = !t.done && t.due !== '' && t.due < today()
     return (
       <li
@@ -491,16 +489,14 @@ export function TodosView({ root, metas, onJump }: Props) {
             {t.done && <span>已完成</span>}
           </div>
         </div>
-        {editable(t) && (
-          <button
-            type="button"
-            onClick={() => setEditingId(editingId === t.id ? null : t.id)}
-            aria-label={`编辑 ${t.text}`}
-            className="mt-0.5 flex-none rounded-md border border-line px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
-          >
-            编辑
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setEditingId(editingId === t.id ? null : t.id)}
+          aria-label={`编辑 ${t.text}`}
+          className="mt-0.5 flex-none rounded-md border border-line px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+        >
+          编辑
+        </button>
       </li>
     )
   }
@@ -569,7 +565,7 @@ export function TodosView({ root, metas, onJump }: Props) {
         <p className="py-6 text-small text-faint">这个筛选下没有任务。</p>
       ) : view === 'quad' ? (
         <div>
-          <p className="mb-2.5 text-caption text-faint">拖拽卡片换格（落「重要 / 紧急」标记）；笔记勾选项在来源笔记中维护，不参与拖拽</p>
+          <p className="mb-2.5 text-caption text-faint">拖拽卡片换格（落「重要 / 紧急」标记，回写来源 md 行）</p>
           <div className="grid grid-cols-2 gap-3">
             {QUADS.map(q => {
               const cell = shown.filter(t => t.important === q.important && t.urgent === q.urgent)

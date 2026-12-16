@@ -803,21 +803,16 @@ fn todo_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     Ok(to_plain(trim_page(items, page_of(p)))?)
 }
 
-/// todo_create → todo_create（source = manual 落库独立项 / ai = T-142 绑定来源文档：缺省当日日志，
-/// note_path 指定目标文档）
+/// todo_create → create_bound（T-151：新建一律绑定来源文档落盘 md——缺省当日日志，
+/// note_path 指定目标文档；任务清单手动 / AI 会话同一条路，md 唯一事实源）
 fn todo_create(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let text = param_str(p, "text")?;
     let due = param_str(p, "due")?;
-    let source = param_str(p, "source")?;
-    if source == todo::SOURCE_AI {
-        let target = p.get("note_path").and_then(Value::as_str).map(str::to_string);
-        let config = settings::load_dir(home);
-        to_value(todo::create_bound(app, &root, &text, &due, target.as_deref(), &config))
-    } else {
-        to_value(todo::create(app, &root, &text, &due))
-    }
+    let target = p.get("note_path").and_then(Value::as_str).map(str::to_string);
+    let config = settings::load_dir(home);
+    to_value(todo::create_bound(app, &root, &text, &due, target.as_deref(), &config))
 }
 
 /// todo_set_state → todo_set_state（T-142：源缺失删行在后端核，勾选即删、不报错）

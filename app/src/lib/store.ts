@@ -206,6 +206,8 @@ export interface State {
   aiActiveId: number | null
   /** 会话清单镜像（ai_conversations；refreshAiConversations 维护）：AI 会话模式列表与坞历史下拉同源 */
   aiConvs: AiConversationInfo[]
+  /** 会话清单装载失败的原因（T-145：不再静默吞成空列表；空态给出原因与重试，成功装载即清） */
+  aiConvsError: string | null
   /** 任务清单筛选（s23.1 断言补齐：原先 useState 随模式切换重挂载重置——提升进 store 会话态，跨模式保持，不持久化） */
   todosFilter: TodosFilter
   /** 任务清单视图（T-130③，同 todosFilter 口径：会话态跨模式保持，不持久化） */
@@ -322,6 +324,7 @@ const initial: State = {
   aiSessions: {},
   aiActiveId: null,
   aiConvs: [],
+  aiConvsError: null,
   todosFilter: 'all',
   todosViewMode: 'list',
   updateReady: null,
@@ -1259,8 +1262,15 @@ export async function openVault(root: string, origin?: 'sample_library'): Promis
     return
   }
   if (seq !== navSeq) return
-  // 会话清单先落镜像（AI 会话模式列表与坞历史下拉同源）
-  const convs = await backend.aiConversations(root).catch(() => [])
+  // 会话清单先落镜像（AI 会话模式列表与坞历史下拉同源）；装载失败记原因（列表空态可见可重试），成功即清
+  let convs: AiConversationInfo[]
+  try {
+    convs = await backend.aiConversations(root)
+    if (seq === navSeq) set({ aiConvsError: null })
+  } catch (e) {
+    if (seq === navSeq) set({ aiConvsError: e instanceof Error ? e.message : String(e) })
+    convs = []
+  }
   // 按落盘布局重建标签组（工作模式重构 PRD §2：tab_layout 只含笔记标签）；
   // 无落盘布局（旧设置）或布局全被摘除时回退旧行为：last_doc → 最近更新一篇
   const layout = state.settings.tab_layout?.[root]
@@ -2161,7 +2171,22 @@ export function openConversation(root: string | null, convId: number | null): vo
   if (convId !== null) {
     const hit = Object.entries(state.aiSessions).find(([, s]) => s.conversationId === convId)
     if (hit) {
-      set({ aiActiveId: Number(hit[0]) })
+      const id = Number(hit[0])
+      // T-145：句柄曾装载失败（transcript 空 + 报错在身）重开即重试装载——列表点击恒有响应，错误可操作
+      if (hit[1].error !== null && hit[1].messages.length === 0 && !hit[1].streaming) {
+        aiUpdate(id, s => ({ ...s, error: null }))
+        loadConversationMessages(id, root, convId)
+      }
+      set({ aiActiveId: id })
+      return
+    }
+  } else {
+    // T-145：新对话不堆叠空句柄——干净空句柄（未发言/未运行/无报错）直接呈现，不再另造
+    const blank = Object.entries(state.aiSessions).find(
+      ([, s]) => s.conversationId === null && s.messages.length === 0 && !s.streaming && s.error === null,
+    )
+    if (blank) {
+      set({ aiActiveId: Number(blank[0]) })
       return
     }
   }
@@ -2186,11 +2211,16 @@ export function openConversation(root: string | null, convId: number | null): vo
 /** 会话清单镜像刷新（打开会话 / 落库建会话 / fork / 改名 / 删除后调用；列表与坞历史下拉随之更新） */
 export async function refreshAiConversations(root: string | null): Promise<void> {
   if (!root) {
-    set({ aiConvs: [] })
+    set({ aiConvs: [], aiConvsError: null })
     return
   }
-  const convs = await backend.aiConversations(root).catch(() => [] as AiConversationInfo[])
-  if (state.root === root) set({ aiConvs: convs as AiConversationInfo[] })
+  // T-145：装载失败不再吞成空列表（列表恒空没说法）——原因进镜像，空态给出重试；成功装载即清
+  try {
+    const convs = await backend.aiConversations(root)
+    if (state.root === root) set({ aiConvs: convs as AiConversationInfo[], aiConvsError: null })
+  } catch (e) {
+    if (state.root === root) set({ aiConvsError: e instanceof Error ? e.message : String(e) })
+  }
 }
 
 /** 删除会话（坞历史下拉 / AI 会话模式列表）：库里的会话与消息删除，其句柄与运行态随之摘除，无半态 */

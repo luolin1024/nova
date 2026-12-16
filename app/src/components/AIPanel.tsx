@@ -3,7 +3,7 @@ import { backend, onAgentTask, onMcpConfirm, onSkillsChanged, onVaultEvent, type
 import { aiProviderOf, telemetry } from '../lib/telemetry'
 import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
-import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, getState, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, useStore, type AiChatMsg, type AiConversationInfo, type AiSession } from '../lib/store'
+import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, focusComposer, getState, loadConversationMessages, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, useStore, type AiChatMsg, type AiConversationInfo, type AiSession } from '../lib/store'
 import { takeAiSend } from '../lib/annotations'
 import { agentTitleOf, beginAgentTurn, endAgentTurn, gatewayIdOf, PI_SDK, reduceAgentEvent, resolveRuntime, runtimeBadge, takeAgentFocus } from '../lib/agentTasks'
 import { buildCitationContext, errorAction, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
@@ -93,6 +93,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   // 同一会话在坞与窗格双挂载时读数一致（同源不分叉）。setter 保持 useState 同名，调用点零改动；
   // 会话还不存在（坞无活跃会话的常驻挂载）时写入直接跳过——会话由 openConversation 创建，表面不凭空造
   const { messages, conversationId, streaming, cmd: aiCmd, error, notice } = session
+  const aiConvsError = getState().aiConvsError
   const upd = (fn: (s: AiSession) => AiSession) => {
     if (getState().aiSessions[sessionKey]) aiUpdate(sessionKey, fn)
   }
@@ -773,6 +774,22 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       stop?.()
     }
   }, [])
+  // T-145：回合死亡（出错/取消）时未应答的写确认即退场——运行没了，确认门不再罩住整个界面吞点击
+  const streamingPrev = useRef(streaming)
+  useEffect(() => {
+    if (streamingPrev.current && !streaming) setConfirm(null)
+    streamingPrev.current = streaming
+  }, [streaming])
+  // T-145：确认门随会话走——句柄换绑（切会话 / 句柄被摘后顺移）即全部退场，不跟着面板壳漂移
+  useEffect(() => {
+    setConfirm(null)
+    setIndexAsk(null)
+    setPreviewTaskId(null)
+    setAgentPreviewId(null)
+    setMemoryDraft(null)
+    setAgentForm(null)
+    setSkillForm(null)
+  }, [sessionKey])
 
   /** 应答写确认；关坞 = 拒绝一次。应答后刷新徽标（永远拒绝会摘掉该工具） */
   const answerConfirm = (approved: boolean, denyForever: boolean) => {
@@ -796,8 +813,16 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     setListOpen(false)
     setRenaming(null)
     setExpanded(new Set())
-    setError(null)
+    // 报错是会话维度状态（AiSession.error：切走再切回仍在），这里不再跨会话清错——
+    // 否则会先抹掉失败句柄的报错，store.openConversation 的「重开即重试装载」就探测不到了（T-145）
     onOpenConversation(id)
+  }
+
+  /** T-145：装载失败的会话重试装载（错误卡按钮；列表重开同一会话走 store.openConversation 同口径） */
+  const retryLoad = () => {
+    if (!root || conversationId === null || streaming) return
+    setError(null)
+    loadConversationMessages(sessionKey, root, conversationId)
   }
 
   // ---------- T-52 Bots：切换 / 唤醒 / 记忆确认 ----------
@@ -1257,7 +1282,10 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const configured = status?.configured ?? false
   // T-119：模型未配置只拦 nova-pi（外部智能体零配置直用）——此时发送置灰 + 顶部引导条直达设置
   const needsModelSetup = !configured && resolvedRuntime === PI_SDK
-  const newChat = () => presentConversation(null)
+  const newChat = () => {
+    presentConversation(null)
+    focusComposer() // T-145：新对话给可见响应——焦点进输入框（空句柄去重后原地呈现，光标即变化）
+  }
   // W1 Research 派生态：同库同时至多 1 条进行中（单实例在 Rust 也校验）；两源 Key 全空 = 入口置灰
   const runningTask = researchTasks.find(t => t.state === 'running' || t.state === 'pending') ?? null
   // 引擎链口径（六项打磨）：DDG 免 key 直用、SearXNG 只需实例地址；全 BYOK 链（tavily/brave）才要求 Key 已配。
@@ -1281,7 +1309,13 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     <>
       {/* N3a：写类 MCP 工具调用的本地确认（14 号 §5.4：确认永远在本地 UI；拒绝/超时都不写入） */}
       {confirm && (
-        <div className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5">
+        <div
+          className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5"
+          onClick={e => {
+            // T-145：点遮罩 = 拒绝一次（不写入），确认门绝不吞死背景点击
+            if (e.target === e.currentTarget) answerConfirm(false, false)
+          }}
+        >
           <div
             role="dialog"
             aria-modal="true"
@@ -1325,7 +1359,14 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       )}
       {/* S18：非本机向量端点首次建索引前的一次性确认（写明会发送什么，选择持久化、之后不再问） */}
       {indexAsk && root && (
-        <div className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5">
+        <div
+          className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5"
+          onClick={e => {
+            if (e.target !== e.currentTarget) return
+            setRemoteIndexConsent('denied') // T-145：点遮罩 = 暂不建立，同「暂不建立」按钮
+            setIndexAsk(null)
+          }}
+        >
           <div
             role="dialog"
             aria-modal="true"
@@ -1638,7 +1679,23 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   aria-label="历史对话"
                   className="absolute inset-x-2 top-full z-10 max-h-64 overflow-y-auto rounded-lg border border-line bg-panel p-1 shadow-card"
                 >
-                  {conversations.length === 0 && <p className="px-2 py-1.5 text-small text-faint">还没有历史对话</p>}
+                  {conversations.length === 0 ? (
+                    aiConvsError ? (
+                      /* T-145：清单装载失败可见可操作——原因 + 重试，不再恒空没说法 */
+                      <div className="px-2 py-1.5">
+                        <p role="alert" className="text-small leading-relaxed text-danger">{aiConvsError}</p>
+                        <button
+                          type="button"
+                          onClick={() => void refreshAiConversations(root)}
+                          className="mt-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+                        >
+                          重试
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="px-2 py-1.5 text-small text-faint">还没有历史对话</p>
+                    )
+                  ) : null}
                   {conversations.map(c => (
                     <div key={c.id} className="group flex items-center rounded-md hover:bg-line-soft">
                       {renaming?.id === c.id ? (
@@ -1876,7 +1933,17 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   </div>
                 </div>
               )}
-              {error && errorKind === null && <p role="alert" className="mb-3 text-small text-danger">{error}</p>}
+              {error && errorKind === null && conversationId !== null && messages.length === 0 && !streaming ? (
+                /* T-145：装载失败（transcript 空 + 会话在库）给可操作错误卡——重试装载 */
+                <div role="alert" aria-label="会话装载失败" className="mb-3 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2">
+                  <p className="text-small leading-relaxed text-danger">{error}</p>
+                  <div className="mt-2">
+                    <button type="button" onClick={retryLoad} className={ghostButton}>重试装载</button>
+                  </div>
+                </div>
+              ) : (
+                error && errorKind === null && <p role="alert" className="mb-3 text-small text-danger">{error}</p>
+              )}
               {/* 研究任务卡（W1）：对话流内，按发起先后排；进行中的在最后并自动滚到 */}
               {[...researchTasks]
                 .sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id))
