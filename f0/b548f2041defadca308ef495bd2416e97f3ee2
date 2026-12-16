@@ -1,0 +1,33 @@
+app/src-tauri/src/automation.rs
+  3d884050d3848140 13-14
+app/src-tauri/src/db.rs
+  3d884050d3848140 298-299
+app/src-tauri/src/orchestrator.rs
+  3d884050d3848140 15-17
+app/src-tauri/src/projects.rs
+  3d884050d3848140 1028-1029,1031-1032,1039-1040,1484-1508,1512
+docs/review/2026-12-17-w7-review.md
+  3d884050d3848140 1-27
+verify/e2e/functest-w7.spec.ts
+  3d884050d3848140 1-675
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "f0b548f2041defadca308ef495bd2416e97f3ee2",
+  "prompts": {
+    "3d884050d3848140": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27df3-47cf-73bb-935e-16021bbe99c4",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 741,
+      "total_deletions": 0,
+      "accepted_lines": 741,
+      "overriden_lines": 0
+    }
+  }
+}
