@@ -237,12 +237,14 @@ export interface AppSettings {
   agent_default_runtime?: string | null
   /** 消息通道（T-107）：用户自配的 IM 机器人档案；凭据在钥匙串（msg-key:<id>），不进设置文件 */
   channels?: ChannelConfig[]
+  /** 消息归档（T-163）：每轮渠道对话按 peer 转录进库根 消息/ 下的 md。默认关 */
+  messaging_archive_enabled?: boolean
 }
 
 /** 一条消息通道档案（与 Rust ChannelConfig 一一对应） */
 export interface ChannelConfig {
   id: string
-  /** feishu / qq / wecom / mp / wxpersonal（后三种 A2 实现） */
+  /** feishu / qq / wecom（T-163 收敛后三类；mp/wxpersonal 为遗留标注位） */
   kind: string
   name: string
   enabled: boolean
@@ -2487,7 +2489,7 @@ export const backend = {
     if (!isTauri) return Promise.resolve({ channels: [] })
     return invoke('msg_channels')
   },
-  /** 新增/更新通道档案；credentials 在场才写钥匙串（省略 = 保留已存凭据），不完整凭据后端按渠道口径拒绝（A2：wecom 三件 / wxpersonal 桥地址） */
+  /** 新增/更新通道档案；credentials 在场才写钥匙串（省略 = 保留已存凭据），不完整凭据后端按渠道口径拒绝（wecom 三件 / 其余两件） */
   msgChannelUpsert(channel: Partial<ChannelConfig> & { kind: string }, credentials?: Partial<MsgCredDraft>): Promise<{ channels: MsgChannelView[] }> {
     if (!isTauri) return Promise.reject(new Error('消息通道需要桌面版'))
     return invoke('msg_channel_upsert', { channel, credentials: credentials ?? null })

@@ -124,6 +124,8 @@ pub struct AppSettings {
     pub agent_default_runtime: Option<String>,
     /// 消息通道（T-107）：用户自配的 IM 机器人档案清单；凭据在钥匙串（msg-key:<id>）
     pub channels: Vec<ChannelConfig>,
+    /// 消息归档（T-163）：每轮对话按 peer 转录进库根 消息/ 下的 md 笔记。默认关（PRD §4）
+    pub messaging_archive_enabled: bool,
 }
 
 
@@ -231,7 +233,7 @@ pub const OFFICIAL_PLUGIN_IDS: [&str; 3] = ["official.projects", "official.autom
 #[serde(default)]
 pub struct ChannelConfig {
     pub id: String,
-    /// 渠道类型：feishu / qq / wecom / mp / wxpersonal（后三种 A2 实现，登记位先留）
+    /// 渠道类型：feishu / qq / wecom（T-163 收敛后三类；mp/wxpersonal 为遗留停用标注位）
     pub kind: String,
     pub name: String,
     pub enabled: bool,
@@ -324,6 +326,7 @@ impl Default for AppSettings {
             agents_enabled: Vec::new(),
             agent_default_runtime: None,
             channels: Vec::new(),
+            messaging_archive_enabled: false,
         }
     }
 }
@@ -463,11 +466,18 @@ impl AppSettings {
             self.active_embed_model_id = None;
         }
         self.ai_profiles.clear();
-        // 消息通道（T-107）：渠道枚举外的条目剔除；字段修剪、名字兜底、id 去重补位（与 ai_connections 同法）
+        // 消息通道（T-107/T-163）：未知渠道剔除；收敛删除的渠道（mp/wxpersonal）停用标注保留
+        //（PRD §7：老库残留配置灰显「已停止支持」可删除，不静默删用户数据）；字段修剪、名字兜底、id 去重补位
         self.channels.retain_mut(|c| {
             c.kind = c.kind.trim().to_string();
             crate::messaging::CHANNEL_KINDS.contains(&c.kind.as_str())
+                || crate::messaging::LEGACY_KINDS.contains(&c.kind.as_str())
         });
+        for c in self.channels.iter_mut() {
+            if crate::messaging::LEGACY_KINDS.contains(&c.kind.as_str()) {
+                c.enabled = false; // 已停止支持：连接线程永不起（sync_channels 只认 enabled）
+            }
+        }
         let mut seen_ch = std::collections::HashSet::new();
         for (i, c) in self.channels.iter_mut().enumerate() {
             c.id = c.id.trim().to_string();
@@ -918,6 +928,20 @@ mod tests {
         assert_eq!(s.channels[1].id, "ch2", "空 id 补位避开已占用");
         assert_eq!(s.channels[1].name, "QQ 机器人", "名字兜底用渠道标签");
         assert_eq!(s.channels[2].id, "ch3", "撞名条目补位");
+    }
+
+    /// T-163 渠道收敛：mp/wxpersonal 存量配置停用标注保留（PRD §7 不静默删用户数据）
+    #[test]
+    fn legacy_channels_are_kept_but_disabled() {
+        let mut s = AppSettings::default();
+        s.channels = vec![
+            ChannelConfig { id: "m1".into(), kind: "mp".into(), name: "我的公众号".into(), enabled: true, created_at: 1, last_active_at: None },
+            ChannelConfig { id: "x1".into(), kind: "wxpersonal".into(), name: "微我".into(), enabled: true, created_at: 2, last_active_at: Some(3) },
+        ];
+        let s = s.sanitize();
+        assert_eq!(s.channels.len(), 2, "存量渠道保留，不删用户数据");
+        assert!(s.channels.iter().all(|c| !c.enabled), "全部停用标注（连接线程永不起）");
+        assert_eq!(s.channels[0].name, "我的公众号", "名字不改");
     }
 
     #[test]

@@ -2725,12 +2725,12 @@ fn msg_channel_upsert(app: &App, home: &Path, p: &Value) -> Result<Value, RpcErr
     };
     if !messaging::CHANNEL_KINDS.contains(&channel.kind.as_str()) {
         return Err(RpcError::invalid(format!(
-            "未支持的消息渠道：{0}（支持：飞书 / QQ / 企业微信 / 公众号 / 个人微信）",
+            "未支持的消息渠道：{0}（支持：飞书 / QQ / 企业微信）",
             channel.kind
         )));
     }
     if let Some(c) = &creds {
-        // 按渠道口径校验（wecom 三件 / wxpersonal 桥地址 / 其余两件），缺什么说什么
+        // 按渠道口径校验（wecom 三件 / 其余两件），缺什么说什么
         let miss = c.missing_for(&channel.kind);
         if !miss.is_empty() {
             return Err(RpcError::invalid(format!("凭据要填完整：缺{miss}")));
@@ -2851,7 +2851,8 @@ fn msg_inbound_claim(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcErr
     to_plain(json!({ "claimed": messaging::claim(&root, &event_id) }))
 }
 
-/// 回复发回渠道（AI 环收尾调用）：载荷只有回复文本本身（零采集红线）
+/// 回复发回渠道（AI 环收尾调用）：载荷只有回复文本本身（零采集红线）。
+/// 回答产出后按库级开关做 md 归档（T-163）：失败即报错回前端（toast 归档文案），水位不动下轮补写
 fn msg_reply(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
@@ -2859,6 +2860,9 @@ fn msg_reply(app: &App, home: &Path, p: &Value) -> Result<Value, RpcError> {
     let conversation_id = param_i64(p, "conversation_id")?;
     let text = param_str(p, "text")?;
     messaging::send_reply(app, home, &root, &channel_id, conversation_id, &text)?;
+    if let Err(e) = messaging::archive_turn(app, home, &root, &channel_id, conversation_id) {
+        return Err(RpcError::business(format!("消息归档失败：{e}，下轮自动补写")));
+    }
     to_plain(json!({ "sent": true }))
 }
 

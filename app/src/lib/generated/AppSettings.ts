@@ -174,4 +174,8 @@ agent_default_runtime: string | null,
 /**
  * 消息通道（T-107）：用户自配的 IM 机器人档案清单；凭据在钥匙串（msg-key:<id>）
  */
-channels: Array<ChannelConfig>, };
+channels: Array<ChannelConfig>, 
+/**
+ * 消息归档（T-163）：每轮对话按 peer 转录进库根 消息/ 下的 md 笔记。默认关（PRD §4）
+ */
+messaging_archive_enabled: boolean, };

@@ -543,6 +543,9 @@ DELETE FROM todos WHERE source='note' AND note_path NOT IN (SELECT path FROM not
 const MIGRATION_V32: &str = "ALTER TABLE todos ADD COLUMN remind TEXT NOT NULL DEFAULT '';";
 /// T-152 完成日（md 行尾 `@done:yyyy-mm-dd`，勾选写入/取消摘除）随行落盘的缓存列（UiuxW6 P2-C）
 const MIGRATION_V33: &str = "ALTER TABLE todos ADD COLUMN done_at TEXT NOT NULL DEFAULT '';";
+/// T-163 消息归档水位：peer 档已转录到的 ai_messages id（append 只进不改；PRD §4——
+/// 水位与会话同生共死于 .nova，删库重建后归零，旧 md 档天然保留、新轮继续 append）
+const MIGRATION_V34: &str = "ALTER TABLE msg_peers ADD COLUMN last_archived_msg_id INTEGER NOT NULL DEFAULT 0;";
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -580,9 +583,11 @@ const MIGRATIONS: &[(i64, &str)] = &[
     // T-153 槽位 32：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
     (32, MIGRATION_V32),
     (33, MIGRATION_V33),
+    // T-163 槽位 34：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
+    (34, MIGRATION_V34),
 
 ];
-const LATEST: i64 = 33;
+const LATEST: i64 = 34;
 
 struct DbHandle {
     root: String,

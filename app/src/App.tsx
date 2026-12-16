@@ -951,6 +951,10 @@ function Shell() {
 
   // ---------- 命令面板 ----------
   const journal = s.settings.mode === 'journal'
+  /** 官方插件命令贡献的标题集（T-163）：视图贡献与其撞名时让位，面板不重复 */
+  const contributedCommandTitles = new Set(
+    contributedCommands(s.settings, OFFICIAL_PLUGINS.map(e => ({ id: e.id, contributes: e.contributes }))).map(c => c.title),
+  )
   const commands = useMemo<PaletteCommand[]>(
     () => [
       { id: 'new', label: journal ? '新建今日日志' : '新建笔记', run: () => void newNote() },
@@ -965,12 +969,15 @@ function Shell() {
       { id: 'new-todo', label: '插入待办行', hint: 'Ctrl+Shift+T', run: () => { if (!(mainEditor.current?.insertTodo() ?? false)) toast('先打开一篇笔记再插入待办') } },
       { id: 'onboard', label: '重看「三分钟上手」引导', run: () => restartOnboarding() },
       { id: 'vault', label: '切换知识库', run: () => toggle('vaultMenuOpen') },
-      ...contributions.map(c => ({
-        id: `contribution:${c.view}`,
-        label: `打开${c.label ?? c.view}`,
-        // 沙箱贡献（T-122）= 插件抽屉；官方/核心贡献 = 工具标签
-        run: () => (isPanelContribution(c) ? openPluginPanel(c.pluginId!) : openToolTab(c.view)),
-      })),
+      ...contributions
+        // 命令贡献（T-55）已声明同款「打开X」时让位（T-163 消息通道先例），避免面板重复条目
+        .filter(c => !contributedCommandTitles.has(`打开${c.label ?? c.view}`))
+        .map(c => ({
+          id: `contribution:${c.view}`,
+          label: `打开${c.label ?? c.view}`,
+          // 沙箱贡献（T-122）= 插件抽屉；官方/核心贡献 = 工具标签
+          run: () => (isPanelContribution(c) ? openPluginPanel(c.pluginId!) : openToolTab(c.view)),
+        })),
       // 官方插件命令贡献（T-55）：manifest 声明 → 装配层 run 实现 → 命令面板；停用插件即摘除
       ...contributedCommands(s.settings, OFFICIAL_PLUGINS.map(e => ({ id: e.id, contributes: e.contributes }))).map(c => ({
         id: `contribution-command:${c.pluginId}:${c.id}`,

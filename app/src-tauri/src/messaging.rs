@@ -9,12 +9,12 @@
 //!   出站载荷只有回复文本本身（不附带笔记内容/文件名/查询词）。
 //! - 无凭据 = 零网络：连接线程只在凭据齐备时才发起请求，未配置时纯本地等待。
 //!
-//! 通道注册表（T-107 A2）：`CHANNEL_KINDS` 五类全部实现——feishu/qq 官方长连接收发；
-//! wecom/mp 为回调依赖型渠道，按负责人裁定降级为「仅发送」驻留（不引第三方公网服务）；
-//! wxpersonal 走本机微信桥（WeChatFerry 类，Windows）。
+//! 通道注册表（T-107 A2；T-163 渠道收敛）：`CHANNEL_KINDS` 三类——feishu/qq 官方长连接收发；
+//! wecom 回调依赖型，降级为「仅推送」驻留（不引第三方公网服务）；mp/wxpersonal 已删除
+//! （PRD 2026-12-16 §9：维护/合规成本＞价值），存量配置在 settings sanitize 里停用标注、不静默删。
 //! 假服务测试缝：环境变量 `NOVA_MSG_FEISHU_API` / `NOVA_MSG_FEISHU_WS` / `NOVA_MSG_QQ_API` /
-//! `NOVA_MSG_QQ_TOKEN` / `NOVA_MSG_QQ_WS` / `NOVA_MSG_WECOM_API` / `NOVA_MSG_MP_API`
-//! 覆盖默认官方端点（E2E 指到本地假服务，零真网）；wxpersonal 桥地址在凭据里，无需环境缝。
+//! `NOVA_MSG_QQ_TOKEN` / `NOVA_MSG_QQ_WS` / `NOVA_MSG_WECOM_API`
+//! 覆盖默认官方端点（E2E 指到本地假服务，零真网）。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -29,17 +29,18 @@ use tungstenite::{Message, WebSocket};
 use crate::settings::{self, ChannelConfig};
 use crate::util::{Res, lock, now_secs};
 
-/// 渠道类型枚举（sanitize 白名单；五渠道全部实现）
-pub const CHANNEL_KINDS: [&str; 5] = ["feishu", "qq", "wecom", "mp", "wxpersonal"];
+/// 渠道类型枚举（sanitize 白名单；T-163 收敛后三类）
+pub const CHANNEL_KINDS: [&str; 3] = ["feishu", "qq", "wecom"];
 
-/// 渠道展示名（设置页与状态卡用；未知原样回显）
+/// 收敛删除的渠道（T-163）：不再支持，存量配置停用标注保留（PRD §7：不静默删用户数据）
+pub const LEGACY_KINDS: [&str; 2] = ["mp", "wxpersonal"];
+
+/// 渠道展示名（设置页与状态卡用；未知/已删除渠道原样回显）
 pub fn kind_label(kind: &str) -> String {
     match kind {
         "feishu" => "飞书机器人",
         "qq" => "QQ 机器人",
         "wecom" => "企业微信",
-        "mp" => "公众号",
-        "wxpersonal" => "个人微信",
         other => return other.to_string(),
     }
     .to_string()
@@ -49,8 +50,8 @@ pub fn kind_label(kind: &str) -> String {
 
 const KEY_PREFIX: &str = "msg-key:";
 
-/// 渠道凭据（serde default 增量，旧存量兼容）：app_id/app_secret 为飞书/QQ/公众号通用两项；
-/// wecom 用 corpid/agentid；wxpersonal 的 bridge_url 是本机桥地址、app_secret 位复用作可选桥 Token
+/// 渠道凭据（serde default 增量，旧存量兼容）：app_id/app_secret 为飞书/QQ 通用两项，
+/// wecom 用 corpid/agentid。旧存量的 bridge_url 字段（wxpersonal 已删）由 serde 忽略
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Creds {
     #[serde(default)]
@@ -61,8 +62,6 @@ pub struct Creds {
     pub corpid: String,
     #[serde(default)]
     pub agentid: String,
-    #[serde(default)]
-    pub bridge_url: String,
 }
 
 impl Creds {
@@ -77,8 +76,6 @@ impl Creds {
             "wecom" if !has(&self.app_secret) => "应用 Secret",
             "wecom" if !has(&self.agentid) => "AgentId",
             "wecom" => "",
-            "wxpersonal" if !has(&self.bridge_url) => "微信桥地址",
-            "wxpersonal" => "",
             _ if !has(&self.app_id) => "App ID",
             _ if !has(&self.app_secret) => "Secret",
             _ => "",
@@ -177,22 +174,10 @@ struct FeishuChannel;
 /// QQ 开放平台机器人（api.sgroup.qq.com wss 网关）：Hello → Identify → 心跳 → C2C/群事件
 struct QqChannel;
 
-/// 企业微信（应用消息，qyapi.weixin.qq.com）：回调依赖型，按裁定降级为「仅发送」驻留
+/// 企业微信（应用消息，qyapi.weixin.qq.com）：回调依赖型，T-163 裁定降级为「仅推送」驻留
 struct WecomChannel;
 
-/// 微信公众号（客服消息，api.weixin.qq.com）：回调依赖型，同 wecom 的「仅发送」驻留
-struct MpChannel;
-
-/// 个人微信（非官方接口）：本机微信桥客户端（WeChatFerry 类，Windows），桥协议见实现段常量注
-struct WxPersonalChannel;
-
-static REGISTRY: [&dyn ChannelTransport; 5] = [
-    &FeishuChannel,
-    &QqChannel,
-    &WecomChannel,
-    &MpChannel,
-    &WxPersonalChannel,
-];
+static REGISTRY: [&dyn ChannelTransport; 3] = [&FeishuChannel, &QqChannel, &WecomChannel];
 
 /// 按渠道类型取实现（未知渠道返回明确文案）
 pub fn transport_of(kind: &str) -> Result<&'static dyn ChannelTransport, String> {
@@ -803,7 +788,7 @@ fn qq_dispatch(v: &Value, group: bool) -> Option<InboundMsg> {
     })
 }
 
-// ---------- 企业微信（应用消息；回调依赖 → 仅发送驻留） ----------
+// ---------- 企业微信（应用消息；回调依赖 → 仅推送驻留） ----------
 
 const WECOM_API: &str = "https://qyapi.weixin.qq.com/cgi-bin";
 
@@ -875,9 +860,9 @@ impl ChannelTransport for WecomChannel {
         if !miss.is_empty() {
             return Err(format!("凭据不完整：缺{miss}"));
         }
-        // 回调依赖型渠道（负责人 1214 §12 裁定降级）：发送方向驻留——上报状态后挂起等停机信号，
+        // 回调依赖型渠道（T-163 降级为纯推送）：推送方向驻留——上报状态后挂起等停机信号，
         // 绝不错误热循环打爆日志（真断连的退避重连是 run_loop 的事，这里不 Err）
-        on_status("仅发送：回复可送达；收消息需公网回调服务器，本应用不引入第三方公网服务");
+        on_status("仅推送：可推送通知；收消息需公网回调服务器，本应用不引入第三方公网服务");
         while !nap(stop, Duration::from_secs(2)) {}
         Ok(())
     }
@@ -913,248 +898,161 @@ impl ChannelTransport for WecomChannel {
     }
 }
 
-// ---------- 公众号（客服消息；回调依赖 → 仅发送驻留） ----------
+// ---------- md 归档（T-163）：每轮回答产出后按 peer 转录进库根 消息/<渠道>-<peer显示名>.md ----------
 
-const MP_API: &str = "https://api.weixin.qq.com/cgi-bin";
+/// 归档目录（库根下，一 peer 一档）
+const ARCHIVE_DIR: &str = "消息";
 
-fn mp_api() -> String {
-    seam("NOVA_MSG_MP_API", MP_API)
-}
-
-/// access_token（appid + secret 签发，官方约 2h，提前 20 分钟刷新）
-fn mp_token(creds: &Creds) -> Res<String> {
-    static TOKENS: LazyLock<Mutex<HashMap<String, (String, Instant)>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
-    let cache_key = format!("{}|{}", mp_api(), creds.app_id);
-    if let Some((token, at)) = lock(&TOKENS).get(&cache_key) {
-        if at.elapsed() < Duration::from_secs(100 * 60) {
-            return Ok(token.clone());
-        }
+/// msg_reply 收尾触发（每轮回答产出后）：把水位以来的 user/assistant 消息 append 进 peer 档。
+/// 确定性转录（无 AI 参与格式化），不属 AI 写盘、不走 Diff 门（PRD §4 红线边界）；
+/// 文件写失败 → 返回 Err（前端 toast）且水位不动，下轮按 `id > 水位` 自动补写差额
+pub fn archive_turn(
+    app: &crate::state::App,
+    home: &Path,
+    root: &str,
+    channel_id: &str,
+    conversation_id: i64,
+) -> Res<()> {
+    let s = settings::load_dir(home);
+    if !s.messaging_archive_enabled {
+        return Ok(()); // 库级开关默认关闭：零 md 写入
     }
-    let resp = client()
-        .get(&format!(
-            "{}/token?grant_type=client_credential&appid={}&secret={}",
-            mp_api(),
-            creds.app_id.trim(),
-            creds.app_secret.trim()
-        ))
-        .call()
-        .map_err(|e| format!("公众号 token 申请失败：{e}"))?;
-    let body = parse_json(resp)?;
-    let token = body
-        .get("access_token")
-        .and_then(Value::as_str)
-        .filter(|t| !t.is_empty())
-        .ok_or_else(|| {
-            format!(
-                "公众号 token 未签发：{}（errcode {}）",
-                body.get("errmsg")
-                    .and_then(Value::as_str)
-                    .unwrap_or("未知错误"),
-                body.get("errcode").and_then(Value::as_i64).unwrap_or(0)
+    let Some(cfg) = s.channels.iter().find(|c| c.id == channel_id) else {
+        return Ok(()); // 通道已删除：无档可归（会话本体仍在 ai_conversations）
+    };
+    let kind = cfg.kind.clone();
+    let (peer, sender, watermark) = app.db().with(root, |conn| {
+        conn.query_row(
+            "SELECT peer, sender, last_archived_msg_id FROM msg_peers WHERE channel_id = ?1 AND conversation_id = ?2",
+            rusqlite::params![channel_id, conversation_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)),
+        )
+        .map_err(|e| format!("找不到这条会话的渠道来源：{}", str_err(e)))
+    })?;
+    let msgs: Vec<(i64, String, String, i64)> = app.db().with(root, |conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, role, content, created_at FROM ai_messages
+                 WHERE conversation_id = ?1 AND id > ?2 AND role IN ('user','assistant') ORDER BY id",
             )
-        })?
-        .to_string();
-    lock(&TOKENS).insert(cache_key, (token.clone(), Instant::now()));
-    Ok(token)
+            .map_err(str_err)?;
+        let rows = stmt
+            .query_map(rusqlite::params![conversation_id, watermark], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .map_err(str_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(str_err)
+    })?;
+    let Some(&(last_id, ..)) = msgs.last() else {
+        return Ok(()); // 水位已齐（重复触发/空轮）：无差额可补
+    };
+    let section = render_section(&msgs, &sender, &peer);
+    let root_dir = Path::new(root);
+    let display = sanitize_name(if sender.trim().is_empty() { &peer } else { &sender });
+    let base = format!("{}-{display}", kind_label(&kind));
+    // 一 peer 一档：同名文件已属其他 peer（显示名撞名）时追加 -2/-3；frontmatter peer 归属核对
+    let mut rel = format!("{ARCHIVE_DIR}/{base}.md");
+    let mut n = 1;
+    loop {
+        let candidate = if n == 1 {
+            format!("{ARCHIVE_DIR}/{base}.md")
+        } else {
+            format!("{ARCHIVE_DIR}/{base}-{n}.md")
+        };
+        let full = root_dir.join(&candidate);
+        if !full.exists() || frontmatter_peer(&full).as_deref() == Some(peer.as_str()) {
+            rel = candidate;
+            break;
+        }
+        n += 1;
+    }
+    let full = crate::util::safe_join(root_dir, &rel)?;
+    let mut content = match std::fs::read_to_string(&full) {
+        Ok(existing) => existing, // append-only：旧档原样保留，frontmatter 不重写
+        Err(_) => archive_header(&kind, &peer, &sender, msgs[0].3),
+    };
+    content.push_str(&section);
+    app.mark_self_write(&full);
+    crate::notes::write_atomic(&full, content.as_bytes())?;
+    crate::index::index_paths(app, root, &[rel])?;
+    app.db().with(root, |conn| {
+        conn.execute(
+            "UPDATE msg_peers SET last_archived_msg_id = ?1 WHERE channel_id = ?2 AND conversation_id = ?3",
+            rusqlite::params![last_id, channel_id, conversation_id],
+        )
+        .map_err(str_err)?;
+        Ok::<_, String>(())
+    })?;
+    Ok(())
 }
 
-/// 客服消息文本载荷：字段只有接收人与回复文本本身（出站零采集红线）
-fn mp_send_body(reply: &ReplyCtx, text: &str) -> Value {
-    json!({ "touser": reply.peer, "msgtype": "text", "text": { "content": text } })
+/// 新档头：frontmatter 五字段（source/channel/peer/sender/created）+ 标题
+fn archive_header(kind: &str, peer: &str, sender: &str, created_at: i64) -> String {
+    format!(
+        "---\nsource: messaging\nchannel: {kind}\npeer: {peer}\nsender: {}\ncreated: {}\n---\n\n# {} · {}\n",
+        sender.trim(),
+        time_text(created_at),
+        kind_label(kind),
+        sanitize_name(if sender.trim().is_empty() { peer } else { sender }),
+    )
 }
 
-impl ChannelTransport for MpChannel {
-    fn kind(&self) -> &'static str {
-        "mp"
-    }
-    fn detect(&self, creds: &Creds) -> Result<(), String> {
-        let miss = creds.missing_for("mp");
-        if !miss.is_empty() {
-            return Err(format!("凭据要填完整：缺{miss}"));
+/// 一轮一节（PRD §4 行格式）：`### <时间> · <sender>` + 引用原文（user 行）+ 回复段（assistant 行）
+fn render_section(msgs: &[(i64, String, String, i64)], sender: &str, peer: &str) -> String {
+    let who = sanitize_name(if sender.trim().is_empty() { peer } else { sender });
+    let mut s = format!("\n### {} · {who}\n", time_text(msgs[0].3));
+    let mut reply = String::new();
+    for (_, role, content, _) in msgs {
+        if role == "assistant" {
+            if !reply.is_empty() {
+                reply.push_str("\n\n");
+            }
+            reply.push_str(content.trim());
+        } else {
+            for line in content.lines() {
+                s.push_str("> ");
+                s.push_str(line);
+                s.push('\n');
+            }
         }
-        mp_token(creds).map(|_| ())
     }
-    fn session(
-        &self,
-        creds: &Creds,
-        on_status: &dyn Fn(&str),
-        _on_inbound: &mut dyn FnMut(InboundMsg),
-        stop: &AtomicBool,
-    ) -> Result<(), String> {
-        let miss = creds.missing_for("mp");
-        if !miss.is_empty() {
-            return Err(format!("凭据不完整：缺{miss}"));
-        }
-        on_status(
-            "仅发送：回复可送达；收消息需公众号服务器配置（公网回调），本应用不引入第三方公网服务",
-        );
-        while !nap(stop, Duration::from_secs(2)) {}
-        Ok(())
+    if !reply.is_empty() {
+        s.push('\n');
+        s.push_str(&reply);
+        s.push('\n');
     }
-    fn send(&self, creds: &Creds, reply: &ReplyCtx, text: &str) -> Result<(), String> {
-        let miss = creds.missing_for("mp");
-        if !miss.is_empty() {
-            return Err(format!("凭据要填完整：缺{miss}"));
-        }
-        let token = mp_token(creds).map_err(|e| format!("公众号发送失败：{e}"))?;
-        let resp = client()
-            .post(&format!(
-                "{}/message/custom/send?access_token={token}",
-                mp_api()
-            ))
-            .send_string(&mp_send_body(reply, text).to_string())
-            .map_err(|e| format!("公众号发送失败：{e}"))?;
-        let body = parse_json(resp).map_err(|e| format!("公众号发送失败：{e}"))?;
-        let code = body.get("errcode").and_then(Value::as_i64).unwrap_or(0);
-        if code != 0 {
-            return Err(format!(
-                "公众号发送失败（errcode {code}）：{}——客服消息只能在用户 48 小时内互动过之后发送",
-                body.get("errmsg")
-                    .and_then(Value::as_str)
-                    .unwrap_or("未知错误")
-            ));
-        }
-        Ok(())
-    }
+    s
 }
 
-// ---------- 个人微信（本机微信桥客户端；WeChatFerry 类桥，Windows） ----------
-
-/// 本机桥最小协议（桥由用户在本机运行，Nova 只做 HTTP 客户端）：
-/// - GET  {base}/ping                  → 200 即存活（detect 用）
-/// - GET  {base}/messages?after=<id>   → {"messages":[{"id":递增整数,"from":"wxid 或群 id","sender":"昵称","text":"文本","group":布尔}]}
-/// - POST {base}/send {"to":"…","text":"…"} → {"ok":true}
-/// 桥地址存凭据 bridge_url；可选鉴权 Token 存 app_secret 位，以 `Authorization: Bearer <token>` 携带
-const BRIDGE_POLL_SECS: u64 = 2;
-const BRIDGE_GUIDE: &str = "请先在本机运行微信客户端与微信桥服务（WeChatFerry 类开源桥，Windows），再把桥地址（如 http://127.0.0.1:10086）填入凭据";
-
-/// 桥 GET 请求（带可选鉴权头）→ JSON
-fn bridge_get(base: &str, path: &str, creds: &Creds) -> Res<Value> {
-    let mut req = client().get(&format!("{base}{path}"));
-    let token = creds.app_secret.trim();
-    if !token.is_empty() {
-        req = req.set("Authorization", &format!("Bearer {token}"));
-    }
-    let resp = req
-        .call()
-        .map_err(|e| format!("微信桥连接失败：{e}。{BRIDGE_GUIDE}"))?;
-    parse_json(resp).map_err(|e| format!("微信桥响应异常：{e}。{BRIDGE_GUIDE}"))
+/// 秒 → `YYYY-MM-DD HH:MM:SS`（本机时区；automation 产物同口径）
+fn time_text(secs: i64) -> String {
+    chrono::DateTime::from_timestamp(secs.max(0), 0)
+        .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
+        .unwrap_or_default()
 }
 
-/// 桥消息行 → InboundMsg（空 from / 非文本行忽略：不进会话）
-fn wx_bridge_event(m: &Value) -> Option<InboundMsg> {
-    let peer = m
-        .get("from")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if peer.is_empty() {
-        return None;
-    }
-    let text = m
-        .get("text")
-        .and_then(Value::as_str)
-        .unwrap_or("")
+/// peer 显示名 → 文件名安全段：Windows 非法字符/控制符换 `-`，去尾点空格，截 60 字
+fn sanitize_name(raw: &str) -> String {
+    let s: String = raw
         .trim()
         .chars()
-        .take(TEXT_MAX)
-        .collect::<String>();
-    if text.is_empty() {
-        return None;
-    }
-    let group = m
-        .get("group")
-        .and_then(Value::as_bool)
-        .unwrap_or(peer.ends_with("@chatroom"));
-    let bridge_msg_id = m.get("id").and_then(Value::as_i64).unwrap_or(0).to_string();
-    Some(InboundMsg {
-        reply: ReplyCtx {
-            peer: peer.clone(),
-            group,
-            msg_id: bridge_msg_id.clone(),
-        },
-        peer,
-        sender: m
-            .get("sender")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        group,
-        text,
-        event_id: bridge_msg_id,
-    })
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => '-',
+            c => c,
+        })
+        .collect();
+    let s: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let s: String = s.trim_matches(|c| c == '.' || c == ' ').chars().take(60).collect();
+    if s.is_empty() { "unknown".into() } else { s }
 }
 
-impl ChannelTransport for WxPersonalChannel {
-    fn kind(&self) -> &'static str {
-        "wxpersonal"
-    }
-    fn detect(&self, creds: &Creds) -> Result<(), String> {
-        let base = creds.bridge_url.trim().trim_end_matches('/').to_string();
-        if base.is_empty() {
-            return Err(format!("凭据要填完整：缺微信桥地址。{BRIDGE_GUIDE}"));
-        }
-        bridge_get(&base, "/ping", creds).map(|_| ())
-    }
-    fn session(
-        &self,
-        creds: &Creds,
-        on_status: &dyn Fn(&str),
-        on_inbound: &mut dyn FnMut(InboundMsg),
-        stop: &AtomicBool,
-    ) -> Result<(), String> {
-        let base = creds.bridge_url.trim().trim_end_matches('/').to_string();
-        if base.is_empty() {
-            return Err(format!("凭据不完整：缺微信桥地址。{BRIDGE_GUIDE}"));
-        }
-        // 先做一次存活探测：桥未运行时给利他安装引导，而不是裸连接错误
-        bridge_get(&base, "/ping", creds).map_err(|e| format!("未连上微信桥：{e}"))?;
-        on_status("已连接微信桥");
-        let mut after: i64 = 0;
-        loop {
-            if nap(stop, Duration::from_secs(BRIDGE_POLL_SECS)) {
-                return Ok(());
-            }
-            let body = bridge_get(&base, &format!("/messages?after={after}"), creds)?;
-            for m in body
-                .get("messages")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or(&[])
-            {
-                let id = m.get("id").and_then(Value::as_i64).unwrap_or(0);
-                if id > after {
-                    after = id;
-                }
-                if let Some(msg) = wx_bridge_event(m) {
-                    on_inbound(msg);
-                }
-            }
-        }
-    }
-    fn send(&self, creds: &Creds, reply: &ReplyCtx, text: &str) -> Result<(), String> {
-        let base = creds.bridge_url.trim().trim_end_matches('/').to_string();
-        if base.is_empty() {
-            return Err(format!("凭据要填完整：缺微信桥地址。{BRIDGE_GUIDE}"));
-        }
-        let mut req = client()
-            .post(&format!("{base}/send"))
-            .set("Content-Type", "application/json");
-        let token = creds.app_secret.trim();
-        if !token.is_empty() {
-            req = req.set("Authorization", &format!("Bearer {token}"));
-        }
-        let resp = req
-            .send_string(&json!({ "to": reply.peer, "text": text }).to_string())
-            .map_err(|e| format!("微信桥发送失败：{e}。{BRIDGE_GUIDE}"))?;
-        let body = parse_json(resp).map_err(|e| format!("微信桥响应异常：{e}"))?;
-        if body.get("ok").and_then(Value::as_bool) != Some(true) {
-            return Err(format!("微信桥发送失败：{}", body));
-        }
-        Ok(())
-    }
+/// 读已有档 frontmatter 的 `peer:` 行（撞名归属核对；缺/坏 = None）
+fn frontmatter_peer(path: &Path) -> Option<String> {
+    let head = std::fs::read_to_string(path).ok()?;
+    head.lines()
+        .take(10)
+        .find_map(|l| l.strip_prefix("peer:").map(|v| v.trim().to_string()))
 }
 
 // ---------- 运行时枢纽：连接线程 / 入站入库 / 回复 ----------
@@ -1631,11 +1529,15 @@ mod tests {
     // ---------- 注册表 ----------
 
     #[test]
-    fn registry_resolves_all_five_kinds() {
+    fn registry_resolves_all_three_kinds() {
+        assert_eq!(CHANNEL_KINDS.len(), 3, "T-163 收敛后 CHANNEL_KINDS=3");
         for kind in CHANNEL_KINDS {
-            assert_eq!(transport_of(kind).unwrap().kind(), kind, "五渠道都有真实现");
+            assert_eq!(transport_of(kind).unwrap().kind(), kind, "三渠道都有真实现");
         }
         assert!(transport_of("hack").is_err());
+        // 收敛删除的渠道不再有实现（mp/wxpersonal 降为遗留标注位）
+        assert!(transport_of("mp").is_err());
+        assert!(transport_of("wxpersonal").is_err());
     }
 
     // ---------- A2 渠道：凭据口径与载荷字段（纯函数） ----------
@@ -1648,7 +1550,6 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(base.missing_for("feishu"), "");
-        assert_eq!(base.missing_for("mp"), "");
         // wecom 需要 corpid/secret/agentid 三件
         assert_eq!(base.missing_for("wecom"), "企业 ID（corpid）");
         let no_secret = Creds {
@@ -1667,23 +1568,18 @@ mod tests {
             "",
             "wecom 三件齐备后不再落回通用检查"
         );
-        // wxpersonal 只看桥地址（Token 可选）
-        assert_eq!(base.missing_for("wxpersonal"), "微信桥地址");
-        assert_eq!(
-            Creds {
-                bridge_url: " http://127.0.0.1:1 ".into(),
-                ..Default::default()
-            }
-            .missing_for("wxpersonal"),
-            ""
-        );
         // serde default 兼容旧存量（只有两项的 JSON 反序列化不炸）
         let old: Creds = serde_json::from_str(r#"{"app_id":"a","app_secret":"s"}"#).unwrap();
         assert_eq!(old, base, "旧两项存量 JSON 反序列化补齐扩展字段默认空");
+        // 旧存量的 bridge_url 字段（wxpersonal 已删）反序列化忽略不炸
+        let legacy: Creds =
+            serde_json::from_str(r#"{"app_id":"a","app_secret":"s","bridge_url":"http://x"}"#)
+                .unwrap();
+        assert_eq!(legacy, base, "遗留字段被忽略");
     }
 
     #[test]
-    fn wecom_and_mp_payloads_carry_only_peer_and_reply_text() {
+    fn wecom_payload_carries_only_peer_and_reply_text() {
         let reply = ReplyCtx {
             peer: "member1".into(),
             group: false,
@@ -1699,68 +1595,12 @@ mod tests {
             4,
             "载荷不夹带任何笔记内容/查询词（零采集）"
         );
-        let m = mp_send_body(&reply, "公号回复");
-        assert_eq!(m["touser"], "member1");
-        assert_eq!(m["msgtype"], "text");
-        assert_eq!(m["text"]["content"], "公号回复");
-        assert_eq!(
-            m.as_object().unwrap().len(),
-            3,
-            "载荷不夹带任何笔记内容/查询词（零采集）"
-        );
     }
 
+    /// 假服务 E2E（真实 HTTP 往返，零真网）：企业微信走 env 缝指向本地假服务，
+    /// detect（gettoken）+ send（message/send 载荷断言）真实 HTTP 往返
     #[test]
-    fn wx_bridge_event_parses_text_and_skips_non_text() {
-        let m = wx_bridge_event(
-            &json!({ "id": 7, "from": "wxid_a", "sender": "甲", "text": "你好", "group": false }),
-        )
-        .expect("文本行解析");
-        assert_eq!(m.peer, "wxid_a");
-        assert_eq!(m.sender, "甲");
-        assert_eq!(m.text, "你好");
-        assert!(!m.group);
-        assert_eq!(m.reply.msg_id, "7");
-        // 群 id 后缀兜底判群
-        let g = wx_bridge_event(&json!({ "id": 8, "from": "123@chatroom", "text": "在吗" }))
-            .expect("群行解析");
-        assert!(g.group);
-        // 空文本 / 空 from 忽略
-        assert!(wx_bridge_event(&json!({ "id": 9, "from": "wxid_b", "text": "" })).is_none());
-        assert!(wx_bridge_event(&json!({ "id": 10, "from": "", "text": "x" })).is_none());
-    }
-
-    #[test]
-    fn wxpersonal_detect_without_bridge_gives_install_guide() {
-        let _g = msg_tests_lock();
-        // 空地址 = 明确缺项文案
-        let e = transport_of("wxpersonal")
-            .unwrap()
-            .detect(&Creds::default())
-            .unwrap_err();
-        assert!(e.contains("微信桥地址"));
-        // 地址指向无人监听的端口 = 利他安装引导（不裸抛连接错误）
-        let gate = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let dead_port = gate.local_addr().unwrap().port();
-        drop(gate);
-        let creds = Creds {
-            bridge_url: format!("http://127.0.0.1:{dead_port}"),
-            ..Default::default()
-        };
-        let e = transport_of("wxpersonal")
-            .unwrap()
-            .detect(&creds)
-            .unwrap_err();
-        assert!(
-            e.contains("微信桥") && e.contains("WeChatFerry"),
-            "实际文案：{e}"
-        );
-    }
-
-    /// 假服务 E2E（真实 HTTP 往返，零真网）：企业微信/公众号走 env 缝指向本地假服务并断言
-    /// 载荷字段；个人微信桥走凭据里的桥地址，收（轮询）发（send 载荷+鉴权头）往返
-    #[test]
-    fn fake_services_round_trip_wecom_mp_and_bridge() {
+    fn fake_services_round_trip_wecom() {
         let _g = msg_tests_lock(); // env 缝是进程级全局：本测试独占串行
         let log: Arc<Mutex<Vec<(String, String, String)>>> = Arc::new(Mutex::new(Vec::new())); // (tag, path, body)
 
@@ -1822,130 +1662,6 @@ mod tests {
             );
         }
         drop(wecom);
-
-        // ---- 公众号：同形态 ----
-        let mlog = log.clone();
-        let mp = FakeHttp::start(move |_method, path, body, _auth| {
-            mlog.lock()
-                .unwrap()
-                .push(("MP".into(), path.to_string(), body.to_string()));
-            if path.starts_with("/token") {
-                assert!(
-                    path.contains("appid=mp1") && path.contains("secret=ms"),
-                    "token 带公众号凭据：{path}"
-                );
-                (200, r#"{"access_token":"mtok","expires_in":7200}"#.into())
-            } else if path.starts_with("/message/custom/send") {
-                let v: Value = serde_json::from_str(body).unwrap();
-                assert_eq!(v["touser"], "openid9");
-                assert_eq!(v["msgtype"], "text");
-                assert_eq!(v["text"]["content"], "公号回复");
-                (200, r#"{"errcode":0,"errmsg":"ok"}"#.into())
-            } else {
-                (404, "{}".into())
-            }
-        });
-        // SAFETY: 同上
-        unsafe { std::env::set_var("NOVA_MSG_MP_API", &mp.url) };
-        let mc = transport_of("mp").unwrap();
-        let mcreds = Creds {
-            app_id: "mp1".into(),
-            app_secret: "ms".into(),
-            ..Default::default()
-        };
-        mc.detect(&mcreds).expect("mp detect 往返");
-        mc.send(
-            &mcreds,
-            &ReplyCtx {
-                peer: "openid9".into(),
-                ..Default::default()
-            },
-            "公号回复",
-        )
-        .expect("mp send 往返");
-        drop(mp);
-
-        // ---- 个人微信桥：ping → 轮询收到入站 → 按入站 peer 回发（载荷+鉴权头断言）----
-        let queue: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(vec![
-            json!({ "id": 7, "from": "wxid_a", "sender": "甲", "text": "你好", "group": false }),
-        ]));
-        let q2 = queue.clone();
-        let blog = log.clone();
-        let bridge = FakeHttp::start(move |_method, path, body, auth| {
-            blog.lock()
-                .unwrap()
-                .push(("WX".into(), path.to_string(), body.to_string()));
-            if path.starts_with("/ping") {
-                assert_eq!(auth, "Bearer bridge-tok", "桥鉴权头携带可选 Token");
-                (200, r#"{"ok":true}"#.into())
-            } else if path.starts_with("/messages") {
-                let after: i64 = path
-                    .split("after=")
-                    .nth(1)
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(0);
-                let got: Vec<Value> = q2
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|m| m["id"].as_i64().unwrap_or(0) > after)
-                    .cloned()
-                    .collect();
-                (
-                    200,
-                    serde_json::to_string(&json!({ "messages": got })).unwrap(),
-                )
-            } else if path.starts_with("/send") {
-                let v: Value = serde_json::from_str(body).unwrap();
-                assert_eq!(auth, "Bearer bridge-tok", "send 同样带鉴权头");
-                assert_eq!(v["to"], "wxid_a", "载荷字段：to");
-                assert_eq!(v["text"], "回信", "载荷只有回复文本本身");
-                (200, r#"{"ok":true}"#.into())
-            } else {
-                (404, "{}".into())
-            }
-        });
-        let xc = transport_of("wxpersonal").unwrap();
-        let xcreds = Creds {
-            bridge_url: bridge.url.clone(),
-            app_secret: "bridge-tok".into(),
-            ..Default::default()
-        };
-        xc.detect(&xcreds).expect("桥 detect 往返");
-        // 收：会话线程轮询到入站消息；stop 信号让会话尽快干净返回
-        let got: Arc<Mutex<Vec<InboundMsg>>> = Arc::new(Mutex::new(Vec::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (s2, g2, st2, stop2) = (stop.clone(), got.clone(), xcreds.clone(), stop.clone());
-        let h = std::thread::spawn(move || {
-            xc.session(&st2, &|_| {}, &mut |m| g2.lock().unwrap().push(m), &s2)
-        });
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while got.lock().unwrap().is_empty() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        let first = got
-            .lock()
-            .unwrap()
-            .first()
-            .cloned()
-            .expect("桥轮询收到入站消息");
-        assert_eq!(
-            got.lock().unwrap().len(),
-            1,
-            "after 游标推进：同一消息不重复进环"
-        );
-        assert_eq!(first.peer, "wxid_a");
-        assert_eq!(first.text, "你好");
-        assert_eq!(first.sender, "甲");
-        assert_eq!(first.reply.msg_id, "7");
-        // 发：按入站定位回一条（桥侧断言载荷与鉴权头）
-        xc.send(&xcreds, &first.reply, "回信")
-            .expect("桥 send 往返");
-        stop.store(true, Ordering::SeqCst);
-        drop(stop2);
-        h.join()
-            .expect("会话线程随 stop 干净退出")
-            .expect("stop 路径返回 Ok");
     }
 
     /// 最小 HTTP/1.1 假服务：每连接一请求（Connection: close）；handler 收
@@ -2072,12 +1788,15 @@ mod tests {
         creds_set(
             &id,
             &Creds {
-                bridge_url: "http://127.0.0.1:1".into(),
+                corpid: "corp1".into(),
+                agentid: "42".into(),
                 ..Default::default()
             },
         )
         .unwrap();
-        assert_eq!(creds_get(&id).unwrap().bridge_url, "http://127.0.0.1:1");
+        let got2 = creds_get(&id).unwrap();
+        assert_eq!(got2.corpid, "corp1");
+        assert_eq!(got2.agentid, "42");
         creds_clear(&id);
         assert!(creds_get(&id).is_none(), "随档清");
     }
@@ -2281,6 +2000,256 @@ mod tests {
         assert_eq!(rows[0]["title"], "", "LEFT JOIN 悬空会话不炸");
         assert_eq!(rows[1]["title"], "飞书小助 · 甲");
         assert_eq!(rows[1]["conversation_id"], conv);
+    }
+
+    // ---------- md 归档（T-163：AC2 双消息+水位 / AC3 删库重建 / AC4 关闭零写入） ----------
+
+    /// 归档测试夹具：库根 + 渠道档案 + 归档开关 + App（事件桥捕获）
+    fn archive_fixture(tag: &str) -> (PathBuf, crate::state::App) {
+        let dir = crate::util::test_dir(tag);
+        let root = dir.join("vault");
+        std::fs::create_dir_all(&root).unwrap();
+        settings::save_channels_dir(
+            &dir,
+            vec![ChannelConfig {
+                id: "chf".into(),
+                kind: "feishu".into(),
+                name: "飞书小助".into(),
+                enabled: true,
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+        settings::remember_vault_dir(&dir, root.to_string_lossy().as_ref()).unwrap();
+        let mut s = settings::load_dir(&dir);
+        s.messaging_archive_enabled = true;
+        settings::set_dir(&dir, s).unwrap();
+        (root, crate::state::App::new())
+    }
+
+    /// 造一轮：peer 映射行 + user/assistant 消息行（直接落 SQL，模拟 ingest+回答落库后的状态）
+    fn seed_round(
+        app: &crate::state::App,
+        root: &Path,
+        conv_id: i64,
+        title: &str,
+        peer: &str,
+        sender: &str,
+        rounds: &[(&str, &str)],
+    ) {
+        app.db()
+            .with(root.to_string_lossy().as_ref(), |conn| {
+                conn.execute(
+                    "INSERT OR IGNORE INTO ai_conversations (id, vault_root, title, created_at, updated_at) VALUES (?1, ?2, ?3, 1, 1)",
+                    rusqlite::params![conv_id, root.to_string_lossy(), title],
+                )
+                .map_err(str_err)?;
+                conn.execute(
+                    "INSERT OR IGNORE INTO msg_peers (channel_id, peer, conversation_id, sender, reply_json, last_at) VALUES ('chf', ?1, ?2, ?3, '{}', 2)",
+                    rusqlite::params![peer, conv_id, sender],
+                )
+                .map_err(str_err)?;
+                let base: i64 = conn
+                    .query_row("SELECT COALESCE(MAX(id), 0) FROM ai_messages", [], |r| r.get(0))
+                    .map_err(str_err)?;
+                for (i, (role, content)) in rounds.iter().enumerate() {
+                    conn.execute(
+                        "INSERT INTO ai_messages (id, conversation_id, role, content, created_at) VALUES (?1, ?2, ?3, ?4, 1700000000)",
+                        rusqlite::params![base + i as i64 + 1, conv_id, role, content],
+                    )
+                    .map_err(str_err)?;
+                }
+                Ok::<(), String>(())
+            })
+            .unwrap();
+    }
+
+    fn read_archive(root: &Path, name: &str) -> String {
+        std::fs::read_to_string(root.join("消息").join(name)).unwrap()
+    }
+
+    #[test]
+    fn archive_turn_writes_frontmatter_and_both_messages() {
+        let (root, app) = archive_fixture("msg-archive-basic");
+        seed_round(
+            &app,
+            &root,
+            1,
+            "飞书小助 · 甲",
+            "oc_7",
+            "甲",
+            &[("user", "我笔记里 XX 怎么写的"), ("assistant", "在《XX》里，要旨是增量。")],
+        );
+        let home = root.parent().unwrap().to_path_buf();
+        archive_turn(&app, &home, root.to_string_lossy().as_ref(), "chf", 1).unwrap();
+        let md = read_archive(&root, "飞书机器人-甲.md");
+        // frontmatter 五字段齐（PRD §5）
+        for key in ["source:", "channel: feishu", "peer: oc_7", "sender: 甲", "created:"] {
+            assert!(md.contains(key), "frontmatter 缺 {key}：{md}");
+        }
+        // 正文含该轮双消息：原文引用 + 回复段
+        assert!(md.contains("### "), "轮次标题：{md}");
+        assert!(md.contains("> 我笔记里 XX 怎么写的"), "引用原文：{md}");
+        assert!(md.contains("在《XX》里，要旨是增量。"), "回复段：{md}");
+        assert!(md.contains("# 飞书机器人 · 甲"), "文档标题：{md}");
+        // 水位前移到本轮最后一条
+        let wm: i64 = app
+            .db()
+            .with(root.to_string_lossy().as_ref(), |conn| {
+                conn.query_row("SELECT last_archived_msg_id FROM msg_peers WHERE channel_id='chf'", [], |r| r.get(0))
+                    .map_err(str_err)
+            })
+            .unwrap();
+        assert_eq!(wm, 2);
+    }
+
+    #[test]
+    fn archive_turn_two_rounds_append_no_duplicate_lines() {
+        let (root, app) = archive_fixture("msg-archive-two-rounds");
+        seed_round(&app, &root, 1, "t", "oc_7", "甲", &[("user", "问一"), ("assistant", "答一")]);
+        let home = root.parent().unwrap().to_path_buf();
+        let rt = root.to_string_lossy().to_string();
+        archive_turn(&app, &home, &rt, "chf", 1).unwrap();
+        seed_round(&app, &root, 1, "t", "oc_7", "甲", &[("user", "问二"), ("assistant", "答二")]);
+        archive_turn(&app, &home, &rt, "chf", 1).unwrap();
+        let md = read_archive(&root, "飞书机器人-甲.md");
+        assert_eq!(md.matches("### ").count(), 2, "两轮两段：{md}");
+        assert_eq!(md.matches("> 问一").count(), 1, "无重复行");
+        assert_eq!(md.matches("> 问二").count(), 1);
+        assert_eq!(md.matches("---").count(), 2, "frontmatter 只有一份：{md}");
+        assert!(md.contains("答一") && md.contains("答二"));
+        let wm: i64 = app
+            .db()
+            .with(&rt, |conn| {
+                conn.query_row("SELECT last_archived_msg_id FROM msg_peers WHERE channel_id='chf'", [], |r| r.get(0))
+                    .map_err(str_err)
+            })
+            .unwrap();
+        assert_eq!(wm, 4, "水位递增到第二条 assistant 行");
+        // 水位已齐：重复触发零改动（幂等）
+        let before = md.clone();
+        archive_turn(&app, &home, &rt, "chf", 1).unwrap();
+        assert_eq!(read_archive(&root, "飞书机器人-甲.md"), before, "无差额不重写");
+    }
+
+    #[test]
+    fn delete_nova_rebuild_appends_into_same_file() {
+        let (root, app) = archive_fixture("msg-archive-rebuild");
+        let home = root.parent().unwrap().to_path_buf();
+        let rt = root.to_string_lossy().to_string();
+        // 第一轮归档：连接随 App 释放（Windows 文件锁）后再删 .nova
+        let before = {
+            seed_round(&app, &root, 1, "t", "oc_9", "乙", &[("user", "历史问"), ("assistant", "历史答")]);
+            archive_turn(&app, &home, &rt, "chf", 1).unwrap();
+            read_archive(&root, "飞书机器人-乙.md")
+        };
+        drop(app);
+        // 删 .nova → 重建（新 App = 新连接，迁移重跑，id 序列归零）
+        std::fs::remove_dir_all(root.join(".nova")).unwrap();
+        let app2 = crate::state::App::new();
+        seed_round(&app2, &root, 1, "t", "oc_9", "乙", &[("user", "新问"), ("assistant", "新答")]);
+        archive_turn(&app2, &home, &rt, "chf", 1).unwrap();
+        let md = read_archive(&root, "飞书机器人-乙.md");
+        assert!(md.starts_with(&before), "旧档原样保留在前（append-only）：{md}");
+        assert!(md.contains("> 新问") && md.contains("新答"), "新轮进同一档：{md}");
+        assert_eq!(md.matches("---").count(), 2, "frontmatter 不重写");
+    }
+
+    #[test]
+    fn archive_disabled_writes_nothing() {
+        let dir = crate::util::test_dir("msg-archive-off");
+        let root = dir.join("vault");
+        std::fs::create_dir_all(&root).unwrap();
+        settings::save_channels_dir(
+            &dir,
+            vec![ChannelConfig {
+                id: "chf".into(),
+                kind: "feishu".into(),
+                name: "n".into(),
+                enabled: true,
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+        settings::remember_vault_dir(&dir, root.to_string_lossy().as_ref()).unwrap();
+        let app = crate::state::App::new();
+        seed_round(&app, &root, 1, "t", "oc_1", "甲", &[("user", "q"), ("assistant", "a")]);
+        // 开关缺省 false：零 md 写入（PRD AC4）
+        archive_turn(&app, &dir, root.to_string_lossy().as_ref(), "chf", 1).unwrap();
+        assert!(!root.join("消息").exists(), "关归档零写入");
+    }
+
+    #[test]
+    fn same_display_name_collision_gets_dash_two() {
+        let (root, app) = archive_fixture("msg-archive-collision");
+        let home = root.parent().unwrap().to_path_buf();
+        let rt = root.to_string_lossy().to_string();
+        seed_round(&app, &root, 1, "t", "oc_a", "甲", &[("user", "甲问"), ("assistant", "甲答")]);
+        archive_turn(&app, &home, &rt, "chf", 1).unwrap();
+        // 另一 peer 同显示名：撞名追加 -2，旧档不动
+        app.db()
+            .with(&rt, |conn| {
+                conn.execute(
+                    "INSERT INTO ai_conversations (id, vault_root, title, created_at, updated_at) VALUES (2, ?1, 't', 1, 1)",
+                    rusqlite::params![rt],
+                )
+                .map_err(str_err)?;
+                conn.execute(
+                    "INSERT INTO msg_peers (channel_id, peer, conversation_id, sender, reply_json, last_at) VALUES ('chf', 'oc_b', 2, '甲', '{}', 2)",
+                    [],
+                )
+                .map_err(str_err)?;
+                conn.execute(
+                    "INSERT INTO ai_messages (id, conversation_id, role, content, created_at) VALUES (11, 2, 'user', '乙问', 1700000000)",
+                    [],
+                )
+                .map_err(str_err)?;
+                conn.execute(
+                    "INSERT INTO ai_messages (id, conversation_id, role, content, created_at) VALUES (12, 2, 'assistant', '乙答', 1700000000)",
+                    [],
+                )
+                .map_err(str_err)?;
+                Ok::<(), String>(())
+            })
+            .unwrap();
+        archive_turn(&app, &home, &rt, "chf", 2).unwrap();
+        let md2 = read_archive(&root, "飞书机器人-甲-2.md");
+        assert!(md2.contains("peer: oc_b") && md2.contains("乙问"), "撞名档归新 peer：{md2}");
+        assert!(read_archive(&root, "飞书机器人-甲.md").contains("甲问"), "旧档不被污染");
+    }
+
+    #[test]
+    fn archive_write_failure_keeps_watermark() {
+        let (root, app) = archive_fixture("msg-archive-fail");
+        let home = root.parent().unwrap().to_path_buf();
+        let rt = root.to_string_lossy().to_string();
+        seed_round(&app, &root, 1, "t", "oc_3", "丙", &[("user", "q"), ("assistant", "a")]);
+        // 归档目录被同名文件占位：write_atomic 的 create_dir_all 必炸 → Err + 水位不动（下轮补写）
+        std::fs::write(root.join("消息"), b"occupied").unwrap();
+        assert!(archive_turn(&app, &home, &rt, "chf", 1).is_err(), "写盘失败必须报错");
+        let wm: i64 = app
+            .db()
+            .with(&rt, |conn| {
+                conn.query_row("SELECT last_archived_msg_id FROM msg_peers WHERE channel_id='chf'", [], |r| r.get(0))
+                    .map_err(str_err)
+            })
+            .unwrap();
+        assert_eq!(wm, 0, "水位不动，下轮按 id > 水位 补写");
+    }
+
+    #[test]
+    fn render_section_and_sanitize_shapes() {
+        let msgs = vec![
+            (1i64, "user".to_string(), "第一行\n第二行".to_string(), 1700000000),
+            (2, "assistant".to_string(), "答复".to_string(), 1700000001),
+        ];
+        let s = render_section(&msgs, "甲", "oc_x");
+        assert!(s.contains("> 第一行") && s.contains("> 第二行"), "多行逐行引用：{s}");
+        assert!(s.contains("答复"));
+        assert_eq!(sanitize_name("a/b:c*d?e\"f<g>h|i"), "a-b-c-d-e-f-g-h-i");
+        assert_eq!(sanitize_name("  甲  "), "甲");
+        assert_eq!(sanitize_name(""), "unknown");
+        assert_eq!(sanitize_name("尾点.").trim_end_matches('.'), sanitize_name("尾点"));
     }
 
     // ---------- send_reply 路由 ----------

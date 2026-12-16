@@ -35,7 +35,7 @@ import test from 'node:test'
 
 const { handleInbound, recordsToHistory } = await import('./messaging.ts')
 // 动态 import：静态导入会被提升到 register() 装载器之前，'.ts' 解析需要装载器先就位（模块装载边界）
-const { MSG_CHANNEL_SPECS, credMissing, specOf, EMPTY_CRED_DRAFT } = await import('./msgChannels.ts')
+const { MSG_CHANNEL_SPECS, credMissing, specOf, EMPTY_CRED_DRAFT, healthRows } = await import('./msgChannels.ts')
 import type { ChatRecord } from './backend.ts'
 
 const record = (id: number, role: string, content: string): ChatRecord => ({
@@ -61,30 +61,42 @@ test('recordsToHistory keeps last 20 and merges legacy roles into user', () => {
   assert.equal(recordsToHistory([]).length, 0)
 })
 
-test('msg channel specs: five kinds, sendOnly cards, required fields (A2 contract with Rust Creds)', () => {
-  const kinds = ['feishu', 'qq', 'wecom', 'mp', 'wxpersonal']
+test('msg channel specs: three kinds after T-163, push-only card, required fields (A2 contract with Rust Creds)', () => {
+  // T-163 渠道收敛：CHANNEL_KINDS=3（mp/wxpersonal 删除，wecom 降纯推送）
+  const kinds = ['feishu', 'qq', 'wecom']
   assert.deepEqual(MSG_CHANNEL_SPECS.map(s => s.kind), kinds, '与 Rust CHANNEL_KINDS 一一对应')
+  assert.ok(!specOf('mp') && !specOf('wxpersonal'), '收敛删除的渠道无规格')
   for (const spec of MSG_CHANNEL_SPECS) {
     assert.ok(spec.label, `${spec.kind} 有展示名`)
     assert.ok(spec.fields.length > 0, `${spec.kind} 有凭据字段`)
     assert.ok(spec.guide.length > 0, `${spec.kind} 有说明卡`)
     for (const f of spec.fields) assert.ok(f.label && f.placeholder, `${spec.kind}.${f.key} 字段完整`)
   }
-  // 回调依赖型渠道（负责人裁定降级）：仅发送徽标 + 说明卡说清楚边界
-  assert.deepEqual(MSG_CHANNEL_SPECS.filter(s => s.sendOnly).map(s => s.kind), ['wecom', 'mp'])
-  for (const k of ['wecom', 'mp']) {
-    const s = specOf(k)!
-    assert.ok(s.guide.some(g => g.includes('仅发送')), `${k} 说明卡交代仅发送边界`)
-  }
-  assert.ok(specOf('wxpersonal')!.guide.some(g => g.includes('桥')), '个人微信说明卡交代本机桥')
-  assert.ok(specOf('wxpersonal')!.guide.some(g => g.includes('风控')), '个人微信说明卡交代灰色风险')
-  // 字段键面 = Rust Creds 字段（wecom 走 corpid/agentid；wxpersonal 走 bridge_url）
-  assert.deepEqual(specOf('wecom')!.fields.map(f => f.key), ['corpid', 'app_secret', 'agentid'])
-  assert.deepEqual(specOf('mp')!.fields.map(f => f.key), ['app_id', 'app_secret'])
-  assert.deepEqual(specOf('wxpersonal')!.fields.map(f => f.key), ['bridge_url', 'app_secret'])
-  // 桥 Token 可选，其余必填
-  assert.equal(specOf('wxpersonal')!.fields.find(f => f.key === 'app_secret')!.required, false)
-  assert.equal(specOf('wxpersonal')!.fields.find(f => f.key === 'bridge_url')!.required, true)
+  // 回调依赖型渠道（T-163 降级为纯推送）：仅推送徽标 + 说明卡说清楚边界
+  assert.deepEqual(MSG_CHANNEL_SPECS.filter(s => s.sendOnly).map(s => s.kind), ['wecom'])
+  const wecom = specOf('wecom')!
+  assert.ok(wecom.guide.some(g => g.includes('仅推送')), 'wecom 说明卡交代仅推送边界')
+  // 字段键面 = Rust Creds 字段（wecom 走 corpid/agentid）
+  assert.deepEqual(wecom.fields.map(f => f.key), ['corpid', 'app_secret', 'agentid'])
+})
+
+test('healthRows: one row per supported kind plus stopped legacy rows (PRD §8 / §7)', () => {
+  const channels = [
+    { id: 'f1', kind: 'feishu', name: '飞书小助', enabled: true, configured: true, status: '已连接' },
+    { id: 'old-mp', kind: 'mp', name: '我的公众号', enabled: false, configured: false, status: '已停用' },
+  ]
+  const rows = healthRows(channels)
+  // 三渠道一行一条（AC7 健康条 3 行）+ 存量残留灰显行
+  assert.deepEqual(rows.filter(r => !r.stopped).map(r => r.kind), ['feishu', 'qq', 'wecom'])
+  assert.equal(rows.filter(r => !r.stopped).length, 3, '健康条恒 3 行')
+  const feishu = rows.find(r => r.kind === 'feishu')!
+  assert.equal(feishu.channel?.id, 'f1')
+  assert.equal(feishu.status, '已连接')
+  assert.equal(rows.find(r => r.kind === 'qq')!.status, '未配置', '未配置渠道一句话引导')
+  const legacy = rows.find(r => r.stopped)!
+  assert.equal(legacy.label, '公众号', '存量残留用中文展示名')
+  assert.equal(legacy.status, '已停止支持')
+  assert.equal(healthRows([]).length, 3, '零通道也 3 行')
 })
 
 test('credMissing reports missing required labels per kind', () => {
@@ -92,8 +104,6 @@ test('credMissing reports missing required labels per kind', () => {
   assert.equal(credMissing('feishu', { ...EMPTY_CRED_DRAFT, app_id: 'a', app_secret: 's' }), '')
   assert.equal(credMissing('wecom', { ...EMPTY_CRED_DRAFT, corpid: 'c', app_secret: 's' }), 'AgentId', 'wecom 三件缺一说清缺哪件')
   assert.equal(credMissing('wecom', { ...EMPTY_CRED_DRAFT, corpid: 'c', app_secret: 's', agentid: '1' }), '')
-  assert.equal(credMissing('wxpersonal', { ...EMPTY_CRED_DRAFT }), '桥地址', '桥 Token 可选不拦')
-  assert.equal(credMissing('wxpersonal', { ...EMPTY_CRED_DRAFT, bridge_url: 'http://127.0.0.1:1' }), '')
   assert.equal(credMissing('hack', {}), '', '未知渠道不炸')
 })
 

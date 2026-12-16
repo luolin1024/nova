@@ -6,7 +6,7 @@
  */
 export type ChannelConfig = { id: string, 
 /**
- * 渠道类型：feishu / qq / wecom / mp / wxpersonal（后三种 A2 实现，登记位先留）
+ * 渠道类型：feishu / qq / wecom（T-163 收敛后三类；mp/wxpersonal 为遗留停用标注位）
  */
 kind: string, name: string, enabled: boolean, created_at: number, 
 /**
