@@ -131,6 +131,13 @@ jobs:
           pnpm --dir app install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
 
+      # T-176 追补：T-174 删 webkit 步骤时连带失去 libssl-dev/pkg-config（webkit 包的 apt 依赖链），
+      # 而 tungstenite(native-tls) → openssl-sys 在 Linux 仍需要它们（exit 101 根因）；patchelf/file
+      # 是 electron-builder AppImage 打包件。只补非 webkit 的系统件，webkit 系保持删除。
+      - name: Install Linux deps (openssl-sys / AppImage)
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config patchelf file
+
       # nova-core.exe 不入库（gitignored；本地走 QA 常驻缓存），CI 现编后喂给 vendor.mjs
       - name: Build nova-core sidecar
         run: cargo build --release --bin nova-core
