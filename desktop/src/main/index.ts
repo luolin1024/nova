@@ -242,6 +242,11 @@ function createWindow(opts: { root?: string; files?: string[]; pick?: boolean } 
       nodeIntegration: false,
     },
   })
+  // closed 触发时窗口已销毁，原生成员（id/webContents 等）一律抛「Object has been destroyed」
+  //（electron.d.ts webContents 注记；0.1.0 装包关窗弹错即 closed 首行解引用 win.webContents）
+  // ——存活期捕获引用，closed 清理只碰捕获值与身份比较，不解引用死窗。
+  const winId = win.id
+  const winWc = win.webContents
   const entry: WinEntry = { win, root: opts.root ?? null, files: opts.files ? [...opts.files] : [], loaded: false, approved: false }
   wins.set(win.id, entry)
   if (!lastFocused || lastFocused.isDestroyed()) lastFocused = win
@@ -292,10 +297,10 @@ function createWindow(opts: { root?: string; files?: string[]; pick?: boolean } 
   tabs.attach(win)
   webTabsByWin.set(win.id, tabs)
   win.on('closed', () => {
-    hub.dropWebContents(win.webContents)
+    hub.dropWebContents(winWc)
     tabs.destroyAll()
-    webTabsByWin.delete(win.id)
-    wins.delete(win.id)
+    webTabsByWin.delete(winId)
+    wins.delete(winId)
     if (lastFocused === win) lastFocused = null
   })
   // T-125「新建窗口」窗带 ?pick=1：renderer boot 见旗标跳过自动恢复上库（store.boot 分流）

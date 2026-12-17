@@ -228,7 +228,9 @@ export class WebTabs {
     this.annoGen.set(key, (this.annoGen.get(key) ?? 0) + 1)
     this.annoInfo.delete(key)
     if (this.activeKey === key) this.activeKey = null
-    this.win?.contentView.removeChildView(view)
+    // 父窗已销毁时 content view 树随窗同亡，removeChildView 无处可施（closed/will-quit 链
+    // 在窗死后清理）；标签 webContents 独立存活，照常 close，不挂空引用
+    if (this.win && !this.win.isDestroyed()) this.win.contentView.removeChildView(view)
     if (!view.webContents.isDestroyed()) view.webContents.close()
   }
 
