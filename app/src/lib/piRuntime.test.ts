@@ -202,7 +202,8 @@ test('模型错误映射 Error 事件（不吞进 done），且已收到的部�
   const kinds = h.events.map(e => e.type)
   assert.ok(kinds.includes('error'), '错误事件在：' + JSON.stringify(kinds))
   assert.ok(!kinds.includes('done'), '错误轮不发 done')
-  assert.equal((h.events.find(e => e.type === 'error') as { message: string }).message, '模型服务返回错误（HTTP 500）：boom')
+  // 流协议层失败并入归因模板（T-171 打回#2）：未带 connName 时连接名回落「模型服务」
+  assert.equal((h.events.find(e => e.type === 'error') as { message: string }).message, '模型调用失败：模型服务：模型服务返回错误（HTTP 500）：boom')
   assert.equal(h.saves[0].answer, '先说到这', '取消/失败时收到多少留多少（AI-09）')
 })
 
@@ -269,6 +270,61 @@ test('取消：abort 后不发 done/error，部分内容照常落库', async () 
   assert.ok(!kinds.includes('done'), '取消不发 done：' + JSON.stringify(kinds))
   assert.ok(!kinds.includes('error'), '取消不是错误：' + JSON.stringify(kinds))
   assert.equal(saves[0].answer, '半句', '已收到的部分保留')
+})
+
+test('停止落在 prepare 窗口（T-171 打回#1）：abort 后回合不起、无事件、resolve null 不落库', async () => {
+  // 真机 5/5 根因：停止钮随 streaming 立现，此刻 prepare（检索 RPC）未归——停止监听若在 prepare
+  // 之后才挂，窗口内到达的 abort 无人接，Agent 照跑到底。修复口径 = 监听先于一切 await 装载
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+  const controller = new AbortController()
+  const events: AiEvent[] = []
+  const saves: ChatSavePayload[] = []
+  let streamCalls = 0
+  const run = runChatTurn(
+    { root: '/v', question: '问', history: [], conversationId: null, citeContext: null, skillId: null, citeTitles: [], onEvent: e => events.push(e) },
+    {
+      prepare: async () => {
+        await gate
+        return { hits: [], system_prompt: 's', user_content: 'u', tools: [], max_tool_rounds: 5, notices: [] }
+      },
+      invokeTool: async () => '',
+      save: async payload => {
+        saves.push(payload)
+        return 7
+      },
+      model: MODEL,
+      streamFn: (() => {
+        streamCalls += 1
+        throw new Error('prepare 窗口内的停止必须收口，不得起流')
+      }) as never,
+      state: { error: null },
+      signal: controller.signal,
+    },
+  )
+  controller.abort() // prepare 还挂着（gate 未放行）时点停止 = 真机窗口
+  release()
+  assert.equal(await run, null, '回合未起即收口：不落库')
+  assert.deepEqual(events.map(e => e.type), [], '无 error/done 事件（回合没开始，不该报错）')
+  assert.deepEqual(saves, [])
+  assert.equal(streamCalls, 0, 'Agent 未起流')
+})
+
+test('流协议层失败并入归因模板（T-171 打回#2）：无 finish_reason 截断流报「模型调用失败：<连接名>」', async () => {
+  const events: AiEvent[] = []
+  await runChatTurn(
+    { root: '/v', question: '问', history: [], conversationId: null, citeContext: null, skillId: null, citeTitles: [], connName: 'E2E 连接', onEvent: e => events.push(e) },
+    {
+      prepare: async () => ({ hits: [], system_prompt: 's', user_content: 'u', tools: [], max_tool_rounds: 5, notices: [] }),
+      invokeTool: async () => '',
+      save: async () => null,
+      model: MODEL,
+      // pi 客户端对「HTTP 200 但流尾无 finish_reason」抛英文原句（截断/畸形流形状，中继无错误可归因）
+      streamFn: fakeStreamFn([[{ fail: 'Stream ended without finish_reason' }]]),
+      state: { error: null },
+    },
+  )
+  const attributed = events.find(e => e.type === 'error') as { message: string }
+  assert.equal(attributed.message, '模型调用失败：E2E 连接：Stream ended without finish_reason', '连接名进模板，前缀供 errorAction 识别 model 失败卡')
 })
 
 test('历史消息重建 transcript：user 保留原文，assistant 补齐 Pi 必要字段', async () => {

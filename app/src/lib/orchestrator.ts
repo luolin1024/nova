@@ -59,6 +59,8 @@ export interface ExecuteDeps {
   streamFn: ChatTurnDeps['streamFn']
   /** 中继归因错误（与 relayRuntime 同一 state 引用，见 ChatTurnDeps.state） */
   state: ChatTurnDeps['state']
+  /** 归因用连接名（流协议层失败模板「模型调用失败：<连接名>」用） */
+  connName?: string
   prepare(root: string, question: string): Promise<ChatPrepare>
   invokeTool(server: string, tool: string, args: object): Promise<string>
   /** 步骤增量落库（run_patch_steps）；失败静默——记录不阻断执行 */
@@ -100,7 +102,7 @@ export async function executeRun(deps: ExecuteDeps): Promise<{ output: string; t
     }
   }
   await deps.turn(
-    { root: deps.root, question, history: [], conversationId: null, citeContext: null, skillId: null, citeTitles: [], onEvent },
+    { root: deps.root, question, history: [], conversationId: null, citeContext: null, skillId: null, citeTitles: [], connName: deps.connName, onEvent },
     {
       prepare: (root, q) => deps.prepare(root, q),
       invokeTool: deps.invokeTool,

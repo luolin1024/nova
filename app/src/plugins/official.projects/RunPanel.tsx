@@ -113,6 +113,7 @@ export function RunPanel({ root, project, taskTexts, taskText, onTaskTextChange,
         model: relay.model,
         streamFn: relay.streamFn,
         state: relayState,
+        connName: st.profiles.find(p => p.id === st.active_profile_id)?.conn_name ?? '模型服务',
         prepare: (r, question): Promise<ChatPrepare> =>
           invoke('ai_chat_prepare_authed', { root: r, question, citeContext: null, skillId: null, citeTitles: [] }),
         invokeTool: (server, tool, args) =>

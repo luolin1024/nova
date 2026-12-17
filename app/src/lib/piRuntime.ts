@@ -54,7 +54,7 @@ export interface ChatSavePayload {
   conversation_id: number | null
   /** 新会话的标题覆盖（对齐 Rust ChatSave.title）；普通对话不传 */
   title?: string | null
-  /** 会话级运行时（T-114）：'pi-sdk' | 系统 agent id | null = 跟随设置默认；建会话时写入 runtime 列 */
+  /** 会话运行时（T-114）：'pi-sdk' | 系统 agent id | null = 跟随设置默认；建会话时写入 runtime 列 */
   runtime?: string | null
 }
 
@@ -351,6 +351,8 @@ export interface ChatTurnInput {
   thinking?: 'off' | 'low' | 'medium' | 'high'
   /** 会话级运行时（T-114）：随轮落库（Rust ChatSave.runtime） */
   runtime?: string | null
+  /** 归因用连接名（「模型调用失败：<连接名>」模板）：流协议层失败（截断/畸形流）由前端并模板 */
+  connName?: string
   onEvent: (event: AiEvent) => void
 }
 
@@ -361,11 +363,23 @@ export interface ChatTurnInput {
  */
 export async function runChatTurn(input: ChatTurnInput, deps: ChatTurnDeps): Promise<number | null> {
   const { onEvent } = input
+  // 停止监听先于一切 await 装载（T-171 打回#1 根因）：停止钮随 streaming 立现，此刻回合往往还在
+  // prepare（检索/技能 RPC，秒级）——监听若在 prepare 之后才挂，窗口内到达的 abort 无人接，
+  // Agent 照跑到底、停止钮不退场（多会话轮转后点停 5/5 复现）。prepare 窗口内的停止由下方检查收口。
+  let agent: Agent | null = null
+  const onAbort = () => agent?.abort()
+  deps.signal?.addEventListener('abort', onAbort)
   let prep: ChatPrepare
   try {
     prep = await deps.prepare(input.root, input.question, input.citeContext, input.skillId, input.skillParams ?? null, input.citeTitles)
   } catch (e) {
+    deps.signal?.removeEventListener('abort', onAbort)
     onEvent({ type: 'error', message: e instanceof Error ? e.message : String(e) })
+    return null
+  }
+  // prepare 窗口内已被停止：回合未起、零内容，AI-09「已收到的内容照常落库」不涉及，直接收口不落库
+  if (deps.signal?.aborted) {
+    deps.signal.removeEventListener('abort', onAbort)
     return null
   }
   for (const notice of prep.notices) onEvent({ type: 'notice', message: notice })
@@ -378,7 +392,7 @@ export async function runChatTurn(input: ChatTurnInput, deps: ChatTurnDeps): Pro
   const argsByCall = new Map<string, unknown>()
   let final: { stopReason: string; errorMessage?: string } | null = null
 
-  const agent = new Agent({
+  agent = new Agent({
     initialState: {
       // 追加的 system（Bot 的 SOUL.md 人设）排在 Rust 组装的提示之后；普通对话不传、零变化
       systemPrompt: input.systemExtra ? `${prep.system_prompt}\n\n${input.systemExtra}` : prep.system_prompt,
@@ -424,8 +438,6 @@ export async function runChatTurn(input: ChatTurnInput, deps: ChatTurnDeps): Pro
     }
   })
 
-  const onAbort = () => agent.abort()
-  deps.signal?.addEventListener('abort', onAbort)
   try {
     await agent.prompt(prep.user_content)
   } catch (e) {
@@ -438,9 +450,9 @@ export async function runChatTurn(input: ChatTurnInput, deps: ChatTurnDeps): Pro
 
   const done = final as { stopReason: string; errorMessage?: string } | null
   if (done?.stopReason === 'error') {
-    // 优先中继归因文案（「模型调用失败：<连接名>：详情」，失败卡由此识别）；中继没写（非 HTTP 层失败）
-    // 才退 pi SDK 的原文（官方 SDK 会把响应体拼成「401 {json}」单行，直接展示不可读）
-    onEvent({ type: 'error', message: deps.state.error ?? done.errorMessage ?? '模型调用失败' })
+    // 优先中继归因文案（「模型调用失败：<连接名>：详情」，失败卡由此识别）；中继没写 = 流协议层失败
+    //（非 HTTP 层，典型 = 无 finish_reason 截断流，pi 客户端抛英文原句）——并入同一模板（T-171 打回#2）
+    onEvent({ type: 'error', message: deps.state.error ?? `模型调用失败：${input.connName ?? '模型服务'}：${done.errorMessage ?? '流中断'}` })
   } else if (done?.stopReason !== 'aborted') {
     // 取消不是错误：已收到的内容照常保留（AI-09），不发 done
     onEvent({ type: 'done' })

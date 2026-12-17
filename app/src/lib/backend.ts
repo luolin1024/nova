@@ -306,6 +306,8 @@ export interface AgentFound {
 export interface AiProfile {
   id: string
   name: string
+  /** 所在连接名（流协议层失败的归因模板「模型调用失败：<连接名>」用） */
+  conn_name: string
   base_url: string
   chat_model: string
   api_protocol: ApiProtocol
@@ -1668,6 +1670,7 @@ export const backend = {
             skillParams: skillParams ?? null,
             conversationTitle: conversationTitle ?? null,
             onEvent,
+            connName: picked?.conn_name ?? '模型服务',
             runKey: runKey ?? 0,
             chatModel: picked?.chat_model ?? st.chat_model,
             baseUrl: picked?.base_url ?? st.base_url,

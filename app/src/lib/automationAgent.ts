@@ -25,6 +25,7 @@ export function ensureAutomationAgentPipe(): void {
       if (!st.configured) throw new Error('nova-pi 未配置模型：请先在 设置 → 智能体 → 智能体配置 添加连接')
       const relayState = { error: null as string | null }
       const relay = relayRuntime(st.chat_model, st.base_url, st.api_protocol, relayState, thinkingOf(req.thinking), st.active_profile_id)
+      const connName = st.profiles.find(p => p.id === st.active_profile_id)?.conn_name ?? '模型服务'
       let output = ''
       let failed: string | null = null
       await runChatTurn(
@@ -37,6 +38,7 @@ export function ensureAutomationAgentPipe(): void {
           skillId: null,
           citeTitles: [],
           thinking: thinkingOf(req.thinking),
+          connName,
           onEvent: e => {
             if (e.type === 'delta') output += e.text
             else if (e.type === 'error') failed = e.message

@@ -1,0 +1,19 @@
+{
+  "failed": 4,
+  "h1": {
+    "clicks": 1,
+    "swallowed": 0
+  },
+  "h3": {
+    "samples": [
+      0
+    ],
+    "lagMs": 0
+  },
+  "dotMs": 5,
+  "rowSeenMs": 5,
+  "lenAfterStop": 3432,
+  "lenSettled": 3708,
+  "errHandle": null,
+  "hasAttribution": false
+}

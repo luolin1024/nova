@@ -834,6 +834,8 @@ pub struct AiProfileStatus {
     pub id: String,
     /// 展示名 = 模型名；空模型回落连接名
     pub name: String,
+    /// 所在连接名（前端归因模板「模型调用失败：<连接名>」用，与 [`model_failure`] 同源）
+    pub conn_name: String,
     pub base_url: String,
     pub chat_model: String,
     pub api_protocol: provider::ApiProtocol,
@@ -1050,6 +1052,7 @@ pub fn status_dir(dir: &std::path::Path) -> Res<AiStatus> {
             Some(AiProfileStatus {
                 id: m.id.clone(),
                 name: if m.model.trim().is_empty() { conn.name.clone() } else { m.model.clone() },
+                conn_name: conn.name.clone(),
                 base_url: conn.base_url.clone(),
                 chat_model: m.model.clone(),
                 api_protocol: conn.protocol(),
