@@ -15,9 +15,7 @@ interface Props {
   busy: boolean
   metas: NoteMeta[]
   onOpen(path: string, heading: string | null): void
-  /** 缺信息澄清卡的问题（本会话态；null = 不在发起面或无澄清） */
-  clarify: string | null
-  /** 回答澄清 → 回 running 带答案重拆续跑（一轮为限） */
+  /** 回答澄清 → 回 running 带答案重拆续跑（一轮为限；回答随任务落库 T-156） */
   onClarify(answer: string): void
   /** 报告预览确认落盘（DiffView 在上层承载） */
   onPreviewReport(): void
@@ -51,7 +49,7 @@ const STAGE_TEXT: Record<ResearchTask['stage'], string> = {
  * 预览 → Diff 落盘（waiting_confirmation，硬规则 9.3）。进行中给「停止」：生成中随时终止。
  * 来源卡 = 标题 + 域名 + 印证标记；报告引用编号点击跳来源卡，外链走系统浏览器。
  */
-export function ResearchCard({ task, steps, busy, metas, onOpen, clarify, onClarify, onPreviewReport, onCancel, onRetry, onAgain, onOpenSettings }: Props) {
+export function ResearchCard({ task, steps, busy, metas, onOpen, onClarify, onPreviewReport, onCancel, onRetry, onAgain, onOpenSettings }: Props) {
   /** 澄清回答草稿（提交即清空；卡片按 task.id 键控重挂载，跨任务不串） */
   const [answer, setAnswer] = useState('')
   const submitClarify = () => {
@@ -92,6 +90,21 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, clarify, onClar
       </div>
       <p className="mt-1.5 whitespace-pre-wrap text-small leading-relaxed text-ink">{task.question}</p>
 
+      {/* 澄清 Q&A 回放（T-156）：问题与已答状态随任务落库——重启清扫转 failed 后卡面仍可回放 */}
+      {task.state === 'failed' && task.clarify_question && (
+        <div className="mt-2 rounded-md border border-line bg-paper-deep px-2.5 py-2">
+          <p className="text-caption text-faint">澄清问题</p>
+          <p className="mt-0.5 whitespace-pre-wrap text-small leading-relaxed text-ink">{task.clarify_question}</p>
+          {task.clarify_answer ? (
+            <>
+              <p className="mt-1.5 text-caption text-faint">你的回答</p>
+              <p className="mt-0.5 whitespace-pre-wrap text-small leading-relaxed text-ink">{task.clarify_answer}</p>
+            </>
+          ) : (
+            <p className="mt-1.5 text-caption text-faint">尚未回答；重新执行后如仍缺信息会再次询问。</p>
+          )}
+        </div>
+      )}
       {/* 失败 / 中断（AC7）：原因 + 重新执行入口；中断有副文案 */}
       {task.state === 'failed' && (
         <div className="mt-2 rounded-md border border-line bg-paper-deep px-2.5 py-2">
@@ -156,11 +169,9 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, clarify, onClar
       {/* 缺信息澄清（T-146 新建，唯一停在 breakdown 的场景）：一轮问答，答后自主续跑 */}
       {task.state === 'waiting_confirmation' && task.stage === 'breakdown' && (
         <div className="mt-2">
-          {clarify ? (
-            <p className="whitespace-pre-wrap text-small leading-relaxed text-ink">{clarify}</p>
-          ) : (
-            <p className="text-caption text-faint">研究在等你的补充信息；澄清问题见发起研究的对话面。</p>
-          )}
+          <p className="whitespace-pre-wrap text-small leading-relaxed text-ink">
+            {task.clarify_question || '研究在等你的补充信息后继续。'}
+          </p>
           <div className="mt-2 flex items-center gap-2">
             <input
               value={answer}

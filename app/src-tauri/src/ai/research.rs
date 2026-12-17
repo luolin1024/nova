@@ -195,6 +195,9 @@ pub struct TaskView {
     pub report_draft: String,
     pub saved_path: String,
     pub error: String,
+    /// 缺信息澄清（T-156 随任务落库）：发起时落问题、作答时落回答——换挂载面/重启后问题卡可回放
+    pub clarify_question: String,
+    pub clarify_answer: String,
     pub interrupted: bool,
     pub created_at: i64,
     pub updated_at: i64,
@@ -213,12 +216,14 @@ struct TaskRow {
     report_draft: String,
     saved_path: String,
     error: String,
+    clarify_question: String,
+    clarify_answer: String,
     interrupted: bool,
     created_at: i64,
     updated_at: i64,
 }
 
-const ROW_SQL: &str = "SELECT id, question, state, stage, provider, sub_questions, sources, report_draft, saved_path, error, interrupted, created_at, updated_at FROM research_tasks";
+const ROW_SQL: &str = "SELECT id, question, state, stage, provider, sub_questions, sources, report_draft, saved_path, error, interrupted, created_at, updated_at, clarify_question, clarify_answer FROM research_tasks";
 
 fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
     Ok(TaskRow {
@@ -235,6 +240,8 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
         interrupted: r.get::<_, i64>(10)? != 0,
         created_at: r.get(11)?,
         updated_at: r.get(12)?,
+        clarify_question: r.get(13)?,
+        clarify_answer: r.get(14)?,
     })
 }
 
@@ -255,6 +262,8 @@ impl TaskRow {
             report_draft: self.report_draft.clone(),
             saved_path: self.saved_path.clone(),
             error: self.error.clone(),
+            clarify_question: self.clarify_question.clone(),
+            clarify_answer: self.clarify_answer.clone(),
             interrupted: self.interrupted,
             created_at: self.created_at,
             updated_at: self.updated_at,
@@ -348,6 +357,8 @@ pub struct TaskPatch {
     pub sources: Option<Vec<Source>>,
     pub report_draft: Option<String>,
     pub error: Option<String>,
+    pub clarify_question: Option<String>,
+    pub clarify_answer: Option<String>,
 }
 
 pub fn patch(conn: &Connection, id: &str, task_patch: TaskPatch) -> Res<TaskView> {
@@ -377,7 +388,8 @@ pub fn patch(conn: &Connection, id: &str, task_patch: TaskPatch) -> Res<TaskView
     });
     conn.execute(
         "UPDATE research_tasks SET state = COALESCE(?2, state), stage = COALESCE(?3, stage), sub_questions = COALESCE(?4, sub_questions),
-         sources = COALESCE(?5, sources), report_draft = COALESCE(?6, report_draft), error = COALESCE(?7, error), updated_at = ?8 WHERE id = ?1",
+         sources = COALESCE(?5, sources), report_draft = COALESCE(?6, report_draft), error = COALESCE(?7, error),
+         clarify_question = COALESCE(?8, clarify_question), clarify_answer = COALESCE(?9, clarify_answer), updated_at = ?10 WHERE id = ?1",
         params![
             id,
             task_patch.state,
@@ -386,6 +398,8 @@ pub fn patch(conn: &Connection, id: &str, task_patch: TaskPatch) -> Res<TaskView
             sources,
             task_patch.report_draft,
             task_patch.error,
+            task_patch.clarify_question,
+            task_patch.clarify_answer,
             now_secs()
         ],
     )
@@ -838,10 +852,21 @@ pub async fn research_cancel(handle: tauri::AppHandle, root: String, id: String)
     state::blocking(handle, move |app| app.db().with(&root, |c| cancel(c, &id))).await
 }
 
-/// 启动清扫（AIPanel 挂载时调用；幂等）。返回清扫的行数
+/// 每进程每库一次的清扫登记（Tauri 命令与 nova-core dispatch 两路共用）：多挂载面（坞/窗格/浮层）
+/// 各自挂载都会触发 research_sweep——同进程内只有首见库真正清扫，后续调用不动本进程在途的
+/// running / waiting_confirmation；真正换进程（应用重启，登记随进程清零）才把上次留下的打断
+pub fn mark_swept(root: &str) -> bool {
+    static SWEPT: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+    SWEPT.lock().unwrap().get_or_insert_with(Default::default).insert(root.to_string())
+}
+
+/// 启动清扫（AIPanel 挂载时调用；每进程每库至多一次）。返回清扫的行数
 #[tauri::command]
 pub async fn research_sweep(handle: tauri::AppHandle, root: String) -> Result<usize, String> {
     crate::state::authorize_root(&handle, &root)?;
+    if !mark_swept(&root) {
+        return Ok(0);
+    }
     state::blocking(handle, move |app| app.db().with(&root, sweep)).await
 }
 
@@ -1029,6 +1054,31 @@ mod tests {
         // 终态不可逆
         patch(&conn, &t.id, TaskPatch { state: Some("cancelled".into()), ..Default::default() }).unwrap();
         assert!(patch(&conn, &t.id, TaskPatch { state: Some("running".into()), ..Default::default() }).is_err());
+    }
+    /// T-156 澄清持久化：问题/回答随任务落库（换挂载面、重启恢复都走 research_list 回读）；
+    /// 发起新澄清轮清空旧回答——卡面的「已答状态」永远对应当前问题
+    #[test]
+    fn clarify_question_and_answer_persist_with_the_task() {
+        let conn = mem();
+        let t = task(&conn, "/v", "问题");
+        patch(&conn, &t.id, TaskPatch { state: Some("running".into()), ..Default::default() }).unwrap();
+        let t = patch(&conn, &t.id, TaskPatch { state: Some("waiting_confirmation".into()), clarify_question: Some("范围是哪一年？".into()), clarify_answer: Some(String::new()), ..Default::default() }).unwrap();
+        assert_eq!(t.clarify_question, "范围是哪一年？");
+        assert_eq!(t.clarify_answer, "", "发起澄清时清空旧回答");
+        let listed = list(&conn, "/v").unwrap();
+        assert_eq!(listed[0].clarify_question, "范围是哪一年？", "list 回读（恢复路径）");
+        let t = patch(&conn, &t.id, TaskPatch { state: Some("running".into()), clarify_answer: Some("2024 年".into()), ..Default::default() }).unwrap();
+        assert_eq!((t.clarify_question.as_str(), t.clarify_answer.as_str()), ("范围是哪一年？", "2024 年"), "问题与已答状态并存");
+        patch(&conn, &t.id, TaskPatch { state: Some("waiting_confirmation".into()), clarify_question: Some("聚焦哪个产品？".into()), clarify_answer: Some(String::new()), ..Default::default() }).unwrap();
+        let listed = list(&conn, "/v").unwrap();
+        assert_eq!((listed[0].clarify_question.as_str(), listed[0].clarify_answer.as_str()), ("聚焦哪个产品？", ""), "新问题不带旧回答");
+    }
+    /// T-156 收口①的前置：多挂载面各自挂载都调 sweep，同进程第二次调用不得清扫（在途澄清卡保命）
+    #[test]
+    fn sweep_is_registered_once_per_process_per_root() {
+        assert!(mark_swept("/t156-sweep-a"), "首见库登记为真");
+        assert!(!mark_swept("/t156-sweep-a"), "同库第二次调用不再清扫");
+        assert!(mark_swept("/t156-sweep-b"), "换库重新登记");
     }
 
     #[test]

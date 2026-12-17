@@ -1092,10 +1092,15 @@ fn research_cancel(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError
     to_value(app.db().with(&root, |c| ai::research::cancel(c, &id)))
 }
 
-/// research_sweep → research::sweep（启动清扫同管线：超时任务清扫）
+/// research_sweep → research::sweep（启动清扫同管线：超时任务清扫）。每进程每库至多一次——
+/// 多挂载面（坞/窗格/浮层）各自挂载都调它，同进程第二次起不再把在途任务打成 interrupted；
+/// 真正换进程（应用重启 = 新 sidecar，登记清零）才清扫上次留下的 running / waiting
 fn research_sweep(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
+    if !ai::research::mark_swept(&root) {
+        return to_value(Ok(0usize));
+    }
     to_value(app.db().with(&root, ai::research::sweep))
 }
 

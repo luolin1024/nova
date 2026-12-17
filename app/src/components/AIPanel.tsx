@@ -138,8 +138,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   const [researchMode, setResearchMode] = useState(false)
   /** 报告确认的 DiffView（承载任务 id；null = 关闭） */
   const [previewTaskId, setPreviewTaskId] = useState<string | null>(null)
-  /** 缺信息澄清（T-146 新建）：澄清问题按任务 id 记录（会话态；重启清扫把它转 failed，卡片给重新执行） */
-  const [clarifyQ, setClarifyQ] = useState<Record<string, string>>({})
   // ---------- T-76 Agent 派活（入口在会话模式顶部工具条；运行卡按 id 列表化） ----------
   /** 本次表面的派活任务（spawn 快照 + `agent-task` 事件推进；重挂载后由 spawn 事件补建卡——Rust registry 无列表命令） */
   const [agentTasks, setAgentTasks] = useState<AgentTaskView[]>([])
@@ -403,7 +401,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
       const hooks: ResearchRunDeps['hooks'] = {
         onTask: updateTask,
         onStep: step => pushStep(task.id, step),
-        onClarify: q => setClarifyQ(prev => ({ ...prev, [task.id]: q })),
         signal,
       }
       return {
@@ -627,17 +624,16 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
     else runBtw(rest)
   }
 
-  /** 取消研究：abort 在途模型流与抓取，状态机收尾到 cancelled（外部调用不回退）；澄清卡一并清掉 */
+  /** 取消研究：abort 在途模型流与抓取，状态机收尾到 cancelled（外部调用不回退） */
   const cancelResearch = (task: ResearchTask) => {
     researchAbort.current?.abort()
     researchAbort.current = null
-    setClarifyQ(prev => ({ ...prev, [task.id]: '' }))
     void backend.researchCancel(root!, task.id).then(updateTask).catch(() => {})
   }
 
-  /** 回答澄清（T-146）：收起问题卡 → 回 running 带答案重拆续跑 */
+  /** 回答澄清（T-146/T-156）：回答随任务落库 → 回 running 带答案重拆续跑（一轮为限） */
   const answerClarify = (task: ResearchTask, answer: string) => {
-    setClarifyQ(prev => ({ ...prev, [task.id]: '' }))
+    void backend.researchPatch(root!, task.id, { clarify_answer: answer }).then(updateTask).catch(() => {})
     runResearch(task, { answer })
   }
 
@@ -1955,7 +1951,6 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                     busy={runningTask !== null}
                     metas={metas}
                     onOpen={onOpen}
-                    clarify={clarifyQ[task.id] || null}
                     onClarify={answer => answerClarify(task, answer)}
                     onPreviewReport={() => setPreviewTaskId(task.id)}
                     onCancel={() => cancelResearch(task)}

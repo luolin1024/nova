@@ -150,6 +150,8 @@ function fakeTask(): ResearchTask {
     report_draft: '',
     saved_path: '',
     error: '',
+    clarify_question: '',
+    clarify_answer: '',
     interrupted: false,
     created_at: 1,
     updated_at: 1,
@@ -159,7 +161,6 @@ function fakeTask(): ResearchTask {
 function fakeDeps(overrides: { complete?: ResearchRunDeps['complete']; search?: ResearchRunDeps['search']; signal?: AbortSignal } = {}) {
   const patches: Record<string, unknown>[] = []
   const steps: ResearchStep[] = []
-  let clarify: string | null = null
   const deps: ResearchRunDeps = {
     root: 'vault',
     provider: 'duckduckgo',
@@ -177,13 +178,10 @@ function fakeDeps(overrides: { complete?: ResearchRunDeps['complete']; search?: 
     hooks: {
       onTask: () => {},
       onStep: s => steps.push(s),
-      onClarify: q => {
-        clarify = q
-      },
       signal: overrides.signal ?? new AbortController().signal,
     },
   }
-  return { deps, patches, steps, clarifyGot: () => clarify }
+  return { deps, patches, steps }
 }
 
 test('parseClarify（T-146）：容忍围栏/说明文字提取澄清问题；数组输出、缺字段、乱文返回 null', () => {
@@ -216,9 +214,9 @@ test('runBreakdown（T-146 删确认层）：拆解完成不停 waiting_confirma
   assert.ok(steps.some(s => s.label === '报告'), '报告阶段真实跑到')
 })
 
-test('runBreakdown（T-146 缺信息澄清）：模型 clarify → 停 waiting_confirmation 一轮并回调 onClarify，不检索', async () => {
+test('runBreakdown（T-146/T-156 缺信息澄清）：模型 clarify → 停 waiting_confirmation 一轮，问题随任务落库，不检索', async () => {
   let searched = false
-  const { deps, patches, clarifyGot } = fakeDeps({
+  const { deps, patches } = fakeDeps({
     complete: async () => '前言```json\n{"clarify":"研究范围是哪个时间窗？"}\n```后记',
     search: async () => {
       searched = true
@@ -226,8 +224,10 @@ test('runBreakdown（T-146 缺信息澄清）：模型 clarify → 停 waiting_c
     },
   })
   await runBreakdown(fakeTask(), deps)
-  assert.ok(patches.some(p => p.state === 'waiting_confirmation'), 'clarify 停在六态内的 waiting_confirmation')
-  assert.equal(clarifyGot(), '研究范围是哪个时间窗？', '问题经 onClarify 交前端问题卡')
+  const wait = patches.find(p => p.state === 'waiting_confirmation')
+  assert.ok(wait, 'clarify 停在六态内的 waiting_confirmation')
+  assert.equal(wait.clarify_question, '研究范围是哪个时间窗？', '问题随任务落库（换挂载面/重启可回放）')
+  assert.equal(wait.clarify_answer, '', '新澄清轮清空旧回答')
   assert.equal(searched, false, '澄清轮不检索')
 })
 

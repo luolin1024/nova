@@ -178,7 +178,7 @@ export interface ResearchRunDeps {
   search(query: string): Promise<SourceHit[]>
   fetchPage(url: string): Promise<string>
   patch(id: string, patch: Record<string, unknown>): Promise<ResearchTask>
-  hooks: { onTask(task: ResearchTask): void; onStep(step: ResearchStep): void; onClarify?(question: string): void; signal: AbortSignal }
+  hooks: { onTask(task: ResearchTask): void; onStep(step: ResearchStep): void; signal: AbortSignal }
 }
 
 /** 在途编排流的取消闸（同库同时至多 1 条研究）：模块级单例——对话的多个挂载面（坞/窗格/浮层）
@@ -241,8 +241,8 @@ export async function runBreakdown(task: ResearchTask, deps: ResearchRunDeps, op
       return
     }
     hooks.onStep({ label: '需要澄清', detail: clarify, ok: true })
-    hooks.onTask(await deps.patch(task.id, { state: 'waiting_confirmation' }))
-    hooks.onClarify?.(clarify)
+    // T-156：问题随任务落库（换挂载面/重启后问题卡可回放）；新澄清轮清空旧回答
+    hooks.onTask(await deps.patch(task.id, { state: 'waiting_confirmation', clarify_question: clarify, clarify_answer: '' }))
     return
   }
   if (!breakdownValid(items)) {

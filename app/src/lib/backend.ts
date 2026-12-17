@@ -457,6 +457,9 @@ export interface ResearchTask {
   report_draft: string
   saved_path: string
   error: string
+  /** 缺信息澄清（T-156 随任务落库，会话域瞬态沿研究状态通道）：发起时落问题、作答时落回答——换挂载面/重启后问题卡可回放 */
+  clarify_question: string
+  clarify_answer: string
   /** true = 上次应用退出中断（卡片副文案「上次研究任务因应用退出中断。」） */
   interrupted: boolean
   created_at: number

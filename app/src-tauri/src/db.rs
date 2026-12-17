@@ -554,6 +554,14 @@ const MIGRATION_V34: &str = "ALTER TABLE msg_peers ADD COLUMN last_archived_msg_
 /// 导出失败保留旧表只读可重试；新库的五表为空，首启直接清）
 /// 槽位 35：与 T-163 并行落地，合并时统一重编号（V34 已被消息批占用）
 const MIGRATION_V35: &str = "ALTER TABLE todos ADD COLUMN agent_status TEXT NOT NULL DEFAULT '';";
+/// T-156 澄清问题持久化：clarify 问题与回答随研究任务落库（会话域瞬态，沿研究状态通道，
+/// 不落 vault md）。发起澄清落 question 并清空 answer，作答落 answer——换挂载面/重启后
+/// 问题卡回放（问题+已答状态）。槽位 36：与其他批次并行落地，合并时主 Agent 统一重编号
+/// （沿 V_NEXT 占位口径）
+const MIGRATION_V36: &str = r#"
+ALTER TABLE research_tasks ADD COLUMN clarify_question TEXT NOT NULL DEFAULT '';
+ALTER TABLE research_tasks ADD COLUMN clarify_answer TEXT NOT NULL DEFAULT '';
+"#;
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -593,8 +601,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (33, MIGRATION_V33),
     (34, MIGRATION_V34),
     (35, MIGRATION_V35),
+    // T-156 槽位 36：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
+    (36, MIGRATION_V36),
 ];
-const LATEST: i64 = 35;
+const LATEST: i64 = 36;
 
 struct DbHandle {
     root: String,
@@ -1246,7 +1256,7 @@ mod tests {
                 )
             })
             .unwrap();
-        assert_eq!(cols, 14, "research_tasks 全字段就位：{cols}");
+        assert_eq!(cols, 16, "research_tasks 全字段就位（含 T-156 澄清两列）：{cols}");
         assert_eq!(notes, 1, "既有数据不动");
         // 状态列只存六态：插入非法状态由应用层挡，表层只管字段齐
         db.with(&root, |c| {
