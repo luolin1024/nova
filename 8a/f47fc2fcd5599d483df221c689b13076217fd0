@@ -1,0 +1,23 @@
+verify/e2e/functest-w8r.spec.ts
+  470c3330c336f403 1-341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "8af47fc2fcd5599d483df221c689b13076217fd0",
+  "prompts": {
+    "470c3330c336f403": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 341,
+      "total_deletions": 0,
+      "accepted_lines": 341,
+      "overriden_lines": 0
+    }
+  }
+}
