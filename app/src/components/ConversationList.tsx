@@ -42,6 +42,10 @@ export function ConvRowStatus({ status }: { status: AiConvRow['status'] }) {
   if (status === 'unread') {
     return <span className="h-1.5 w-1.5 flex-none rounded-full bg-success" aria-label="未读" title="有未看过的新回复" />
   }
+  // UiuxT171 P2：错误会话列表可见表达（danger 小点，与完成绿点 6px 同规格红绿区分）
+  if (status === 'error') {
+    return <span className="h-1.5 w-1.5 flex-none rounded-full bg-danger" aria-label="出错" title="会话出错，点开查看" />
+  }
   return null
 }
 

@@ -813,10 +813,15 @@ test('会话列表状态（T-171）：未落库活动会话进列表、运行中
     assert.ok(live, '未落库活动会话有行（「＋新对话」立即可见）')
     assert.equal(live?.status, 'running', '首轮在跑标运行中')
     assert.equal(live?.title, '首轮问题', '标题取首条用户消息')
-    // ⑥ 干净空句柄不进列表
+    // ⑥ 干净空句柄：激活中的立现「新对话」行（UiuxT171 P2：＋新对话后列表零反馈的打回项）；沉后台后不占行
     store.openConversation(demo.root, null)
     const blankKey = store.getState().aiActiveId!
-    assert.ok(!store.aiConvRows(demo.root).some(r => r.key === blankKey), '干净空句柄不占行')
+    const blankRow = store.aiConvRows(demo.root).find(r => r.key === blankKey)
+    assert.ok(blankRow, '激活空句柄占行（「＋新对话」立即可见）')
+    assert.equal(blankRow?.title, '新对话', '空句柄行标题「新对话」')
+    assert.equal(blankRow?.status, null, '空句柄行无状态标')
+    store.presentAiSession(liveKey) // 句柄沉为非激活
+    assert.ok(!store.aiConvRows(demo.root).some(r => r.key === blankKey), '非激活干净空句柄不占行')
     // ⑦ presentAiSession 切回活动句柄
     store.presentAiSession(liveKey)
     assert.equal(store.getState().aiActiveId, liveKey, '点未落库行回到该句柄')

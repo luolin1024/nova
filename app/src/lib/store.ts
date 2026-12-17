@@ -2206,7 +2206,7 @@ export interface AiConvRow {
   /** 排序键：落库行 = updated_at；未落库行 = 当前时刻（恒排最前） */
   updatedAt: number
   /** running = 有句柄正在流式；unread = 完成后没打开过（绿点）；null = 无状态 */
-  status: 'running' | 'unread' | null
+  status: 'running' | 'unread' | 'error' | null
 }
 
 /** 两模式通用的会话列表数据（AI 标签左栏与坞历史下拉同源）：落库镜像 + 未落库活动会话合并，
@@ -2216,24 +2216,27 @@ export function aiConvRows(root: string | null): AiConvRow[] {
   const rows: AiConvRow[] = state.aiConvs.map(c => {
     let running = false
     let active = false
+    let err = false
     for (const [k, h] of Object.entries(state.aiSessions)) {
       if (h.conversationId !== c.id) continue
       running ||= h.streaming
       active ||= Number(k) === state.aiActiveId
+      err ||= h.error !== null && !h.streaming
     }
     return {
       id: c.id,
       key: null,
       title: c.title,
       updatedAt: c.updated_at,
-      status: running ? 'running' : !active && c.updated_at > aiReadAtOf(root, c.id) ? 'unread' : null,
+      status: running ? 'running' : err ? 'error' : !active && c.updated_at > aiReadAtOf(root, c.id) ? 'unread' : null,
     }
   })
   for (const [k, h] of Object.entries(state.aiSessions)) {
     if (h.conversationId !== null) continue
     const title = h.messages.find(m => m.role === 'user')?.content ?? ''
-    if (!title && !h.streaming) continue // 干净空句柄不进列表
-    rows.push({ id: null, key: Number(k), title: title.slice(0, 30) || '新对话', updatedAt: Math.floor(Date.now() / 1000), status: h.streaming ? 'running' : null })
+    // UiuxT171 P2：激活中的空句柄例外进列表（＋新对话后立现「新对话」行，不等首字符）
+    if (!title && !h.streaming && Number(k) !== state.aiActiveId) continue
+    rows.push({ id: null, key: Number(k), title: title.slice(0, 30) || '新对话', updatedAt: Math.floor(Date.now() / 1000), status: h.streaming ? 'running' : h.error ? 'error' : null })
   }
   return rows.sort((a, b) => b.updatedAt - a.updatedAt)
 }
