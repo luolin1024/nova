@@ -1,9 +1,3 @@
-verify/archive/pkg-015-1218/smoke-qa.mjs
-  ba249c34aa4b7649 1-168
-verify/archive/pkg-015-1218/patch-ver.mjs
-  ba249c34aa4b7649 1-14
-verify/archive/pkg-015-1218/smoke-pkg.mjs
-  ba249c34aa4b7649 1-258
 TASKS.md
   8f3bc84637e6e9b4 56-65
   b07d75434ee281ab 66-67
@@ -14,6 +8,13 @@ TASKS.md
   87edd308741caa9a 73
   d7bd727d94bab1d9 76
   ba249c34aa4b7649 77
+  d80c10c6dfac9106 75
+verify/archive/pkg-015-1218/patch-ver.mjs
+  ba249c34aa4b7649 1-14
+verify/archive/pkg-015-1218/smoke-pkg.mjs
+  ba249c34aa4b7649 1-258
+verify/archive/pkg-015-1218/smoke-qa.mjs
+  ba249c34aa4b7649 1-168
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -31,6 +32,19 @@ TASKS.md
       "total_additions": 442,
       "total_deletions": 0,
       "accepted_lines": 441,
+      "overriden_lines": 0
+    },
+    "d80c10c6dfac9106": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 0,
+      "accepted_lines": 1,
       "overriden_lines": 0
     }
   }
