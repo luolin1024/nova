@@ -7,10 +7,11 @@ TASKS.md
   a17be324ace51c00 72
   87edd308741caa9a 73
   d7bd727d94bab1d9 75
-verify/archive/pkg-w8-1218/smoke-qa.mjs
-  f0a21e2d96e5b136 1-119
+  8cae37d517bb1fe6 74
 verify/archive/pkg-w8-1218/smoke-pkg.mjs
   f0a21e2d96e5b136 1-245
+verify/archive/pkg-w8-1218/smoke-qa.mjs
+  f0a21e2d96e5b136 1-119
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -28,6 +29,19 @@ verify/archive/pkg-w8-1218/smoke-pkg.mjs
       "total_additions": 365,
       "total_deletions": 0,
       "accepted_lines": 364,
+      "overriden_lines": 0
+    },
+    "8cae37d517bb1fe6": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 0,
+      "accepted_lines": 1,
       "overriden_lines": 0
     }
   }
