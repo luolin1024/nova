@@ -1,0 +1,6 @@
+{
+  "name": "WebDAV 同步",
+  "version": "1.0.1",
+  "permissions": ["commands", "sidebar", "sync.webdav", "settings.storage"],
+  "entry": "entry.js"
+}

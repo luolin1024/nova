@@ -1,0 +1,19 @@
+{
+  "enabled": {
+    "knowledge-summary": true,
+    "knowledge-research": true,
+    "knowledge-writing": true,
+    "knowledge-review": true,
+    "knowledge-link": true,
+    "knowledge-organize": true
+  },
+  "versions": {
+    "knowledge-organize": "1.1.0",
+    "knowledge-link": "1.1.0",
+    "knowledge-writing": "1.1.0",
+    "knowledge-summary": "1.1.0",
+    "knowledge-review": "1.1.0",
+    "knowledge-research": "1.1.0"
+  },
+  "removed": []
+}

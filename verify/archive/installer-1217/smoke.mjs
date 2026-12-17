@@ -31,7 +31,7 @@ const must = [
   ['out/main/vendor/turndown/dist/turndown.js', path.join(ROOT, 'desktop/out/main/vendor/turndown/dist/turndown.js')],
   ['win-unpacked/Nova.exe', EXE],
   ['resources/nova-core.exe（打包态 sidecar）', path.join(RES, 'nova-core.exe')],
-  ['resources/nova-ort-link/onnxruntime.dll', path.join(RES, 'nova-ort-link/onnxruntime.dll')],
+  ['resources/nova-ort-link/onnxruntime.dll', path.join(path.dirname(EXE), 'nova-ort-link/onnxruntime.dll')],
   ['resources/app.asar', ASAR],
   ['resources/app/dist（renderer，nova:// 根）', path.join(RES, 'app/dist/index.html')],
   ['安装包 Nova_0.1.0_x64-setup.exe', SETUP],
@@ -40,8 +40,8 @@ for (const [name, p] of must) A(`物料在位：${name}`, fs.existsSync(p), p)
 
 let vendorPaths = []
 try { vendorPaths = asarMod.listPackage(ASAR).flat(9) } catch (e) { bad.push(`asar 列举异常 — ${e.message}`) }
-A('app.asar 含 vendor readability', vendorPaths.some(p => p.includes('vendor/@mozilla/readability/Readability.js')))
-A('app.asar 含 vendor turndown', vendorPaths.some(p => p.includes('vendor/turndown/dist/turndown.js')))
+A('app.asar 含 vendor readability', vendorPaths.some(p => String(p).replaceAll(String.fromCharCode(92), "/").includes('vendor/@mozilla/readability/Readability.js')))
+A('app.asar 含 vendor turndown', vendorPaths.some(p => String(p).replaceAll(String.fromCharCode(92), "/").includes('vendor/turndown/dist/turndown.js')))
 
 // ===== latest.yml 契约（electron-updater）=====
 let y = {}
