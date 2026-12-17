@@ -237,6 +237,16 @@ for (const [axis, px] of [['水平', m.l], ['垂直', m.t]]) {
     fail(`源图${axis}边距 ${pct.toFixed(1)}%（${px}px / ${src.w}px）超出 8-12%：重新导出留边`)
 }
 assertEdgeTransparent(src, SOURCE)
+// 背板残影复核：包围盒顶/底界行不得含深色像素——旧图深色背板/描边条带贴在边距带内缘
+// （边缘中点透明+边距对称都探不到），16-256px 缩放后成上下黑切边（2026-12-17 实证修复）。
+const isDarkPx = (x, y) => {
+  const o = (y * src.w + x) * 4
+  return src.data[o + 3] > 0 && (src.data[o] + src.data[o + 1] + src.data[o + 2]) / 3 < 80
+}
+for (const [edge, row] of [['顶', m.t], ['底', src.h - m.b - 1]])
+  for (let x = 0; x < src.w; x++)
+    if (isDarkPx(x, row))
+      fail(`源图包围盒${edge}界行(y=${row})含深色像素(x=${x})：背板/描边残影——重新导出干净瓦片`)
 
 const cache = new Map()
 const pngFor = (size) => {
