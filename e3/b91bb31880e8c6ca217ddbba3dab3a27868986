@@ -1,0 +1,51 @@
+app/src-tauri/src/db.rs
+  60e53acbf2db93dd 546-548,586-587,590
+app/src-tauri/src/messaging.rs
+  60e53acbf2db93dd 12-14,35-38,53-54,177,791,863,865,901,903-904,906-918,920-936,938-986,989-997,1000-1016,1019-1022,1024,1027-1031,1034-1036,1039-1047,1050-1055,1532-1533,1535,1538-1540,1574-1578,1582,1600-1601,1791-1792,1797-1799,2005-2254
+app/src-tauri/src/nova-core/dispatch.rs
+  60e53acbf2db93dd 2728,2733,2863-2865
+app/src-tauri/src/settings.rs
+  60e53acbf2db93dd 127-128,236,469-470,474,476-480,933-946
+app/src/App.tsx
+  60e53acbf2db93dd 954-957,972-980
+app/src/lib/backend.ts
+  60e53acbf2db93dd 240-241,247,2492
+app/src/lib/generated/AppSettings.ts
+  60e53acbf2db93dd 177-181
+app/src/lib/generated/ChannelConfig.ts
+  60e53acbf2db93dd 9
+app/src/lib/messaging.test.ts
+  60e53acbf2db93dd 38,64-66,68,75-99
+app/src/lib/msgChannels.ts
+  60e53acbf2db93dd 1-3,13,20,61,66-68,71,74,83-118
+app/src/lib/pluginRegistry.ts
+  60e53acbf2db93dd 210
+app/src/plugins/official.messaging/index.tsx
+  60e53acbf2db93dd 7,17-19
+app/src/plugins/official.messaging/MessagingView.tsx
+  60e53acbf2db93dd 3-4,7-10,18,29-35,57-63,65,73,82,85,164-165,170,176-199,201-220,222-309,312-331
+TASKS.md
+  60e53acbf2db93dd 69
+verify/e2e/s37-msg-p1.spec.ts
+  60e53acbf2db93dd 1-366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "e3b91bb31880e8c6ca217ddbba3dab3a27868986",
+  "prompts": {
+    "60e53acbf2db93dd": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1106,
+      "total_deletions": 0,
+      "accepted_lines": 1106,
+      "overriden_lines": 0
+    }
+  }
+}
