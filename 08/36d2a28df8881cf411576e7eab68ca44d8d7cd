@@ -1,0 +1,47 @@
+app/src-tauri/src/ai/research.rs
+  0c1c1d0017c7e6c5 585-588,1268-1270,1273-1277
+app/src-tauri/src/db.rs
+  0c1c1d0017c7e6c5 544-545,582-583,585
+app/src-tauri/src/todo.rs
+  0c1c1d0017c7e6c5 46-47,233-236,267,277
+app/src/components/AIPanel.tsx
+  0c1c1d0017c7e6c5 1964,1966
+app/src/components/ResearchCard.tsx
+  0c1c1d0017c7e6c5 29-30,54,105-107,109,123
+app/src/components/TodosView.tsx
+  0c1c1d0017c7e6c5 489
+app/src/lib/backend.ts
+  0c1c1d0017c7e6c5 927-928,931,1469,1488
+TASKS.md
+  0c1c1d0017c7e6c5 68-69
+verify/archive/w6uixx-1216/probe-cancel.mjs
+  0c1c1d0017c7e6c5 1-120
+verify/archive/w6uixx-1216/probe-p2b.mjs
+  0c1c1d0017c7e6c5 1-102
+verify/archive/w6uixx-1216/probe-stale.mjs
+  0c1c1d0017c7e6c5 1-73
+verify/archive/w6uixx-1216/probe-uiux.mjs
+  0c1c1d0017c7e6c5 1-358
+verify/e2e/functest-w6.spec.ts
+  0c1c1d0017c7e6c5 1-1447
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "0836d2a28df8881cf411576e7eab68ca44d8d7cd",
+  "prompts": {
+    "0c1c1d0017c7e6c5": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 2143,
+      "total_deletions": 0,
+      "accepted_lines": 2143,
+      "overriden_lines": 0
+    }
+  }
+}
