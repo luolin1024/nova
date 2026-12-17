@@ -1,0 +1,39 @@
+app/src/components/AIPanel.tsx
+  b9ed7b7cffe5405a 1555-1557
+app/src/components/ResearchCard.tsx
+  b9ed7b7cffe5405a 112-114
+app/src/components/SettingsDialog.tsx
+  b9ed7b7cffe5405a 811-812,822
+verify/archive/w8uiux-1218/driver.mjs
+  b9ed7b7cffe5405a 1-500
+verify/archive/w8uiux-1218/icon-check.ps1
+  b9ed7b7cffe5405a 1-84
+verify/archive/w8uiux-1218/results-clarify.json
+  b9ed7b7cffe5405a 1-92
+verify/archive/w8uiux-1218/results-overlay.json
+  b9ed7b7cffe5405a 1-19
+verify/archive/w8uiux-1218/results-settings.json
+  b9ed7b7cffe5405a 1-129
+verify/archive/w8uiux-1218/results-update.json
+  b9ed7b7cffe5405a 1-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "4ad882ef859884267c50728c7e131d97fa07d152",
+  "prompts": {
+    "b9ed7b7cffe5405a": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 877,
+      "total_deletions": 0,
+      "accepted_lines": 877,
+      "overriden_lines": 0
+    }
+  }
+}
