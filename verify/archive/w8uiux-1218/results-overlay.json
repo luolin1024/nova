@@ -1,0 +1,19 @@
+{
+  "checks": [
+    {
+      "name": "挂载",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "专注浮层打开",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "浮层内回放卡",
+      "pass": true,
+      "detail": ""
+    }
+  ]
+}

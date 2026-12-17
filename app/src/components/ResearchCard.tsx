@@ -109,7 +109,9 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, onClarify, onPr
       {task.state === 'failed' && (
         <div className="mt-2 rounded-md border border-line bg-paper-deep px-2.5 py-2">
           <p role="alert" className="text-small leading-relaxed text-danger">{task.error}</p>
-          {task.interrupted && <p className="mt-0.5 text-caption text-faint">上次研究任务因应用退出中断。</p>}
+          {/* UiuxW8 P3-a：中断时 error 主行常为同句，判重跳过副文案避免双现 */}
+          {task.interrupted && !task.error.includes('中断') && <p className="mt-0.5 text-caption text-faint">上次研究任务因应用退出中断。</p>}
+
           <div className="mt-2 flex gap-2">
             <button type="button" disabled={busy} onClick={onRetry} className={primaryBtn}>
               重新执行

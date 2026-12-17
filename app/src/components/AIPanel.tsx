@@ -1552,7 +1552,9 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
           {/* T-119：整面恒渲染——未配置模型不再整屏占位；仅 nova-pi 运行时置灰发送 + 顶部引导条（下方），
               外部智能体零配置直用。会话首轮落库才创建，列表/新建/输入可用即无死锁 */}
           <>
-            <div data-tauri-drag-region className={cls('relative flex flex-none items-center gap-1 border-b border-line-soft px-3', surface === 'mode' ? 'h-10' : 'py-1.5')}>
+            {/* UiuxW8 P2：浮层窄宽下切换器行右缘裁切——flex-wrap + min-h 让行可换行增高 */}
+            <div data-tauri-drag-region className={cls('relative flex flex-none flex-wrap items-center gap-1 border-b border-line-soft px-3', surface === 'mode' ? 'min-h-10' : 'py-1.5')}>
+
               <button
                 type="button"
                 onClick={newChat}

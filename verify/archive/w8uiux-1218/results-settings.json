@@ -1,0 +1,129 @@
+{
+  "checks": [
+    {
+      "name": "挂载",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "同版本零打扰",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "设置开",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "导航到关于",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "自动更新两档radio(开启态)",
+      "pass": true,
+      "detail": "{\"n\":\"自动更新\",\"rowH\":133,\"py\":\"14px/14px\",\"labW\":256,\"ctlX\":622,\"segH\":30,\"radios\":[{\"t\":\"关闭\",\"on\":false},{\"t\":\"开启\",\"on\":true}]}"
+    },
+    {
+      "name": "自动安装两档radio(开启态)",
+      "pass": true,
+      "detail": "{\"n\":\"自动安装\",\"rowH\":117,\"py\":\"14px/14px\",\"labW\":256,\"ctlX\":622,\"segH\":30,\"radios\":[{\"t\":\"关闭\",\"on\":false},{\"t\":\"开启\",\"on\":true}]}"
+    },
+    {
+      "name": "更新源同构对照",
+      "pass": true,
+      "detail": "{\"n\":\"更新源\",\"rowH\":100,\"py\":\"14px/14px\",\"labW\":256,\"ctlX\":622,\"segH\":30,\"radios\":[{\"t\":\"GitHub\",\"on\":true},{\"t\":\"国内镜像\",\"on\":false}]}"
+    },
+    {
+      "name": "左标签列等宽",
+      "pass": true,
+      "detail": "[256,256,256,256]"
+    },
+    {
+      "name": "控件列左缘对齐",
+      "pass": true,
+      "detail": "[622,622,622,622]"
+    },
+    {
+      "name": "两档盒等高",
+      "pass": true,
+      "detail": "[30,30,30]"
+    },
+    {
+      "name": "行padding一致",
+      "pass": true,
+      "detail": "[\"14px/14px\",\"14px/14px\",\"14px/14px\",\"14px/14px\"]"
+    },
+    {
+      "name": "自动安装切到关闭：aria+样式双反馈",
+      "pass": true,
+      "detail": "{\"beforeOff\":{\"checked\":\"false\",\"lit\":false},\"offState\":[{\"t\":\"关闭\",\"on\":true,\"lit\":true,\"dim\":false},{\"t\":\"开启\",\"on\":false,\"lit\":false,\"dim\":true}]}"
+    },
+    {
+      "name": "切回开启",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "检查中反馈(按钮禁用+文案)",
+      "pass": true,
+      "detail": "{\"t\":\"检查中…\",\"disabled\":true,\"busy\":\"true\"}"
+    },
+    {
+      "name": "检查完成落note",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "对照组组打开",
+      "pass": true,
+      "detail": "picked=外观"
+    },
+    {
+      "name": "设置关",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "面板开",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "命令模式播种 >",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "AC1 再触发输入重置为 >",
+      "pass": true,
+      "detail": "val=\">\""
+    },
+    {
+      "name": "AC1 面板保持开启",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "AC1 列表随重置刷新",
+      "pass": true,
+      "detail": "{\"before\":\"命令\\n没有匹配「net」。\\n↑↓ 选择\\nEnter 打开\\nCtrl+Enter 新标签打开\\nEsc 关闭\",\"after\":\"命令\\n命令\\n新建笔记\\n切换到日志流模式\\nCtrl+\\\\\\n打开知识图谱\\nCtrl+G\\n打开 AI 助手\\nCtrl+J\\n打开 AI助手\\n↑↓ 选择\\nEnter 打开\\nCtrl+Enter 新标签打开\\nEsc 关闭\"}"
+    },
+    {
+      "name": "AC2 Ctrl+K→搜索模式空前缀",
+      "pass": true,
+      "detail": "val=\"\""
+    },
+    {
+      "name": "AC2 搜索中再触发→重置为 >",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Esc 收面板",
+      "pass": true,
+      "detail": ""
+    }
+  ]
+}

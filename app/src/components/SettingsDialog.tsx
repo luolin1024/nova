@@ -808,6 +808,8 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                 </div>
               </Row>
               <Row label="自动安装" labelledBy={`${base}-updinst`} hint="开启后发现的更新自动后台下载，下载完成后退出 Nova 时静默安装并自动拉起新版本（不中断当前会话）；关闭则仅提示新版本，下载安装改走手动流程。下载失败会在下次检查时自动重试">
+                {/* UiuxW8 P3：与「自动更新」行同宽（w-28），不再被 Row 控件区拉满 */}
+                <div className="w-28">
                 <Segmented
                   labelledBy={`${base}-updinst`}
                   options={[
@@ -817,6 +819,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   value={(settings.auto_update_install ?? true) ? 'on' : 'off'}
                   onChange={key => void onSave({ auto_update_install: key === 'on' })}
                 />
+                </div>
               </Row>
               <Row label="更新源" labelledBy={`${base}-updsrc`} hint="更新检查与安装包下载源：GitHub Releases（默认官方源）/ 国内镜像 Gitee（与官方源同版本号同步发布），网络不畅时选它">
                 <Segmented

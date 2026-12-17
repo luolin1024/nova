@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "name": "挂载",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "发现 toast",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "chrome 更新徽章出现",
+      "pass": true,
+      "detail": "下载更新 v99.99.99"
+    },
+    {
+      "name": "下载中行呈现",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "进度百分比可见",
+      "pass": true,
+      "detail": "pct=20"
+    },
+    {
+      "name": "完成行呈现",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "完成 toast",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "完成后徽章余态记录",
+      "pass": true,
+      "detail": "下载更新 v99.99.99"
+    }
+  ]
+}

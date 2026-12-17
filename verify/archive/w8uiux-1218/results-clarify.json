@@ -1,0 +1,92 @@
+{
+  "checks": [
+    {
+      "name": "挂载",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "坞打开",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "研究开关就绪",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "澄清卡出现(等澄清)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "澄清问题呈现",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "回答输入+按钮在",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "空回答禁用继续",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "AI 标签面澄清卡",
+      "pass": true,
+      "detail": "aiBtn=AI助手 modes=[\"Nova\",\"主页\",\"知识库\",\"AI助手\",\"自动化\",\"任务清单\",\"全局图谱\",\"项目\",\"消息通道\",\"vault\",\"设置\"]"
+    },
+    {
+      "name": "AI 标签面可作答",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "答后回 running",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "重启挂载",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "重启回放 澄清问题+你的回答",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "回放含 Q 与 A 原文",
+      "pass": true,
+      "detail": "研究 · 失败\n\n调研知识库迁移方案\n\n澄清问题\n\n想迁移知识库的话，你当前用哪款工具、笔记大概多少篇？\n\n你的回答\n\n从 Notion 迁移，大约 500 篇，双链要保真\n\n上次研究任务因应用退出中断。\n\n上次研究任务因应用退出中断。\n\n重新执行"
+    },
+    {
+      "name": "中断副文案",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "AI 标签回放一致",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "modeButtons": [
+    "Nova",
+    "主页",
+    "知识库",
+    "AI助手",
+    "自动化",
+    "任务清单",
+    "全局图谱",
+    "项目",
+    "消息通道",
+    "vault",
+    "设置"
+  ]
+}
