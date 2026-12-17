@@ -1,0 +1,139 @@
+"b/docs/prd/2026-12-16-/346/266/210/346/201/257/351/200/232/351/201/223/351/207/215/350/256/276/350/256/241.md"
+  34cf953c5cf7dc29 1-99
+"b/docs/prd/2026-12-16-/351/241/271/347/233/256/351/207/215/350/256/276/350/256/241.md"
+  34cf953c5cf7dc29 1-136
+app/src-tauri/src/account.rs
+  34cf953c5cf7dc29 251-252,255
+app/src-tauri/src/ai/mod.rs
+  34cf953c5cf7dc29 119-159,166,211,216-217
+app/src-tauri/src/ai/relay.rs
+  34cf953c5cf7dc29 288
+app/src-tauri/src/ai/research.rs
+  34cf953c5cf7dc29 480-481,484-486,489,730-731,733-734,743-747,753,755,1188-1194,1198
+app/src-tauri/src/db.rs
+  34cf953c5cf7dc29 540-543,578-579,581
+app/src-tauri/src/index.rs
+  34cf953c5cf7dc29 298-299,547,1223,1234
+app/src-tauri/src/messaging.rs
+  34cf953c5cf7dc29 94-95,99
+app/src-tauri/src/nova-core/dispatch.rs
+  34cf953c5cf7dc29 843,852,855
+app/src-tauri/src/search.rs
+  34cf953c5cf7dc29 588-603
+app/src-tauri/src/todo.rs
+  34cf953c5cf7dc29 41-42,90-99,214-216,224,295,297-300,347-350,415,420
+app/src-tauri/src/util.rs
+  34cf953c5cf7dc29 155-156,196
+app/src/App.tsx
+  34cf953c5cf7dc29 111,163,297,516-522,535-536,800-801,807,813,843-844,847,857-858,883-886,898,964-965,1266,1472-1475,1937-1939,1942
+app/src/components/AIPanel.tsx
+  34cf953c5cf7dc29 2,13,140-141,402-407,429-430,432,438-439,469,629,633,637-642,654,1891-1892
+app/src/components/BotsView.tsx
+  34cf953c5cf7dc29 1,8-9,11,22,26-32,37-40,42,46-51,64-87,89-90,92-94,96-125,128-148,158-161,170-228,230-314,316-328,330-335,338-339,343-344
+app/src/components/CommandPalette.tsx
+  34cf953c5cf7dc29 1-3,5,23-24,29-31,44,62-65,96,152-153,158,160,168-169,193-194,229,290
+app/src/components/ConversationList.tsx
+  34cf953c5cf7dc29 4,32,51-75
+app/src/components/DeleteDialog.tsx
+  34cf953c5cf7dc29 21
+app/src/components/DocPanel.tsx
+  34cf953c5cf7dc29 21
+app/src/components/FileTree.tsx
+  34cf953c5cf7dc29 392
+app/src/components/graphEngine.ts
+  34cf953c5cf7dc29 269,394
+app/src/components/GraphView.tsx
+  34cf953c5cf7dc29 15
+app/src/components/LeftSidebar.tsx
+  34cf953c5cf7dc29 21,125
+app/src/components/LocalGraph.tsx
+  34cf953c5cf7dc29 9
+app/src/components/MarkdownEditor.tsx
+  34cf953c5cf7dc29 94,114-119,442-478,509-510,512
+app/src/components/Onboarding.tsx
+  34cf953c5cf7dc29 31,69-70
+app/src/components/ResearchCard.tsx
+  34cf953c5cf7dc29 1-2,18-21,48-49,83,128,130-138,151-152,154-171,173-174
+app/src/components/settings/AiSection.tsx
+  34cf953c5cf7dc29 566-569,573-574,580,597-598,601
+app/src/components/TodosView.tsx
+  34cf953c5cf7dc29 4,54-60,69,71-74,80-81,83-84,86,92,131-138,151,174-198,357,414,484-488
+app/src/lib/backend.ts
+  34cf953c5cf7dc29 388-389,391-392,909,911,915,917,919,921,923,925-926,1408,1466,1472-1473,1482-1483,1485,1489,1491-1492,1582,1769-1770,1774,1776,1779
+app/src/lib/escapeChain.ts
+  34cf953c5cf7dc29 8
+app/src/lib/onboarding.ts
+  34cf953c5cf7dc29 4
+app/src/lib/piRuntime.test.ts
+  34cf953c5cf7dc29 438
+app/src/lib/projects.test.ts
+  34cf953c5cf7dc29 14,260-286
+app/src/lib/research.test.ts
+  34cf953c5cf7dc29 4,12,20-21,24-25,138-276
+app/src/lib/research.ts
+  34cf953c5cf7dc29 2-4,35-48,130-132,135,181,184-187,213-216,220,222-223,225,228-230,235,238-247,252-255,259,261,283
+app/src/lib/searchQuery.test.ts
+  34cf953c5cf7dc29 4,9,11-37,43,45-48,80
+app/src/lib/searchQuery.ts
+  34cf953c5cf7dc29 5-6,25-27,29-33,40-41,51-52,55,83-90
+app/src/lib/shortcuts.test.ts
+  34cf953c5cf7dc29 22,27,77
+app/src/lib/shortcuts.ts
+  34cf953c5cf7dc29 28,46-47
+app/src/lib/store.test.ts
+  34cf953c5cf7dc29 481-485,488,582-612
+app/src/lib/store.ts
+  34cf953c5cf7dc29 1824
+app/src/lib/todos.test.ts
+  34cf953c5cf7dc29 23-32,45-48
+app/src/lib/todos.ts
+  34cf953c5cf7dc29 33-36,40-52
+docs/review/2026-12-16-w6-iteration-review.md
+  34cf953c5cf7dc29 1-33
+TASKS.md
+  34cf953c5cf7dc29 56-69
+verify/archive/codexface-1216/check.mjs
+  34cf953c5cf7dc29 1-552
+verify/archive/codexface-1216/diag-chat.mjs
+  34cf953c5cf7dc29 1-159
+verify/archive/codexface-1216/diag-key.mjs
+  34cf953c5cf7dc29 1-101
+verify/archive/keysaudit-1216/keysaudit-probe.mjs
+  34cf953c5cf7dc29 1-376
+verify/archive/keysaudit-1216/results.json
+  34cf953c5cf7dc29 1-169
+verify/archive/searchmerge-1216/probe-searchmerge.spec.ts
+  34cf953c5cf7dc29 1-112
+verify/archive/sessionfix-1216/diag-s2.mjs
+  34cf953c5cf7dc29 1-102
+verify/archive/sessionfix-1216/seed.py
+  34cf953c5cf7dc29 1-5
+verify/archive/sessionfix-1216/sessionfix-check.mjs
+  34cf953c5cf7dc29 1-272
+verify/e2e/probe-searchmerge.spec.ts
+  34cf953c5cf7dc29 1-112
+verify/e2e/s22-knowledge-columns.spec.ts
+  34cf953c5cf7dc29 74,76-77,80,85,89-90,93,97,99-101,231,235,241,245
+verify/e2e/s3-search-graph.spec.ts
+  34cf953c5cf7dc29 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "0074b42658cbd201bcd50cabd758e3229bd6d076",
+  "prompts": {
+    "34cf953c5cf7dc29": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 3350,
+      "total_deletions": 0,
+      "accepted_lines": 3350,
+      "overriden_lines": 0
+    }
+  }
+}
