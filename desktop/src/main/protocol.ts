@@ -1,12 +1,12 @@
 /**
  * nova-core sidecar stdio 行协议 —— 纯函数，无 Electron 依赖（protocol.test.ts 直测）。
- * 合同 = app/src-tauri/src/nova-core/dispatch.rs 头注（RustNovaCore 切片交付，联调以它为准）：
+ * 合同 = app/core/src/nova-core/dispatch.rs 头注（RustNovaCore 切片交付，联调以它为准）：
  * - 请求（壳→sidecar，每行一个 JSON）：{"id":N,"method":"<命令名>","params":{...}|null}
- *   参数键 = Tauri 命令参数名（snake_case）：前端 invoke 用 camelCase，壳在这里做
- *   顶层键 camel→snake 转换（Tauri invoke 层原有行为，嵌套载荷保持原样）。
+ *   参数键 = sidecar 命令参数名（snake_case）：前端 invoke 用 camelCase，壳在这里做
+ *   顶层键 camel→snake 转换（嵌套载荷保持原样）。
  *   前端 Channel 流式参数以 "__CHANNEL__:<回调id>" 字符串出现（sidecar 忽略，壳用它路由流事件）。
  * - 响应（sidecar→壳）：{"id":N,"ok":true,"result":<值>} / {"id":N,"ok":false,"err":{code,message}}
- *   错误码：-32000 = Tauri Err(String) 业务透传（reject err.message）；
+ *   错误码：-32000 = Rust Err(String) 业务透传（reject err.message）；
  *   -32001 = 壳依赖（pick_folder/check_update/load_sample_library/ai_local_model_download），
  *   壳映射为「需桌面壳支持」语义（Main 裁定：本切片不实现壳功能）。
  * - 事件（sidecar→壳）：{"event":"<名>","payload":<值>}。ai_stream/ai_relay 的流式增量走
@@ -51,13 +51,13 @@ export function parseSidecarLine(line: string): SidecarInbound | null {
   return { kind: 'unknown', raw: trimmed }
 }
 
-/** camelCase → snake_case（顶层参数键；Tauri invoke 层的同名转换） */
+/** camelCase → snake_case（顶层参数键） */
 export function snakeKey(key: string): string {
   return key.replace(/([A-Z]+)/g, (_, up: string) => `_${up.toLowerCase()}`)
 }
 
 /**
- * 前端命令名 → sidecar 方法名。dispatch 以 Tauri 命令原名注册（含 *_authed 与
+ * 前端命令名 → sidecar 方法名。dispatch 以命令原名注册（含 *_authed 与
  * ai_search_notes_authed/ai_create_todo_authed 别名，2026-12-09 集成切片下沉），壳零翻译。
  */
 export function resolveMethod(cmd: string): string {

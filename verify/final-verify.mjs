@@ -498,11 +498,11 @@ try {
       await sleep(700)
     }
     const before = await w.evaluate(todoOrder)
-    const ids = await w.evaluate(`window.__TAURI_INTERNALS__.invoke('task_list', { root: ${JSON.stringify(vault)} }).then(ts => ts.map(t => ({ id: t.id, title: t.title })))`)
+    const ids = await w.evaluate(`window.nova.invoke('task_list', { root: ${JSON.stringify(vault)} }).then(ts => ts.map(t => ({ id: t.id, title: t.title })))`)
     const bing = ids.find(t => t.title === '任务丙')
     const jia = ids.find(t => t.title === '任务甲')
     if (!bing || !jia) throw new Error(`task_list 未取到任务：${JSON.stringify(ids)}`)
-    await w.evaluate(`window.__TAURI_INTERNALS__.invoke('task_reorder', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(bing.id)}, beforeId: ${JSON.stringify(jia.id)} })`)
+    await w.evaluate(`window.nova.invoke('task_reorder', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(bing.id)}, beforeId: ${JSON.stringify(jia.id)} })`)
     await sleep(800)
     await w.evaluate(clickByText('项目列表', false))
     await sleep(600)
@@ -672,7 +672,7 @@ try {
   const vaultC = path.join(homeC, 'sample-library')
   const C = await boot({ home: homeC, ud: udC, allow: vaultC })
   await C.win.addInitScript(() => {
-    const i = window.__TAURI_INTERNALS__
+    const i = window.nova
     const orig = i.invoke.bind(i)
     i.invoke = (cmd, args) => (cmd === 'attachment_ref_count' ? Promise.reject(new Error('simulated refcount rpc failure')) : orig(cmd, args))
   })

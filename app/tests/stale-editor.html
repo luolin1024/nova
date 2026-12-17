@@ -12,7 +12,7 @@
     <div id="root"></div>
     <pre id="out">running…</pre>
     <script type="module">
-      // 回归检查：三条不变量（HANDOFF 6.1）在真实前端代码上成立。这里只把 Tauri 的 IPC 换成内存里的假后端，
+      // 回归检查：三条不变量（HANDOFF 6.1）在真实前端代码上成立。这里只把壳 IPC 换成内存里的假后端，
       // 命令名、参数与返回值和 backend.ts 的契约一致：
       //   read_note → { content, hash }；save_note(root, path, content, expectedHash) → { hash, conflict, current }；
       //   open_vault → { metas, indexing }；事件经 plugin:event|listen 注册。
@@ -59,21 +59,17 @@
       const callbacks = new Map()
       const listeners = {}
       let seq = 0
-      window.__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' } },
+      window.nova = {
         transformCallback: (cb) => {
           callbacks.set(++seq, cb)
           return seq
         },
-        unregisterCallback() {},
-        convertFileSrc: (p) => p,
         invoke: async (cmd, args = {}) => {
-          await sleep(25) // IPC 在后续宏任务返回，与真实 Tauri 一致
+          await sleep(25) // IPC 在后续宏任务返回，与真实壳一致
           switch (cmd) {
             case 'get_settings': return { ...DEFAULTS, last_vault: ROOT, recent_vaults: [ROOT] }
             case 'set_settings': return args.settings
             case 'plugin:event|listen': listeners[args.event] = args.handler; return args.handler
-            case 'plugin:event|unlisten': return null
             case 'open_vault': return { metas: metas(), indexing: 0 }
             case 'sync_vault': return { metas: metas(), changed: 0 }
             case 'list_notes': return metas()
@@ -100,12 +96,6 @@
             case 'search': return []
             default: return null
           }
-        },
-      }
-      // 退订走另一个全局对象（@tauri-apps/api/event 的 _unlisten）
-      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
-        unregisterListener: (event, id) => {
-          if (listeners[event] === id) delete listeners[event]
         },
       }
       const out = document.getElementById('out')

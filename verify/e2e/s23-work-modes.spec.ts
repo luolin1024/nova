@@ -238,8 +238,8 @@ test('s23b 坞交接往返 + 任务清单勾选回写 + 重启恢复', async ({}
     expect(backToChat, '顶栏图标切回 AI 会话模式（单向交接）').toBeTruthy()
     // 流式中的回合没有中断：回答在整屏会话区完成
     await until(page, `!document.body.innerText.includes('停止')`, 90000, 500)
-    const convs = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} })`)
-    const msgs = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: ${convs[0]?.id ?? 0} })`)
+    const convs = await page.evaluate(`window.nova.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} })`)
+    const msgs = await page.evaluate(`window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: ${convs[0]?.id ?? 0} })`)
     expect(msgs.length, '流式中交接不中断：第二轮完整落库（4 条消息）').toBe(4)
 
     // ---- AC4：任务清单（切到任务清单模式）----
@@ -251,7 +251,7 @@ test('s23b 坞交接往返 + 任务清单勾选回写 + 重启恢复', async ({}
     if (!noteTodo) {
       console.log('[s23b-diag] html-len:', await page.evaluate(`(document.querySelector('[aria-label="任务清单"]')?.innerHTML ?? 'NO_EL').length`), '| visible:', await page.evaluate(`(() => { const el = document.querySelector('[aria-label="任务清单"]'); return el ? el.offsetParent !== null : 'no-el' })()`))
       console.log('[s23b-diag] html:', (await page.evaluate(`document.querySelector('[aria-label="任务清单"]')?.innerHTML ?? 'NO_EL'`)).slice(0, 300))
-      console.log('[s23b-diag] todoList:', JSON.stringify(await page.evaluate(`window.__TAURI_INTERNALS__.invoke('todo_list', { root: ${JSON.stringify(VAULT)} })`)))
+      console.log('[s23b-diag] todoList:', JSON.stringify(await page.evaluate(`window.nova.invoke('todo_list', { root: ${JSON.stringify(VAULT)} })`)))
     }
     expect(noteTodo, '笔记勾选项聚合 + 来源胶囊').toBeTruthy()
     // 新建一条（AI 创建来源），随后断言两路来源聚合显示

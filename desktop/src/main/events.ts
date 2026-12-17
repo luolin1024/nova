@@ -1,6 +1,6 @@
 import type { WebContents } from 'electron'
 import { normalizeOsPath } from './openPaths'
-/** @tauri-apps/api/event listen 的 target 形参（v2 事件目标） */
+/** renderer listen 的 target 形参（事件目标：kind/label，缺省全收） */
 interface EventTargetSpec {
   kind?: string
   label?: string
@@ -16,7 +16,7 @@ interface Subscription {
 
 /**
  * 事件总线：renderer 的 plugin:event|listen/unlisten 注册面 + sidecar/窗口事件广播。
- * 投递形态与 Tauri 一致：handler 收 { event, id, payload }，id = 订阅 id
+ * 投递形态：handler 收 { event, id, payload }，id = 订阅 id
  * （api 的 once() 正是用 eventData.id 反查 unlisten）。
  * T-115 多窗口：rootOf 解析订阅方窗口的当前库根——payload 带 root 的库事件只投匹配窗口
  * （vault-index/fs-changed 等不再跨库串扰）；无 root 的事件（自动化/AI/状态面）全窗投递。
@@ -61,7 +61,7 @@ export class EventHub {
     }
   }
 
-  /** 单窗投递（窗口自有事件如 tauri://resize 不串窗） */
+  /** 单窗投递（窗口自有事件如 nova://resize 不串窗） */
   broadcastTo(wc: WebContents, event: string, payload: unknown): void {
     for (const s of this.subs.values()) {
       if (s.wc !== wc || s.event !== event || s.wc.isDestroyed()) continue

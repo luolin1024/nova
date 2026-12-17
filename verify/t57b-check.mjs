@@ -1,7 +1,7 @@
 // T-57 后半六件复验（工作流联动 / Agent 派活按钮 / 甘特 / 日历周·年 / 到期提醒 / members 只读）。
 // 截图落 .screenshots/t57b-*.png。主树复现：
 //   1. pnpm --dir desktop build            （renderer 出 desktop/out）
-//   2. cargo build --bin nova-core          （app/src-tauri；或 NOVA_CORE_CMD 指向任一含 T-57 改动的 nova-core）
+//   2. cargo build --bin nova-core          （app/core；或 NOVA_CORE_CMD 指向任一含 T-57 改动的 nova-core）
 //   3. node verify/t57b-check.mjs
 import { createRequire } from 'node:module'
 import { mkdirSync, mkdtempSync, existsSync } from 'node:fs'
@@ -17,7 +17,7 @@ const shots = path.join(repo, '.screenshots')
 mkdirSync(shots, { recursive: true })
 const coreCandidates = [
   process.env.NOVA_CORE_CMD,
-  path.join(repo, 'app', 'src-tauri', 'target', 'debug', 'nova-core.exe'),
+  path.join(repo, 'app', 'core', 'target', 'debug', 'nova-core.exe'),
   'D:/navo-target-qa/debug/nova-core.exe',
 ].filter(Boolean)
 const realCore = coreCandidates.find(p => existsSync(p))
@@ -83,7 +83,7 @@ await win.getByRole('button', { name: '跳过' }).click({ timeout: 5000 }).catch
 await sleep(500)
 // 建项目与任务先走 RPC（视图打开前种数：打开后首拉即见，免刷新）
 const rpc = expr =>
-  win.evaluate(expr => window.__TAURI_INTERNALS__.invoke(expr[0], expr[1]), expr)
+  win.evaluate(expr => window.nova.invoke(expr[0], expr[1]), expr)
 const root = vault
 const TODAY = new Date()
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

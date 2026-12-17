@@ -60,15 +60,15 @@ test('AI 真网关：流式回复含引用、chip 回跳、划线补全', async 
     await dismissConsent(page)
     // key 经 ai_set_config 进钥匙串（AiStatus 只回 key_set 布尔，零密钥）
     const keyState = await until<any>(page, `fetch('http://127.0.0.1:${TOKEN_HTTP}/t').then(r => r.text()).then(k =>
-      window.__TAURI_INTERNALS__.invoke('ai_set_config', { config: { api_key: k } }).then(st => JSON.stringify({ key_set: st.key_set, api_protocol: st.api_protocol })))`, 30000, 500)
+      window.nova.invoke('ai_set_config', { config: { api_key: k } }).then(st => JSON.stringify({ key_set: st.key_set, api_protocol: st.api_protocol })))`, 30000, 500)
     const ks = typeof keyState === 'string' ? JSON.parse(keyState) : null
     expect(ks?.key_set, 'key 已写入钥匙串（零明文）').toBeTruthy()
     expect(ks?.api_protocol).toBe('anthropic')
     // 内置本地向量模型（约 24MB）+ 索引（引用回跳需要语义检索）
-    const dl = await until<any>(page, `window.__TAURI_INTERNALS__.invoke('ai_local_model_download').then(s => JSON.stringify({ downloaded: s.downloaded }))`, 300000, 3000)
+    const dl = await until<any>(page, `window.nova.invoke('ai_local_model_download').then(s => JSON.stringify({ downloaded: s.downloaded }))`, 300000, 3000)
     expect(dl && JSON.parse(dl as string).downloaded, '本地向量模型就绪').toBeTruthy()
-    await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_index_authed', { root: ${JSON.stringify(VAULT)} }).catch(() => {})`)
-    const retrieval = await until(page, `window.__TAURI_INTERNALS__.invoke('ai_retrieve_authed', { root: ${JSON.stringify(VAULT)}, query: '美的', k: 3 })
+    await page.evaluate(`window.nova.invoke('ai_index_authed', { root: ${JSON.stringify(VAULT)} }).catch(() => {})`)
+    const retrieval = await until(page, `window.nova.invoke('ai_retrieve_authed', { root: ${JSON.stringify(VAULT)}, query: '美的', k: 3 })
       .then(r => Array.isArray(r) && r.some(h => (h.path ?? '').includes('2025-10-23-美的公司分析')) ? 'ok' : null)`, 600000, 3000)
     expect(retrieval, '语义检索索引就绪').toBe('ok')
 

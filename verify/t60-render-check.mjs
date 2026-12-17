@@ -1,5 +1,5 @@
 // T-60 编辑器四件渲染验证（块引用嵌套配色 / Callout / Mermaid 动态渲染与降级 / 双链互转面板命令）：
-// 纯浏览器演示模式（vite dev，无 Tauri），键盘逐字输入触发 Milkdown 输入规则，截图落 .screenshots/t60-*.png；
+// 纯浏览器演示模式（vite dev，无壳），键盘逐字输入触发 Milkdown 输入规则，截图落 .screenshots/t60-*.png；
 // 另经 __novaSerializeHook（仅 dev 构建注入口）核「导出保持语法」，经面板命令实跑本篇 / 全库互转。
 // 运行：node verify/t60-render-check.mjs（脚本自起 vite dev 于 1427 端口，结束即停）。
 // 输入规则只认行首且演示库默认日志流模式：脚本切知识库模式、新建笔记后从标题下新段开始打字；

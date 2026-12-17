@@ -190,9 +190,9 @@ test('W8b AI 待办绑定链 + 存量遗留行', async ({}, testInfo) => {
       expect(await until(page, `![...document.querySelectorAll('[aria-label="任务清单"] li')].some(li => li.textContent.includes('遗留AI待办壬'))`, 15000, 400), '存量行 UI 删除').toBeTruthy()
       console.log('[W8b] 存量行经 UI 删除钮删除')
     } else {
-      await page.evaluate(`window.__TAURI_INTERNALS__.invoke('todo_list', { root: ${JSON.stringify(VAULT)} }).then(ts => { const r = ts.find(t => t.text === '遗留AI待办壬'); return r ? window.__TAURI_INTERNALS__.invoke('todo_delete', { root: ${JSON.stringify(VAULT)}, id: r.id }) : null })`)
+      await page.evaluate(`window.nova.invoke('todo_list', { root: ${JSON.stringify(VAULT)} }).then(ts => { const r = ts.find(t => t.text === '遗留AI待办壬'); return r ? window.nova.invoke('todo_delete', { root: ${JSON.stringify(VAULT)}, id: r.id }) : null })`)
       await sleep(1000)
-      expect(await page.evaluate(`window.__TAURI_INTERNALS__.invoke('todo_list', { root: ${JSON.stringify(VAULT)} }).then(ts => !ts.some(t => t.text.includes('遗留AI待办壬')) ? 'ok' : null)`), '存量行删除（todo_delete 口径）').toBe('ok')
+      expect(await page.evaluate(`window.nova.invoke('todo_list', { root: ${JSON.stringify(VAULT)} }).then(ts => !ts.some(t => t.text.includes('遗留AI待办壬')) ? 'ok' : null)`), '存量行删除（todo_delete 口径）').toBe('ok')
       console.log('[W8b] 行内无删除钮：经 todo_delete 验证（UI 缺口已记 REPORT）')
     }
     await shotF(page, 'w8b-legacy-row')

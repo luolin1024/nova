@@ -5,7 +5,7 @@ import { collectChannelIds, parseSidecarLine, pickStreamTarget, resolveMethod, s
 /** NOVA_CORE_CMD 缺省时的显式错误面（页面壳照常渲染，invoke 一律收到这句） */
 export const ABSENT_HINT =
   'nova-core sidecar 未配置：设 NOVA_CORE_CMD 指向 nova-core 可执行文件' +
-  '（cargo 产物在 app/src-tauri/target/debug/nova-core[.exe]；回环验证可用 node verify/desktop-echo-stub.mjs）'
+  '（cargo 产物在 app/core/target/debug/nova-core[.exe]；回环验证可用 node verify/desktop-echo-stub.mjs）'
 
 export type SidecarStatus = 'absent' | 'starting' | 'started' | 'restarting' | 'down' | 'exited'
 
@@ -47,7 +47,7 @@ const MAX_RAPID_RESTARTS = 5
 const BACKOFF_MS = [500, 1000, 2000, 4000, 8000]
 const STABLE_MS = 30_000
 
-/** -32001 壳依赖 → 「需桌面壳支持」文案；-32000 业务错误 → 结构化 err.data 原样 reject（Tauri invoke reject 同形状） */
+/** -32001 壳依赖 → 「需桌面壳支持」文案；-32000 业务错误 → 结构化 err.data 原样 reject（invoke reject 同形状） */
 export function mapError(err: SidecarErr): unknown {
   if (err.code === -32001) return `需要桌面壳支持（阶段 1 收编）：${err.message}`
   // 账号域 Result<_, AccountError> 经 to_acct 把 E 序列化进 err.data（{code,message,devices?}）：

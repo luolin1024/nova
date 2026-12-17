@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../../lib/ipc'
 import { backend, type MemoryDraft, type MemoryView, type ProjectView, type RunStep, type RunState, type RunView } from '../../lib/backend'
 import { cls, toast } from '../../lib/store'
 import { executeRun, learnPrompt, parseLearn, planSummary, RUN_STATE_DOT, RUN_STATE_LABELS } from '../../lib/orchestrator'

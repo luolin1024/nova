@@ -26,7 +26,7 @@ cd ../desktop && NOVA_CORE_CMD=<nova-core.exe 路径> pnpm dev
 Rust 核心（sidecar）：
 
 ```bash
-cd app/src-tauri && cargo build --bin nova-core
+cd app/core && cargo build --bin nova-core
 NOVA_CORE_CMD=../target/debug/nova-core.exe pnpm dev   # desktop 目录下
 ```
 

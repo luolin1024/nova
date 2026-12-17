@@ -2,7 +2,7 @@
 //
 // S11①/S20 是防丢稿红线：改名与恢复版本必须先把编辑器未保存的输入落盘，落不了就不动。
 // store.ts 是浏览器模块（backend 读 window、telemetry 读 localStorage），Node 里先补最小存根
-// 再动态 import；没有 __TAURI_INTERNALS__，backend 全走演示回退（内存库），与浏览器预览同一条路径。
+// 再动态 import；没有 window.nova，backend 全走演示回退（内存库），与浏览器预览同一条路径。
 // app 源码的相对 import 不带扩展名（打包器口径），Node 解析不了：register 一个补 .ts 后缀的
 // resolve 钩子，只影响本测试进程，`node --test` 裸命令照常跑。
 import { register } from 'node:module'

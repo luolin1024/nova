@@ -195,7 +195,7 @@ try {
   // 检索就绪门（实体笔记可被混合检索命中）
   const ready = await until(
     ws,
-    `window.__TAURI_INTERNALS__.invoke('ai_retrieve_authed', { root: ${JSON.stringify(VAULT)}, query: '美的', k: 3 })
+    `window.nova.invoke('ai_retrieve_authed', { root: ${JSON.stringify(VAULT)}, query: '美的', k: 3 })
       .then(r => Array.isArray(r) && r.some(h => (h.path ?? '').includes('2025-10-23-美的公司分析')))
       .catch(() => false)`,
     300000,
@@ -248,7 +248,7 @@ try {
   await shot(ws, '01-pi-chat')
 
   // ---------- 用例二：会话落库与恢复 ----------
-  const convos = await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify({ n: r.length, title: r[0]?.title }))`)
+  const convos = await evalJs(ws, `window.nova.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify({ n: r.length, title: r[0]?.title }))`)
   let convo = null
   try { convo = JSON.parse(convos) } catch {}
   record('conversation-persisted', !!convo && convo.n >= 1, convo)
@@ -288,7 +288,7 @@ try {
   const stopped = await until(ws, `!document.body.innerText.includes('停止')`, 30000, 300)
   record('cancel-stops', !!stopped && !!partial, { stopped, partial })
   await sleep(1500)
-  const convosAfter = await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify({ n: r.length }))`)
+  const convosAfter = await evalJs(ws, `window.nova.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify({ n: r.length }))`)
   record('cancel-still-persists', !!convosAfter && JSON.parse(convosAfter).n >= 2, convosAfter)
 
   // ---------- 用例四：write 通道（划线补全不走 Pi，直连 ai_stream） ----------

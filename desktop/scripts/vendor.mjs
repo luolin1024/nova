@@ -21,7 +21,7 @@ const FILES = [
   ['node_modules/turndown/LICENSE', 'out/main/vendor/turndown/LICENSE'],
   // native 物料暂存（electron-builder 从 build/native 引用）
   [NOVA_CORE_SRC, 'build/native/nova-core.exe'],
-  [path.join(repo, 'app/src-tauri/nova-ort-link/onnxruntime.dll'), 'build/native/onnxruntime.dll'],
+  [path.join(repo, 'app/core/nova-ort-link/onnxruntime.dll'), 'build/native/onnxruntime.dll'],
 ]
 
 for (const [src, dst] of FILES) {

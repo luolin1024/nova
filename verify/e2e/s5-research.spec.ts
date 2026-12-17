@@ -34,7 +34,7 @@ test('research 全流程：拆解→检索→报告→Diff 落盘→双链跳转
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? '').includes('AI 助手（Ctrl+J）'))?.click()`)
     await until(page, `!!document.querySelector('aside textarea')`, 20000, 300)
     // 研究开关必须在坞打开后配 Key 并广播（w4 教训：先于开坞广播会 stale）
-    await page.evaluate(`window.__TAURI_INTERNALS__.invoke('research_set_config', { patch: { tavily_key: 'sk-e2e-smoke' } }).then(() => true)`)
+    await page.evaluate(`window.nova.invoke('research_set_config', { patch: { tavily_key: 'sk-e2e-smoke' } }).then(() => true)`)
     await page.evaluate(`window.dispatchEvent(new Event('nova:ai-config-changed')); true`)
     const swReady = await until(page, `(() => {
       const sw = [...document.querySelectorAll('aside button[role="switch"]')].find(b => b.textContent.trim() === '研究')

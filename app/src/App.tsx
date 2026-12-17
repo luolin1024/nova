@@ -1358,7 +1358,7 @@ function Shell() {
             {/* 顶部带（PRD §11.1 两格并排）：标签条带（＋紧跟末标签、空白段拖拽区）｜窗口三键专属盒——盒内嵌，三键结构上永不浮于内容 */}
               <div className={cls('flex h-10 flex-none', hide)}>
                 {/* macOS 壳 titleBarStyle hidden：红绿灯落在顶条左端，留出避让区（同段兼拖拽区） */}
-                {isMac && <div data-tauri-drag-region className="w-[76px] flex-none self-stretch border-b border-line bg-paper-deep" />}
+                {isMac && <div data-nova-drag-region className="w-[76px] flex-none self-stretch border-b border-line bg-paper-deep" />}
                 <TabStrip
                 variant="main"
                 tabs={s.tabs}
@@ -1371,7 +1371,7 @@ function Shell() {
                 onBlockDrop={(t, md) => void openBlockDrop(t, md)}
               />
               {/* 标签条带补白段：拖拽区（TabStrip 根可收缩 min-w-0：标签挤不下时条内滚动，三键盒恒在） */}
-              <div data-tauri-drag-region className="min-w-10 flex-1 self-stretch border-b border-line bg-paper-deep" />
+              <div data-nova-drag-region className="min-w-10 flex-1 self-stretch border-b border-line bg-paper-deep" />
               <div className="flex h-10 flex-none items-stretch border-b border-line bg-paper-deep">
                 {/* 窗口控制专属盒（PRD §11.7）：四键盒——⛶ 面板开/收只在有右槽的标签在场（工具标签无右槽） */}
                 <WindowChrome panel={tool === null ? { on: s.rightSlotOpen, onToggle: toggleRightSlot } : undefined} />
@@ -1794,8 +1794,8 @@ function Shell() {
             {/* 首启顶条（未开库）：Windows 无原生控件，三键必须在此就在；macOS 红绿灯同款避让。
                 外层与已开库孪生分支同款 flex-col 全宽包络——缺 flex-1 时本行按内容收缩成短条（UIUX 审查③） */}
             <div className="flex h-10 flex-none">
-              {isMac && <div data-tauri-drag-region className="w-[76px] flex-none self-stretch border-b border-line bg-paper-deep" />}
-              <div data-tauri-drag-region className="min-w-10 flex-1 self-stretch border-b border-line bg-paper-deep" />
+              {isMac && <div data-nova-drag-region className="w-[76px] flex-none self-stretch border-b border-line bg-paper-deep" />}
+              <div data-nova-drag-region className="min-w-10 flex-1 self-stretch border-b border-line bg-paper-deep" />
               <div className="flex h-10 flex-none items-stretch border-b border-line bg-paper-deep">
                 <WindowChrome />
               </div>

@@ -9,8 +9,8 @@ import type { Sidecar } from './sidecar'
  * MAP 到 127.0.0.1:<自由端口>（模块加载期绑定，listening 里设 switch——先于 app ready）。
  * 字节一律经 sidecar __asset_serve / __plugin_serve 回源：路径段校验 / 扩展名白名单 /
  * canonicalize 全在 Rust 安全面。**不能重定向**——assets.ts 的 ASSET_ORIGIN 字节一致是
- * 图片落盘还原（序列化 stripAssetUrls）合同，URL 形态必须与 Tauri 协议期逐字节一致。
- * 响应头沿 Tauri register_uri_scheme_protocol：asset 60s 缓存，plugin 封锁型 CSP + no-store。
+ * 图片落盘还原（序列化 stripAssetUrls）合同，URL 形态逐字节稳定。
+ * 响应头：asset 60s 缓存，plugin 封锁型 CSP + no-store。
  *
  * T-115 多窗口：nova-asset 回源根按请求窗解析——webRequest 在网络层给该窗请求追打
  * `__nova_w=<webContentsId>` 窗标，serve() 据标取该窗 nova:vault-root 上报的库根；找不到窗
@@ -115,11 +115,11 @@ async function serve(sidecar: Sidecar, novaHome: string, roots: Map<number, stri
     }
     if (host === 'nova-asset.localhost') {
       const u = new URL(req.url ?? '/', 'http://nova-asset.localhost')
-      // root 与 Tauri 协议处理器同源：多窗按窗解析（窗标 → 该窗 nova:vault-root 上报的库根），单窗回落 last_vault
+      // root 与 nova:// 协议处理器同源：多窗按窗解析（窗标 → 该窗 nova:vault-root 上报的库根），单窗回落 last_vault
       const root = assetVaultRoot(roots, u.searchParams.get(WINDOW_MARKER), novaHome)
       const r = assetServeOf(await sidecar.invoke('__asset_serve', { root, path: decodePath(u.pathname) }))
       if (!r) throw new Error('asset serve 响应形状不对')
-      // Tauri 协议期同款响应头：Rust 算好的 mime 直用 + asset 60s 私有缓存（不嗅探、不每次重绘回源）
+      // 响应头：Rust 算好的 mime 直用 + asset 60s 私有缓存（不嗅探、不每次重绘回源）
       res.writeHead(200, { 'Content-Type': r.mime, 'Cache-Control': 'private, max-age=60' })
       res.end(Buffer.from(r.content, 'base64'))
       return

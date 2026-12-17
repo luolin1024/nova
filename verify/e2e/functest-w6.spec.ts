@@ -136,7 +136,7 @@ const bubbles = `(() => {
 /** 配 AI + 研究搜索（隔离端点）后打开坞并点亮研究开关 */
 async function researchReady(page: Page, aiPort: number, searchPort: number) {
   await openDock(page)
-  await page.evaluate(`window.__TAURI_INTERNALS__.invoke('research_set_config', { patch: { engines: ['tavily'], tavily_key: 'sk-e2e-smoke' } }).then(() => true)`)
+  await page.evaluate(`window.nova.invoke('research_set_config', { patch: { engines: ['tavily'], tavily_key: 'sk-e2e-smoke' } }).then(() => true)`)
   await page.evaluate(`window.dispatchEvent(new Event('nova:ai-config-changed')); true`)
   const ok = await until(page, `(() => {
     const sw = [...document.querySelectorAll('aside button[role="switch"]')].find(b => b.textContent.trim() === '研究')

@@ -1,5 +1,5 @@
 // nova-core 假 sidecar（echo stub）：验证 Electron 壳 ↔ sidecar 桥回环。
-// 行协议 = app/src-tauri/src/nova-core/dispatch.rs 合同：
+// 行协议 = app/core/src/nova-core/dispatch.rs 合同：
 //   请求 {id,method,params} → 响应 {id,ok,result}；流事件 {event,payload} 通知行。
 // 用法：NOVA_CORE_CMD="node" NOVA_CORE_ARGS="verify/desktop-echo-stub.mjs" pnpm dev
 // 行为：每 1s 推 nova-echo-ready 全局事件；对 ai_relay 请求先推一条 ai-relay 通知

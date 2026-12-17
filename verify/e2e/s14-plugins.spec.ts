@@ -137,7 +137,7 @@ test('s14 插件生命周期：停用 official.projects→视图摘除+数据完
 
     // 数据表不动：V13 项目还在（UI 摘除 ≠ 数据删除）
     const projects = (await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('project_list', { root: ${JSON.stringify(VAULT)} })`,
+      `window.nova.invoke('project_list', { root: ${JSON.stringify(VAULT)} })`,
     )) as { name: string }[]
     expect(projects.map(p => p.name), '停用后数据表完好').toEqual([PROJECT])
     await shot(page, 's14-disabled')
@@ -153,12 +153,12 @@ test('s14 插件生命周期：停用 official.projects→视图摘除+数据完
 
     // ---- B4 信任边界（阶段 3 终验 CR-1）：renderer 直调壳内部命令（__ 前缀）必须被拒 ----
     const denied = await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('__grant_open', { root: 'C:/evil' }).then(() => 'no', e => String(e))`,
+      `window.nova.invoke('__grant_open', { root: 'C:/evil' }).then(() => 'no', e => String(e))`,
     )
     expect(String(denied), 'renderer 调 __grant_open 被拒（壳内部命令不达 sidecar）').toContain('forbidden')
     expect(
       await page.evaluate(
-        `window.__TAURI_INTERNALS__.invoke('__bootstrap', {}).then(() => 'no', e => String(e))`,
+        `window.nova.invoke('__bootstrap', {}).then(() => 'no', e => String(e))`,
       ),
       'renderer 调 __bootstrap 同被拒',
     ).toContain('forbidden')

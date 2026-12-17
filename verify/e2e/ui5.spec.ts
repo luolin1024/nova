@@ -1,7 +1,7 @@
 // 场景 ui5（T-31 + T-82 双门禁，2026-12-12）：
 // 1) 窗口缩放管线：真点击 最大化/还原（plugin:window|toggle_maximize 桥）——原生窗口 resize
 //    （与拖边缩放同一 OS resize 事件流；指针手势本身是 OS 输入，任何 DOM 测试面都无法合成）
-//    → 视口跟随重排（tauri://resize 广播链）+ WindowChrome onResized 同步（最大化↔还原键翻转）。
+//    → 视口跟随重排（nova://resize 广播链）+ WindowChrome onResized 同步（最大化↔还原键翻转）。
 // 2) T-82 树竞态消除：启动即默认打开 pages/深处/竞态笔记.md → mount tick × 自动展开竞态后
 //    展开链三行齐（pages、深处、笔记行）；Ctrl+S 存盘触发 tick → 短窗内稳定回到完整展开链
 //    （回归锁：mount 整表替换抹层、tick 按拉取失败误判死键两类塌陷都不得复现 >15s 卡 0 子行）。

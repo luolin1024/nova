@@ -3,7 +3,7 @@
 // 任务交给前端 piRuntime 工具环跑一轮（Rust 不代跑 pi；thinking = 任务卡选择的思考强度，
 // 随轮映射模型条目），完成后经 automation_agent_complete 带 id 回传（脚本沙箱同构）。
 // 模块级 listener 在 App 挂载时登记一次，与自动化视图是否打开无关（调度=应用运行期）。
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './ipc'
 import { backend, onAutomationAgentRequest } from './backend'
 import { relayRuntime, runChatTurn } from './piRuntime'
 

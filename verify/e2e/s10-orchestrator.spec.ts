@@ -86,7 +86,7 @@ test('orchestrator 全闭环：运行→计划确认→执行→成果→反馈�
     const ids = (await page.evaluate(
       `(() => {
         const root = ${JSON.stringify(VAULT)}
-        return Promise.all([window.__TAURI_INTERNALS__.invoke('project_list', { root }), window.__TAURI_INTERNALS__.invoke('task_list', { root, projectId: null, status: null, dueFrom: null, dueTo: null })])
+        return Promise.all([window.nova.invoke('project_list', { root }), window.nova.invoke('task_list', { root, projectId: null, status: null, dueFrom: null, dueTo: null })])
           .then(([ps, ts]) => ({ projectId: ps.find(p => p.name === ${JSON.stringify(PROJECT)}).id, taskId: ts.find(t => t.title === ${JSON.stringify(TASK)}).id }))
       })()`,
     )) as { projectId: string; taskId: string }
@@ -94,13 +94,13 @@ test('orchestrator 全闭环：运行→计划确认→执行→成果→反馈�
     expect(ids.taskId, '任务 id').toBeTruthy()
 
     const created = (await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('run_create', { root: ${JSON.stringify(VAULT)}, projectId: ${JSON.stringify(ids.projectId)}, taskId: ${JSON.stringify(ids.taskId)}, goal: ${JSON.stringify(GOAL)} })`,
+      `window.nova.invoke('run_create', { root: ${JSON.stringify(VAULT)}, projectId: ${JSON.stringify(ids.projectId)}, taskId: ${JSON.stringify(ids.taskId)}, goal: ${JSON.stringify(GOAL)} })`,
     )) as { id: string; state: string }
     expect(created.state, '发起即 Created').toBe('created')
     // 防污染前置断言：确认门之前全库零经验行
-    expect(await page.evaluate(`window.__TAURI_INTERNALS__.invoke('memory_list', { root: ${JSON.stringify(VAULT)}, runId: null })`), '初始零经验').toEqual([])
+    expect(await page.evaluate(`window.nova.invoke('memory_list', { root: ${JSON.stringify(VAULT)}, runId: null })`), '初始零经验').toEqual([])
 
-    const planned = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('run_plan', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(created.id)} }).catch(e => ({ error: String(e) }))`)) as {
+    const planned = (await page.evaluate(`window.nova.invoke('run_plan', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(created.id)} }).catch(e => ({ error: String(e) }))`)) as {
       state?: string
       plan?: { steps: unknown[] }
       context_refs?: { kind: string }[]
@@ -131,12 +131,12 @@ test('orchestrator 全闭环：运行→计划确认→执行→成果→反馈�
     // 执行 → verifying（成果索引中）→ 交付落盘 → waiting_review；期间 steps 增量、artifacts 登记
     const delivered = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('run_get', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(created.id)} }).then(r => r && r.state === 'waiting_review' ? 'ok' : null)`,
+      `window.nova.invoke('run_get', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(created.id)} }).then(r => r && r.state === 'waiting_review' ? 'ok' : null)`,
       120000,
       1000,
     )
     expect(delivered, '执行后到达反馈闸门（waiting_review）').toBe('ok')
-    const executed = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('run_get', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(created.id)} })`)) as {
+    const executed = (await page.evaluate(`window.nova.invoke('run_get', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(created.id)} })`)) as {
       steps: { kind: string }[]
       artifact_paths: string[]
       output_text: string
@@ -189,7 +189,7 @@ test('orchestrator 全闭环：运行→计划确认→执行→成果→反馈�
     await clickButton(page, '提交反馈')
     const completed = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('run_get', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(created.id)} }).then(r => r && r.state === 'completed' ? 'ok' : null)`,
+      `window.nova.invoke('run_get', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(created.id)} }).then(r => r && r.state === 'completed' ? 'ok' : null)`,
       30000,
       500,
     )
@@ -199,16 +199,16 @@ test('orchestrator 全闭环：运行→计划确认→执行→成果→反馈�
     const learnCard = await until(page, `!!document.querySelector('[aria-label="经验标题"]')`, 120000, 800)
     expect(learnCard, '经验确认卡出现（模型产出可编辑）').toBeTruthy()
     await shot(page, 's10-learn-card')
-    expect(await page.evaluate(`window.__TAURI_INTERNALS__.invoke('memory_list', { root: ${JSON.stringify(VAULT)}, runId: null })`), '确认前仍零落库').toEqual([])
+    expect(await page.evaluate(`window.nova.invoke('memory_list', { root: ${JSON.stringify(VAULT)}, runId: null })`), '确认前仍零落库').toEqual([])
     await clickButton(page, '确认入库')
     const learned = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('run_get', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(created.id)} }).then(r => r && r.state === 'learned' ? 'ok' : null)`,
+      `window.nova.invoke('run_get', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(created.id)} }).then(r => r && r.state === 'learned' ? 'ok' : null)`,
       30000,
       500,
     )
     expect(learned, '确认后 Learned').toBe('ok')
-    const memories = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('memory_list', { root: ${JSON.stringify(VAULT)}, runId: ${JSON.stringify(created.id)} })`)) as {
+    const memories = (await page.evaluate(`window.nova.invoke('memory_list', { root: ${JSON.stringify(VAULT)}, runId: ${JSON.stringify(created.id)} })`)) as {
       title: string
       body_path: string
       confidence: number
@@ -219,7 +219,7 @@ test('orchestrator 全闭环：运行→计划确认→执行→成果→反馈�
     expect(fs.existsSync(`${VAULT}/${memories[0].body_path}`), '经验 md 落进知识库').toBe(true)
     expect(fs.readFileSync(`${VAULT}/${memories[0].body_path}`, 'utf8'), '经验正文含模板小节').toContain('## 根因')
     const activity = (await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('project_list_activity', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(ids.projectId)}, limit: 100, offset: 0 })`,
+      `window.nova.invoke('project_list_activity', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(ids.projectId)}, limit: 100, offset: 0 })`,
     )) as { kind: string; payload: Record<string, unknown> }[]
     expect(activity.some(a => a.kind === 'run' && a.payload['event'] === 'learned'), '运行状态变更写 project_activity').toBe(true)
     await shot(page, 's10-learned')
@@ -238,11 +238,11 @@ test('orchestrator 全闭环：运行→计划确认→执行→成果→反馈�
       })()`,
     )
     const task2 = (await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('task_list', { root: ${JSON.stringify(VAULT)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(ts => ts.find(t => t.title === '回归压测补全'))`,
+      `window.nova.invoke('task_list', { root: ${JSON.stringify(VAULT)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(ts => ts.find(t => t.title === '回归压测补全'))`,
     )) as { id: string }
     expect(task2?.id, '第二任务已建').toBeTruthy()
     const run2 = (await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('run_create', { root: ${JSON.stringify(VAULT)}, projectId: ${JSON.stringify(ids.projectId)}, taskId: ${JSON.stringify(task2.id)}, goal: '补全回归压测覆盖增量索引' }).then(r => window.__TAURI_INTERNALS__.invoke('run_plan', { root: ${JSON.stringify(VAULT)}, id: r.id }))`,
+      `window.nova.invoke('run_create', { root: ${JSON.stringify(VAULT)}, projectId: ${JSON.stringify(ids.projectId)}, taskId: ${JSON.stringify(task2.id)}, goal: '补全回归压测覆盖增量索引' }).then(r => window.nova.invoke('run_plan', { root: ${JSON.stringify(VAULT)}, id: r.id }))`,
     )) as { state: string; context_refs: { kind: string; key: string; title: string }[] }
     expect(run2.state, '第二运行同样到待确认').toBe('waiting_approval')
     const memoryRef = run2.context_refs.find(r => r.kind === 'memory')

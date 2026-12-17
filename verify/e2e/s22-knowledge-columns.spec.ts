@@ -200,7 +200,7 @@ test('s22 知识库三列：面板切换/五小图标/搜索高亮/标签条/小
     expect(winGroup, '窗口三键在位').toBeTruthy()
     const winTop = await page.evaluate(`document.querySelector('[aria-label="窗口控制"]').getBoundingClientRect().top`)
     expect(winTop, '窗口三键贴顶（标题栏仍在窗口第一行）').toBe(0)
-    const dragRegion = await page.evaluate(`!!document.querySelector('[data-tauri-drag-region]')`)
+    const dragRegion = await page.evaluate(`!!document.querySelector('[data-nova-drag-region]')`)
     expect(dragRegion, '拖拽区保留（贴顶标题栏中段）').toBeTruthy()
     // ---- 五键盒（PRD §11.7 修订 + 2026-12-11 增列 GitHub 钮）：⛶ 面板开/收 + GitHub 仓库 + 三键；键宽 44×5=220；⛶ 点击 = 开/收整个右区（rightSlotOpen 正交）----
     const boxKeys = await page.evaluate(`(() => { const w = document.querySelector('[aria-label="窗口控制"]'); return { n: w.querySelectorAll('button').length, w: Math.round(w.getBoundingClientRect().width), k: Math.round(w.querySelector('button').getBoundingClientRect().height) } })()`)

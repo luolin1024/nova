@@ -10,7 +10,7 @@ directories:
 files:
   - out/**
   - package.json
-# electron-updater feed：GitHub Releases（旧 tauri updater 同端点；latest.yml 随包产出）
+# electron-updater feed：GitHub Releases（latest.yml 随包产出）
 publish:
   provider: github
   owner: luolin1024
@@ -34,7 +34,7 @@ nsis:
   language: '2052'
   installerLanguages:
     - zh_CN
-  # 沿旧 tauri NSIS 产物命名口径（Nova_0.1.0_x64-setup.exe）
+  # NSIS 产物命名口径（Nova_0.1.0_x64-setup.exe）
   artifactName: '${productName}_${version}_${arch}-setup.exe'
 # T-115 macOS 文件关联（产物已出、未真机验证）：Finder 双击/「打开方式」/拖 Dock 全走
 # Electron open-file 事件（main 已路由）。NSServices 不声明：Electron 未内置任意 services

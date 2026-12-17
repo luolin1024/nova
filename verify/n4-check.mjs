@@ -196,7 +196,7 @@ async function runCase(tag, base, seedHome, wudf) {
     // 轮询 ai_retrieve 直到实体笔记可被检索到（顺带触发切片 sync，之后 search_notes 秒回）
     const ready = await until(
       ws,
-      `window.__TAURI_INTERNALS__.invoke('ai_retrieve_authed', { root: ${JSON.stringify(base)}, query: '美的', k: 3 })
+      `window.nova.invoke('ai_retrieve_authed', { root: ${JSON.stringify(base)}, query: '美的', k: 3 })
         .then(r => Array.isArray(r) && r.some(h => (h.path ?? '').includes('2025-10-23-美的公司分析')))
         .catch(() => false)`,
       300000,

@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process'
 import http from 'node:http'
 
 const ROOT = 'D:/Projects/2070/navo'
-const EXE = process.env.NOVA_W1_EXE ?? `${ROOT}/app/src-tauri/target/debug/app.exe`
+const EXE = process.env.NOVA_W1_EXE ?? `${ROOT}/app/core/target/debug/app.exe`
 const RUN = `${ROOT}/verify/run-review/w1`
 const PORT = 9351
 const AI_PORT = 18091
@@ -238,7 +238,7 @@ try {
 
   // ---------- 用例 A：未配 Key 发起 → PRD 文案 + 「去设置」直达（AC1） ----------
   // 钥匙串是全机的：先清掉可能的上次冒烟残留，并让坞刷新状态
-  await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_set_config', { patch: { clear_tavily_key: true, clear_brave_key: true } }).then(() => { window.dispatchEvent(new Event('nova:ai-config-changed')); return true })`)
+  await evalJs(ws, `window.nova.invoke('research_set_config', { patch: { clear_tavily_key: true, clear_brave_key: true } }).then(() => { window.dispatchEvent(new Event('nova:ai-config-changed')); return true })`)
   await sleep(1200)
   const toggleMuted = await evalJs(ws, `(() => {
     const b = [...document.querySelectorAll('aside button[role="switch"]')].find(b => b.textContent.trim() === '研究')
@@ -293,7 +293,7 @@ try {
   await sleep(2500)
   const dbg = await evalJs(ws, `JSON.stringify({ dock: document.querySelector('aside[aria-label="AI 坞"]')?.innerText.slice(0, 300) })`)
   console.log('DEBUG after ask:', dbg)
-  const taskRow = await until(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r[0] ?? null))`, 15000, 400)
+  const taskRow = await until(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r[0] ?? null))`, 15000, 400)
   const task = JSON.parse(taskRow ?? 'null')
   record('task-created-and-persisted', !!task && ['pending', 'running', 'waiting_confirmation'].includes(task.state) && task.provider === 'tavily', task && { id: task.id, state: task.state })
   const subsEditor = await until(ws, `!!document.querySelector('[aria-label="子问题"]')`, 90000, 600)
@@ -311,7 +311,7 @@ try {
     return true
   })()`)
   await clickButton(ws, '确认子问题，开始检索')
-  const stageHit = await until(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r.some(t => t.stage === 'retrieval' || t.stage === 'report'))`, 20000, 150)
+  const stageHit = await until(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r.some(t => t.stage === 'retrieval' || t.stage === 'report'))`, 20000, 150)
   record('retrieval-stage-entered', stageHit === true, { stageHit })
   let searchesDone = false
   for (let t = 0; t < 120000 && !searchesDone; t += 500) {
@@ -351,7 +351,7 @@ try {
   await sleep(600)
   await evalJs(ws, `(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true })()`)
   await sleep(600)
-  const stillWaiting = await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r[0]?.state))`)
+  const stillWaiting = await evalJs(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r[0]?.state))`)
   record('preview-cancel-stays-waiting', stillWaiting === '"waiting_confirmation"' && !fs.existsSync(`${VAULT}/${REPORT_REL}`), { stillWaiting })
 
   // 双链可跳转（AC11）：报告卡里的 [[索引原理]] pill 点击打开该笔记
@@ -391,10 +391,10 @@ try {
     record('saved-content-cites-and-wikilink', body.includes('[1]') && body.includes('[2]') && body.includes('[[索引原理]]') && !body.includes('[9]'), { len: body.length })
   }
   // 落盘进索引（哈希比对交给 Rust 单测；这里断言清单里有它）
-  const inVault = await until(ws, `window.__TAURI_INTERNALS__.invoke('list_notes', { root: ${JSON.stringify(VAULT)} }).then(r => r.some(m => m.path === ${JSON.stringify(REPORT_REL)}))`, 30000, 500)
+  const inVault = await until(ws, `window.nova.invoke('list_notes', { root: ${JSON.stringify(VAULT)} }).then(r => r.some(m => m.path === ${JSON.stringify(REPORT_REL)}))`, 30000, 500)
   record('saved-note-indexed', !!inVault, {})
   // 反链可见（AC13）：被链笔记的反向链接含报告（get_note_info 的反链表 + 面板同一数据源）
-  const backlink = await until(ws, `window.__TAURI_INTERNALS__.invoke('get_note_info', { root: ${JSON.stringify(VAULT)}, path: 'pages/索引原理.md' }).then(info => JSON.stringify(info.backlinks.some(b => b.path === ${JSON.stringify(REPORT_REL)})))`, 30000, 500)
+  const backlink = await until(ws, `window.nova.invoke('get_note_info', { root: ${JSON.stringify(VAULT)}, path: 'pages/索引原理.md' }).then(info => JSON.stringify(info.backlinks.some(b => b.path === ${JSON.stringify(REPORT_REL)})))`, 30000, 500)
   record('backlink-of-report-resolves', backlink === 'true', { backlink })
   await shot(ws, '05-saved')
 
@@ -402,17 +402,17 @@ try {
   // 保存完成后任务一已是终态，可发起新单：取消放在报告阶段——给 mock 报告加闸，确认后卡在「生成报告中」
   await ensureDock(ws)
   await askResearch(ws, '运行中取消的任务应当停在 cancelled')
-  const secondTask = JSON.parse(await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.find(t => t.state !== 'completed') ?? null))`) ?? 'null')
+  const secondTask = JSON.parse(await evalJs(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.find(t => t.state !== 'completed') ?? null))`) ?? 'null')
   // 拆解是异步的：等到子问题确认闸门再继续
-  const secondReady = await until(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r.find(t => t.id === ${JSON.stringify(secondTask?.id)})?.state === 'waiting_confirmation')`, 90000, 500)
+  const secondReady = await until(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r.find(t => t.id === ${JSON.stringify(secondTask?.id)})?.state === 'waiting_confirmation')`, 90000, 500)
   if (secondReady && secondTask) {
     reportGate = true
     await clickButton(ws, '确认子问题，开始检索')
     await until(ws, `document.body.innerText.includes('生成报告中')`, 120000, 500)
     const cancels = searchLog.length
     await clickButton(ws, '取消任务')
-    const cancelledState = await until(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.find(t => t.id === ${JSON.stringify(secondTask.id)})?.state))`, 15000, 300)
-    const cancelErr = await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.find(t => t.id === ${JSON.stringify(secondTask.id)})?.error))`)
+    const cancelledState = await until(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.find(t => t.id === ${JSON.stringify(secondTask.id)})?.state))`, 15000, 300)
+    const cancelErr = await evalJs(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.find(t => t.id === ${JSON.stringify(secondTask.id)})?.error))`)
     console.log('DEBUG cancel:', cancelledState, cancelErr)
     record('cancel-mid-run-terminal', cancelledState === '"cancelled"', { cancelledState })
     await sleep(2500)
@@ -428,12 +428,12 @@ try {
   // ---------- 用例 F：强杀 → 重启清扫 failed(interrupted)（AC7） ----------
   await ensureDock(ws)
   await askResearch(ws, '强杀进程后应当被清扫中断的任务')
-  const third = JSON.parse(await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.find(t => t.state !== 'completed' && t.state !== 'cancelled') ?? null))`) ?? 'null')
+  const third = JSON.parse(await evalJs(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.find(t => t.state !== 'completed' && t.state !== 'cancelled') ?? null))`) ?? 'null')
   record('third-task-created', !!third, { third })
   if (third) {
     await until(ws, `document.querySelector('aside [aria-label="子问题"]')`, 90000, 600)
     await clickButton(ws, '确认子问题，开始检索')
-    const running = await until(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r.some(t => t.id === ${JSON.stringify(third.id)} && t.state === 'running'))`, 30000, 300)
+    const running = await until(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r.some(t => t.id === ${JSON.stringify(third.id)} && t.state === 'running'))`, 30000, 300)
     record('third-task-running-before-kill', !!running, {})
     spawn('taskkill', ['/F', '/PID', String(child.pid)], { stdio: 'ignore' })
     await sleep(5000)
@@ -444,7 +444,7 @@ try {
     await sleep(1500)
     await evalJs(ws, `[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? '').includes('AI 助手（Ctrl+J）'))?.click()`)
     await until(ws, `!!document.querySelector('aside textarea')`, 20000)
-    const dbgSweep = await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.map(t => ({ q: t.question.slice(0, 10), state: t.state, interrupted: t.interrupted }))))`)
+    const dbgSweep = await evalJs(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.map(t => ({ q: t.question.slice(0, 10), state: t.state, interrupted: t.interrupted }))))`)
     console.log('DEBUG after restart:', dbgSweep)
     const interruptedCard = await until(ws, `(() => {
       const dock = document.querySelector('aside[aria-label="AI 坞"]')
@@ -459,7 +459,7 @@ try {
 } finally {
   // 清理：摘掉冒烟写进系统钥匙串的测试 Key
   try {
-    await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_set_config', { patch: { clear_tavily_key: true, clear_brave_key: true } }).then(r => JSON.stringify(r))`, 10000)
+    await evalJs(ws, `window.nova.invoke('research_set_config', { patch: { clear_tavily_key: true, clear_brave_key: true } }).then(r => JSON.stringify(r))`, 10000)
   } catch {}
   try { spawn('taskkill', ['/F', '/PID', String(child.pid)], { stdio: 'ignore' }) } catch {}
   await sleep(4000)

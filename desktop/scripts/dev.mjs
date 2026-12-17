@@ -24,8 +24,8 @@ const sh = (command, opts = {}) => spawn(command, { shell: true, stdio: ['ignore
 // 保持壳的显式错误面契约——页面壳照常渲染，invoke 收 ABSENT_HINT）
 const coreBin = `nova-core${isWin ? '.exe' : ''}`
 const coreCmd = process.env.NOVA_CORE_CMD
-  ?? (existsSync(path.join(appDir, 'src-tauri', 'target', 'debug', coreBin))
-    ? path.join(appDir, 'src-tauri', 'target', 'debug', coreBin)
+  ?? (existsSync(path.join(appDir, 'core', 'target', 'debug', coreBin))
+    ? path.join(appDir, 'core', 'target', 'debug', coreBin)
     : undefined)
 console.log(`[dev] sidecar = ${coreCmd ?? '未找到（页面壳显式错误面）'}`)
 const vite = sh(`pnpm --dir "${appDir}" exec vite`)

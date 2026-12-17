@@ -8,13 +8,13 @@ export interface DemoNote {
 const day = 86400000
 const now = Date.now()
 
-/** 浏览器预览（无 Tauri 运行时）时的演示库，接口与 Rust 命令对齐 */
+/** 浏览器预览（无桌面壳）时的演示库，接口与 Rust 命令对齐 */
 export const DEMO_NOTES: DemoNote[] = [
   {
     path: 'journal/2026-11-25.md',
     title: '2026-11-25',
     mtime: now,
-    content: `# 2026-11-25\n\n- 09:30 开始把 Nova 从原型推进到真实工程\n- 10:00 [[技术选型]] 已锁定：Tauri + React + SQLite\n`,
+    content: `# 2026-11-25\n\n- 09:30 开始把 Nova 从原型推进到真实工程\n- 10:00 [[技术选型]] 已锁定：Electron + React + SQLite\n`,
   },
   {
     path: 'pages/缓慢阅读的实践.md',

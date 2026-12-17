@@ -2,7 +2,7 @@
 // 源图契约（脚本强校验，违者退出非零）：方形 PNG，四边 8-12% 对称安全边距——旧图
 // 瓷砖全出血贴边，任务栏小尺寸下平边读作黑条（负责人实测根因），边距即修复。
 // 产物：icon.ico（png2icons 容器：16-256 全尺寸，rcedit 兼容——手搓全 PNG 条目稳定触发
-// electron-builder resEdit UNKNOWN，重打包实证）+ build/icons/ 全套 PNG（沿用旧 tauri
+// electron-builder resEdit UNKNOWN，重打包实证）+ build/icons/ 全套 PNG（沿用既有
 // 集文件名：icon/32/64/128/128@2x/Square*/StoreLogo）。
 // PNG 编解码与盒式缩放走 Node stdlib zlib；缩放预乘 alpha——直通 RGBA 均值会把全透明
 // 像素的 RGB=0 混进边缘半透明像素，形成色晕（黑边同族问题）。
@@ -206,7 +206,7 @@ function assertEdgeTransparent({ w, h, data }, label) {
     if (data[(y * w + x) * 4 + 3] !== 0) fail(`${label} 边缘 (${x},${y}) 非透明——安全边距丢失`)
 }
 
-// ---------- 产物清单（文件名沿用旧 tauri 集，尺寸即名义值）。
+// ---------- 产物清单（文件名沿用既有 集，尺寸即名义值）。
 const PNG_ASSETS = [
   ['icons/icon.png', 512],
   ['icons/32x32.png', 32],

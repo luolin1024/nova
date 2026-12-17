@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './ipc.ts'
 import { parseDemo } from './links.ts'
 
 /**
@@ -33,7 +33,7 @@ import { parseDemo } from './links.ts'
  * - *_count_bucket（编辑/建链/跳转）：0:0 1:1–2 2:3–9 3:10–29 4:30–99 5:≥100（D-4「7 日编辑 ≥3 篇」落在桶 2 下界）
  * - edits_bucket 口径 = 本周编辑过的不同文档数（对齐 D-4 的「篇」），不是保存次数
  *
- * 发送通道：WebView 只计数与组装事件，发送经 Tauri IPC 到 Rust（telemetry_send，src-tauri/src/telemetry.rs）：
+ * 发送通道：WebView 只计数与组装事件，发送经 IPC 到 Rust（telemetry_send，core/src/telemetry.rs）：
  * Rust 按事件表校验事件名与字段（表外直接丢）、独立检查同意状态、端点编译期写死为空即整体 no-op；
  * IPC 不经 CSP，不为此放开 connect-src（B4 底线）。失败丢弃、不重试、无本地队列。
  *
@@ -50,7 +50,7 @@ const LOOP_WINDOW_MS = 30 * 60 * 1000
 const STORAGE_KEY = 'nova.telemetry.v1'
 const PREV_LINKS_CAP = 500
 
-/** 上报端点在 Rust 侧编译期写死（src-tauri/src/telemetry.rs），为空时整体 no-op；WebView 不感知端点 */
+/** 上报端点在 Rust 侧编译期写死（core/src/telemetry.rs），为空时整体 no-op；WebView 不感知端点 */
 
 // ---------- 分桶与日期（纯函数，node --test 直接覆盖） ----------
 
@@ -236,8 +236,8 @@ export interface TelemetryIO {
   uuid(): string
 }
 
-/** 桌面（Tauri）运行时判定；Node 单测无 window，走不进 IPC 分支（invoke 仅在桌面被调） */
-const isDesktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+/** 桌面壳运行时判定；Node 单测无 window，走不进 IPC 分支（invoke 仅在桌面被调） */
+const isDesktop = typeof window !== 'undefined' && 'nova' in window
 
 const defaultIO: TelemetryIO = {
   load() {
@@ -262,7 +262,7 @@ const defaultIO: TelemetryIO = {
     // 信封的 schema_ver/app_ver/os 由 Rust 编译期常量给出，不经 IPC。
     // IPC 不受 CSP connect-src 约束（B4 不动）；失败丢弃，不重试：本地积压队列会成为侧信道（03 §2）。
     // 注意：IPC 参数名与 Rust 端 telemetry_send 形参逐字一致（camelCase↔snake_case 自动转换），
-    // 不一致时 Tauri 报缺参数且被这里的 catch 静默吞掉——改名字段必须两端同改。
+    // 不一致时 sidecar 报缺参数且被这里的 catch 静默吞掉——改名字段必须两端同改。
     const { install_id, ts, event, ...payload } = e
     void invoke('telemetry_send', {
       installId: install_id,

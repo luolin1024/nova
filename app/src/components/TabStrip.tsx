@@ -320,7 +320,7 @@ export function TabStrip({ variant, tabs, activeId, activePath, dirty, paneDirty
       )}
 
       {/* 中段空白 = 窗口拖拽区（贴顶布局 PRD §7.1：拖拽区收在列2 标签条空白段）；双击最大化/还原 */}
-      <div data-tauri-drag-region className="min-w-10 flex-1 self-stretch" />
+      <div data-nova-drag-region className="min-w-10 flex-1 self-stretch" />
     </div>
   )
 }

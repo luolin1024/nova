@@ -1,4 +1,4 @@
-// Skills 本地技能（N3b / 14 号 §9 + skills 交互重做 PRD）前端类型与纯逻辑。权威实现在 app/src-tauri/src/skills.rs。
+// Skills 本地技能（N3b / 14 号 §9 + skills 交互重做 PRD）前端类型与纯逻辑。权威实现在 app/core/src/skills.rs。
 
 /** 技能来源（PRD 字段表，只读派生）：同名 id 的优先级依据——vault_pi > vault_agent > vault_nova > global_pi > global_agent > installed/builtin */
 export type SkillOrigin = 'builtin' | 'installed' | 'vault_pi' | 'vault_agent' | 'vault_nova' | 'global_pi' | 'global_agent'

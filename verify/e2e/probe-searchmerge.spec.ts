@@ -23,7 +23,7 @@ const rowTexts = `[...document.querySelectorAll('${PAL} [role="option"]')]
   .filter(t => !t.includes('语义'))`
 
 async function waitFts(app: App, vault: string, query: string, min: number) {
-  const n = await until<number>(app.page, `window.__TAURI_INTERNALS__.invoke('search', { root: ${JSON.stringify(vault)}, query: ${JSON.stringify(query)} }).then(r => r.length >= ${min} ? r.length : null)`, 60000, 1000)
+  const n = await until<number>(app.page, `window.nova.invoke('search', { root: ${JSON.stringify(vault)}, query: ${JSON.stringify(query)} }).then(r => r.length >= ${min} ? r.length : null)`, 60000, 1000)
   expect(Number(n), `FTS 就绪（${query} ≥${min}）`).toBeGreaterThanOrEqual(min)
 }
 

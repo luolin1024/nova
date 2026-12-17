@@ -76,10 +76,10 @@ test('s20a AI 会话模式：入口/空态/无坞；多会话并行：A 流式�
     const aRoundDone = await until(page, `!document.body.innerText.includes('停止')`, 60000, 300)
     expect(aRoundDone, 'A 回合结束（轮末落库完成）').toBeTruthy()
     // 落库核对：两条会话、各 2 条消息
-    const convs = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} })`) as { id: number }[]
+    const convs = await page.evaluate(`window.nova.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} })`) as { id: number }[]
     const counts: number[] = []
     for (const c of convs) {
-      const m = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: ${c.id} })`)) as unknown[]
+      const m = (await page.evaluate(`window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: ${c.id} })`)) as unknown[]
       counts.push(m.length)
     }
     expect(counts.sort(), '两条会话各落库问答两消息').toEqual([2, 2])
@@ -166,7 +166,7 @@ test('s20b 双表面同源：坞发消息切 AI 会话模式同会话可见（�
     await until(page, `document.body.innerText.includes('还没有会话')`, 15000, 300)
     expect(await page.evaluate(`document.body.innerText.includes('还没有会话')`), '删除会话后列表摘除').toBeTruthy()
     // 历史重开：落库消息还在库里（删除的是刚那条；直接核对库内仍有 1 条会话 4 条消息）
-    const convs = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} })`)
+    const convs = await page.evaluate(`window.nova.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} })`)
     void convs
     await shot(page, 's20b-same-source')
   } catch (e) {

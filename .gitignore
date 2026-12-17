@@ -3,8 +3,8 @@ node_modules/
 dist/
 app/dist/
 
-# Rust（app/src-tauri/ 目录名沿袭 Tauri 时代，现为 nova-core headless workspace，见 app/README.md）
-app/src-tauri/target/
+# Rust（app/core/ 目录名沿袭 Tauri 时代，现为 nova-core headless workspace，见 app/README.md）
+app/core/target/
 *.tsbuildinfo
 
 # 运行时数据（每库索引隔离）

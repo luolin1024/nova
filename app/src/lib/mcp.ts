@@ -1,6 +1,6 @@
 // 运行：node --test src/lib/mcp.test.ts
 // MCP 客户端（N3a）前端纯逻辑：类型、状态机映射、地址校验（与 Rust HttpTransport 同规则）、确认弹窗摘要。
-// Rust 权威实现在 app/src-tauri/src/mcp/；这里只做展示与输入校验，规则不一致时以后端为准。
+// Rust 权威实现在 app/core/src/mcp/；这里只做展示与输入校验，规则不一致时以后端为准。
 
 export type McpGrant = '' | 'read' | 'write' | 'deny'
 

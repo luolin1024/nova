@@ -3,7 +3,7 @@
  * 不 import backend / store（node --test 直跑）；生产接线在 backend.ts + SharePanel.tsx。
  *
  * SHARE_BASE 占位常量（PRD server.api_base 同规：配置常量注入，负责人后续填真实域名）。
- * CSP 不放开（tauri.conf.json 默认值不动）：分享页是给访客浏览器打开的，客户端 WebView
+ * CSP 不放开（壳安全基线不动）：分享页是给访客浏览器打开的，客户端 WebView
  * 本期无打开外链的需求；日后确需在 WebView 内打开分享页，再按 ADR-051 决策 3 放开白名单。
  */
 

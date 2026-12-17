@@ -16,7 +16,7 @@ const repo = path.resolve(here, '..')
 const desktop = path.join(repo, 'desktop')
 const shotDir = path.join(repo, '.screenshots')
 const realCore = 'D:/navo-target-qa/debug/nova-core.exe'
-const sampleLib = path.join(repo, 'app', 'src-tauri', 'resources', 'sample-library')
+const sampleLib = path.join(repo, 'app', 'core', 'resources', 'sample-library')
 
 const requireFromApp = createRequire(path.join(repo, 'app', 'package.json'))
 const { _electron } = requireFromApp('playwright')
@@ -108,26 +108,26 @@ if ((await import('node:fs')).existsSync(realCore)) {
     await win.waitForFunction(() => document.querySelector('#root')?.children.length > 0, undefined, { timeout: 30_000 })
     console.log('[A] shell rendered')
 
-    const hasInternals = await win.evaluate(() => '__TAURI_INTERNALS__' in window)
-    assert.equal(hasInternals, true, '__TAURI_INTERNALS__ 未注入')
+    const hasInternals = await win.evaluate(() => 'nova' in window)
+    assert.equal(hasInternals, true, 'nova 未注入')
 
     // 真协议：get_settings 返回真实 AppSettings
-    const settings = await win.evaluate(() => window.__TAURI_INTERNALS__.invoke('get_settings', {}))
+    const settings = await win.evaluate(() => window.nova.invoke('get_settings', {}))
     assert.ok(settings && Array.isArray(settings.recent_vaults) && 'mode' in settings, `get_settings 形状不符：${JSON.stringify(settings)?.slice(0, 120)}`)
     console.log('[A] get_settings ok')
 
     // 事件推送：开库 → sidecar 推 vault-index-progress / vault-index-done 通知行 → 壳广播 → renderer 收
     await win.evaluate(() => {
-      const cb = window.__TAURI_INTERNALS__.transformCallback((e) => {
+      const cb = window.nova.transformCallback((e) => {
         if (String(e.event).startsWith('vault-index')) window.__eventSeen = e
       }, false)
-      return window.__TAURI_INTERNALS__.invoke('plugin:event|listen', {
+      return window.nova.invoke('plugin:event|listen', {
         event: 'vault-index-progress',
         target: { kind: 'Any' },
         handler: cb,
       })
     })
-    await win.evaluate((vault) => window.__TAURI_INTERNALS__.invoke('open_vault', { root: vault }), sampleLib)
+    await win.evaluate((vault) => window.nova.invoke('open_vault', { root: vault }), sampleLib)
     await win.waitForFunction(() => window.__eventSeen?.event === 'vault-index-progress', undefined, { timeout: 30_000 })
     const evt = await win.evaluate(() => window.__eventSeen)
     assert.equal(evt.event, 'vault-index-progress', '事件名不符')
@@ -137,8 +137,8 @@ if ((await import('node:fs')).existsSync(realCore)) {
     // AI 配置指向假端点（回环免 Key：usable() 对 loopback base_url 放行）；NOVA_HOME 已隔离
     await win.evaluate(
       (port) =>
-        window.__TAURI_INTERNALS__.invoke('get_settings').then((s) =>
-          window.__TAURI_INTERNALS__.invoke('set_settings', {
+        window.nova.invoke('get_settings').then((s) =>
+          window.nova.invoke('set_settings', {
             settings: {
               ...s,
               ai_profiles: [
@@ -161,16 +161,16 @@ if ((await import('node:fs')).existsSync(realCore)) {
     )
 
     // 树游标懒加载：get_tree 单层 {root, dir}——目录层 children 不下发
-    const tree = await win.evaluate((v) => window.__TAURI_INTERNALS__.invoke('get_tree', { root: v }), sampleLib)
+    const tree = await win.evaluate((v) => window.nova.invoke('get_tree', { root: v }), sampleLib)
     const sub = tree.find((n) => n.kind === 'dir')
     assert.ok(sub, `根层应含目录：${JSON.stringify(tree).slice(0, 200)}`)
     assert.ok(sub.children == null, '单层游标：目录不递归（children 恒空）')
-    const layer = await win.evaluate(([v, d]) => window.__TAURI_INTERNALS__.invoke('get_tree', { root: v, dir: d }), [sampleLib, sub.path])
+    const layer = await win.evaluate(([v, d]) => window.nova.invoke('get_tree', { root: v, dir: d }), [sampleLib, sub.path])
     assert.ok(Array.isArray(layer) && layer.length > 0 && layer.every((n) => n.kind === 'file'), '子层应返回该目录的文件')
     console.log(`[A] get_tree 单层游标 ok（根层 ${tree.length} 项 / ${sub.path} 层 ${layer.length} 项）`)
 
     // 搜索（显式 limit，铁律无全量）
-    const hits = await win.evaluate((v) => window.__TAURI_INTERNALS__.invoke('search', { root: v, query: '双链', limit: 50 }), sampleLib)
+    const hits = await win.evaluate((v) => window.nova.invoke('search', { root: v, query: '双链', limit: 50 }), sampleLib)
     assert.ok(Array.isArray(hits) && hits.length > 0, 'search 应有命中')
     console.log(`[A] search ok（${hits.length} 命中）`)
 
@@ -187,14 +187,14 @@ if ((await import('node:fs')).existsSync(realCore)) {
               resolve({ acc, keysOk, ...extra })
             }
           }
-          const cb = window.__TAURI_INTERNALS__.transformCallback((m) => {
+          const cb = window.nova.transformCallback((m) => {
             if (m?.stream_key !== key) keysOk = false
             if (m?.type === 'delta') acc += m.text
             if (m?.type === 'done') finish({})
             if (m?.type === 'error') finish({ error: m.message })
           })
           // 兜底：invoke 失败或事件不落地都限时收口，烟测不悬挂
-          window.__TAURI_INTERNALS__
+          window.nova
             .invoke('ai_stream_authed', {
               root: v,
               kind: 'write',
@@ -218,12 +218,12 @@ if ((await import('node:fs')).existsSync(realCore)) {
     await win.screenshot({ path: path.join(shotDir, 'desktop-smoke-fullchain.png'), timeout: 15_000 })
 
     // 原生窗口命令面
-    const maximized = await win.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:window|is_maximized', { label: 'main' }))
+    const maximized = await win.evaluate(() => window.nova.invoke('plugin:window|is_maximized', { label: 'main' }))
     assert.equal(typeof maximized, 'boolean', 'is_maximized 原生命令不符')
 
     // 未实现窗口命令 = 显式错误面（缺口清单）
     const winErr = await win.evaluate(() =>
-      window.__TAURI_INTERNALS__.invoke('plugin:window|set_title', { label: 'main', title: 'x' }).then(
+      window.nova.invoke('plugin:window|set_title', { label: 'main', title: 'x' }).then(
         () => null,
         (e) => String(e),
       ),
@@ -246,7 +246,7 @@ try {
   const { app, win } = await launch({})
   await win.waitForFunction(() => document.querySelector('#root')?.children.length > 0, undefined, { timeout: 30_000 })
   const err = await win.evaluate(() =>
-    window.__TAURI_INTERNALS__.invoke('get_settings', {}).then(() => null, (e) => String(e)),
+    window.nova.invoke('get_settings', {}).then(() => null, (e) => String(e)),
   )
   assert.ok(err?.includes('NOVA_CORE_CMD'), `无 sidecar 错误面不符：${err}`)
   const shellText = await win.evaluate(() => document.body.innerText.length)

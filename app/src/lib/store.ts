@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import {
   backend,
-  isTauri,
+  isDesktop,
   MIN_LIBRARY_NOTES,
   type AppSettings,
   type ThinkingKey,
@@ -1187,7 +1187,7 @@ export async function boot(pick = false): Promise<void> {
   applyTheme(settings.theme)
   applyEditorPrefs(settings)
   // T-114 首启扫描：settings 里还没有扫描结果时探测一次本机 agent（并发 `--version`，结果落 settings）
-  if (isTauri && !settings.agents_found?.length) {
+  if (isDesktop && !settings.agents_found?.length) {
     void backend
       .agentScan()
       .then(r => saveSettings({ agents_found: r.found, agents_enabled: r.enabled, agent_default_runtime: r.default }))
@@ -2745,7 +2745,7 @@ let embedResolve: ((ok: boolean) => void) | null = null
  * 拒绝 → 记住选择并返回 false，调用方照常走纯对话 / 关键词降级。应用启动时绝不调用。
  */
 export function ensureEmbedReady(): Promise<boolean> {
-  if (embedDeclined || !isTauri) return Promise.resolve(false)
+  if (embedDeclined || !isDesktop) return Promise.resolve(false)
   if (embedPending) return embedPending
   embedPending = (async () => {
     const st = await backend.aiStatus().catch(() => null)
@@ -2834,7 +2834,7 @@ export async function accountLogout(): Promise<AccountOutcome> {
 
 /** 会话恢复（设置页打开时静默尝试一次）：logged_out 且钥匙串还有 refresh token → 刷新回 logged_in；失败忽略 */
 export async function accountRestore(): Promise<void> {
-  if (!isTauri || state.account.state === 'logged_in') return
+  if (!isDesktop || state.account.state === 'logged_in') return
   try {
     applyAccount(fromBackend(await backend.accountRefresh()))
   } catch {
@@ -2962,7 +2962,7 @@ function failDevice(e: unknown): DeviceListOutcome {
 
 /** 静默拉取：未登录在 Rust 侧短路（NEED_RELOGIN → null，不发请求）；离线/超时/5xx/401 终态 → null（三行 `--`），零弹窗零 accMsg（PRD §3）。不读全局镜像：设置挂载路径的登录态以本地 syncAcc 为准 */
 export function accountEntitlements(): Promise<Entitlements | null> {
-  if (!isTauri) return Promise.resolve(null)
+  if (!isDesktop) return Promise.resolve(null)
   return fetchEntitlements(
     () =>
       authedCall(

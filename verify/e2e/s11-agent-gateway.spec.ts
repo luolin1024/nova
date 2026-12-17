@@ -16,7 +16,7 @@ const TASK = '建 hello 文档'
 const DOC_TITLE = '网关联调种子'
 const FAKE_REPO_MARKER = 'fake claude 已完成'
 const REAL_MARKER = '真机冒烟通过'
-const FAKE_SCRIPT = path.resolve(ROOT, 'app/src-tauri/tests/fixtures/fake-claude.mjs')
+const FAKE_SCRIPT = path.resolve(ROOT, 'app/core/tests/fixtures/fake-claude.mjs')
 
 /** 回到项目列表（顶栏贡献图标「项目」直达；已在视图原样返回） */
 async function openProjects(page: import('@playwright/test').Page) {
@@ -85,12 +85,12 @@ async function setupProject(page: import('@playwright/test').Page, vault: string
   await page.evaluate(`[...document.querySelectorAll('[aria-label="项目视图"] button')].find(b => (b.textContent ?? '').trim() === '创建')?.click()`)
   await until(page, `!!document.querySelector('[aria-label="项目详情"]')`, 15000, 300)
   const projectId = await page.evaluate(
-    `window.__TAURI_INTERNALS__.invoke('project_list', { root: ${JSON.stringify(vault)} }).then(ps => ps.find(p => p.name === ${JSON.stringify(name)}).id)`,
+    `window.nova.invoke('project_list', { root: ${JSON.stringify(vault)} }).then(ps => ps.find(p => p.name === ${JSON.stringify(name)}).id)`,
   )
   expect(projectId, '项目 id').toBeTruthy()
   if (repo) {
     const patched = (await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('project_patch', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(projectId)}, patch: { repo_path: ${JSON.stringify(repo)} } })`,
+      `window.nova.invoke('project_patch', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(projectId)}, patch: { repo_path: ${JSON.stringify(repo)} } })`,
     )) as { repo_path: string }
     expect(patched.repo_path, '仓库已关联').toBe(repo)
     // 命令直发绕过了前端状态：点走（知识库）再点回，ProjectsView 重挂载重拉清单，详情页才带新 repo_path
@@ -123,7 +123,7 @@ async function setupProject(page: import('@playwright/test').Page, vault: string
   )
   const taskId = await until(
     page,
-    `window.__TAURI_INTERNALS__.invoke('task_list', { root: ${JSON.stringify(vault)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(ts => ts.find(t => t.title === ${JSON.stringify(taskTitle)})?.id ?? null)`,
+    `window.nova.invoke('task_list', { root: ${JSON.stringify(vault)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(ts => ts.find(t => t.title === ${JSON.stringify(taskTitle)})?.id ?? null)`,
     15000,
     300,
   )
@@ -134,12 +134,12 @@ async function setupProject(page: import('@playwright/test').Page, vault: string
 /** 发起 claude 运行 + 生成计划（命令直发，Plan 打假端点），返回 RunView */
 async function startClaudeRun(page: import('@playwright/test').Page, vault: string, projectId: string, taskId: string, goal: string) {
   const created = (await page.evaluate(
-    `window.__TAURI_INTERNALS__.invoke('run_create', { root: ${JSON.stringify(vault)}, projectId: ${JSON.stringify(projectId)}, taskId: ${JSON.stringify(taskId)}, goal: ${JSON.stringify(goal)}, runtime: 'claude' })`,
+    `window.nova.invoke('run_create', { root: ${JSON.stringify(vault)}, projectId: ${JSON.stringify(projectId)}, taskId: ${JSON.stringify(taskId)}, goal: ${JSON.stringify(goal)}, runtime: 'claude' })`,
   )) as { id: string; runtime: string; state: string }
   expect(created.runtime, 'runtime=claude 落库').toBe('claude')
   expect(created.state, '发起即 Created').toBe('created')
   const planned = (await page.evaluate(
-    `window.__TAURI_INTERNALS__.invoke('run_plan', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(created.id)} })`,
+    `window.nova.invoke('run_plan', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(created.id)} })`,
   )) as { state: string }
   expect(planned.state, '计划停在待确认闸门').toBe('waiting_approval')
   return created.id
@@ -156,12 +156,12 @@ async function finishClaudeFlow(page: import('@playwright/test').Page, vault: st
   // 执行 → 交付 → waiting_review；期间步骤增量落库（真 CLI 可达数分钟，上限放宽）
   const done = await until(
     page,
-    `window.__TAURI_INTERNALS__.invoke('run_get', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(runId)} }).then(r => r && r.state === 'waiting_review' ? 'ok' : null)`,
+    `window.nova.invoke('run_get', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(runId)} }).then(r => r && r.state === 'waiting_review' ? 'ok' : null)`,
     300000,
     1500,
   )
   expect(done, 'claude 运行走完执行与交付（waiting_review）').toBe('ok')
-  const run = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('run_get', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(runId)} })`)) as {
+  const run = (await page.evaluate(`window.nova.invoke('run_get', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(runId)} })`)) as {
     steps: { kind: string; label: string; detail: string }[]
     artifact_paths: string[]
     output_text: string
@@ -188,7 +188,7 @@ async function finishClaudeFlow(page: import('@playwright/test').Page, vault: st
   await clickButton(page, '提交反馈')
   const completed = await until(
     page,
-    `window.__TAURI_INTERNALS__.invoke('run_get', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(runId)} }).then(r => r && r.state === 'completed' ? 'ok' : null)`,
+    `window.nova.invoke('run_get', { root: ${JSON.stringify(vault)}, id: ${JSON.stringify(runId)} }).then(r => r && r.state === 'completed' ? 'ok' : null)`,
     30000,
     500,
   )
@@ -231,8 +231,8 @@ test('假 claude 全链路：repo 关联→runtime=claude→流式步骤→仓�
     const run2 = (await page.evaluate(
       `(() => {
         const root = ${JSON.stringify(VAULT)}
-        return window.__TAURI_INTERNALS__.invoke('run_create', { root, projectId: ${JSON.stringify(pid2)}, taskId: ${JSON.stringify(tid2)}, goal: '试着跑一下', runtime: 'claude' })
-          .then(r => window.__TAURI_INTERNALS__.invoke('run_plan', { root, id: r.id }).then(() => window.__TAURI_INTERNALS__.invoke('run_approve_plan', { root, id: r.id, editedPlan: null })))
+        return window.nova.invoke('run_create', { root, projectId: ${JSON.stringify(pid2)}, taskId: ${JSON.stringify(tid2)}, goal: '试着跑一下', runtime: 'claude' })
+          .then(r => window.nova.invoke('run_plan', { root, id: r.id }).then(() => window.nova.invoke('run_approve_plan', { root, id: r.id, editedPlan: null })))
           .catch(e => String(e))
       })()`,
     )) as string
@@ -240,7 +240,7 @@ test('假 claude 全链路：repo 关联→runtime=claude→流式步骤→仓�
 
     // 未知 runtime 被 PRD 文案拒绝
     const bad = await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('run_create', { root: ${JSON.stringify(VAULT)}, projectId: ${JSON.stringify(pid2)}, taskId: ${JSON.stringify(tid2)}, goal: 'x', runtime: 'codex' }).catch(e => String(e))`,
+      `window.nova.invoke('run_create', { root: ${JSON.stringify(VAULT)}, projectId: ${JSON.stringify(pid2)}, taskId: ${JSON.stringify(tid2)}, goal: 'x', runtime: 'codex' }).catch(e => String(e))`,
     )
     expect(String(bad), '未知运行时被拒').toContain('未知运行时：codex（仅支持 pi / claude）')
     await sleep(200)

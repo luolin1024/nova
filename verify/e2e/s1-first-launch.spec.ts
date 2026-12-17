@@ -28,7 +28,7 @@ test('首启三选一载入示例库，38 篇索引就绪', async ({}, testInfo)
     // 38 篇：清单 IPC + 目录树计数双核对
     const vault = JSON.parse(fs.readFileSync(`${home}/settings.json`, 'utf8')).last_vault as string
     expect(vault, '示例库复制到用户配置目录并已打开').toContain('sample-library')
-    const n = await until<number>(page, `window.__TAURI_INTERNALS__.invoke('list_notes', { root: ${JSON.stringify(vault)} }).then(r => r.length)`, 30000, 500)
+    const n = await until<number>(page, `window.nova.invoke('list_notes', { root: ${JSON.stringify(vault)} }).then(r => r.length)`, 30000, 500)
     expect(n, '示例库 38 篇进索引').toBe(38)
     await shot(page, 's1-first-launch')
   } catch (e) {

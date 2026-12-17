@@ -91,7 +91,7 @@ pnpm build && pnpm start   # stable snapshot (builds main/preload + app/dist, no
 Rust core (sidecar):
 
 ```bash
-cd app/src-tauri && cargo build --bin nova-core
+cd app/core && cargo build --bin nova-core
 ```
 
 Check baseline (run after every change):
@@ -99,7 +99,7 @@ Check baseline (run after every change):
 ```bash
 cd app && pnpm exec tsc --noEmit
 cd app && node --test src/**/*.test.ts          # frontend unit tests (node --test)
-cd app/src-tauri && cargo test                  # backend unit tests
+cd app/core && cargo test                  # backend unit tests
 ```
 
 Current baseline (2026-12-10): tsc ×2 0 errors, node --test 425, cargo 457/0/8 (8 ignored), desktop 13/13, Playwright E2E all green.
@@ -111,7 +111,7 @@ Current baseline (2026-12-10): tsc ×2 0 errors, node --test 425, cargo 457/0/8 
 | Project | Description |
 | --- | --- |
 | [`desktop/`](desktop/README.md) | **Desktop client (mainline)**: Electron + React 19 + TypeScript + Vite + Tailwind v4 + Milkdown Crepe; the Rust core (SQLite/FTS/backlinks/graph/AI relay) is reused as a `nova-core` sidecar process |
-| [`app/`](app/README.md) | Single frontend source + Rust core workspace (`src/` reused by desktop; `src-tauri/` hosts the nova-core workspace) |
+| [`app/`](app/README.md) | Single frontend source + Rust core workspace (`src/` reused by desktop; `core/` hosts the nova-core workspace) |
 
 <details>
 <summary>Directory layout</summary>
@@ -123,7 +123,7 @@ nova/
 │   └── src/preload/            # Compat bridge (frontend reused verbatim from app/src)
 ├── app/                        # Frontend source + Rust core
 │   ├── src/                    # Frontend (components / pure TS logic / sync engine / styles)
-│   └── src-tauri/              # nova-core sidecar workspace (vault / index / search / graph / ai / …)
+│   └── core/              # nova-core sidecar workspace (vault / index / search / graph / ai / …)
 ├── docs/                       # Screenshots & release notes
 ├── verify/                     # Verification scripts (CDP smoke, E2E, benchmarks)
 ├── CONTEXT.md                  # Domain glossary (single source of term semantics)

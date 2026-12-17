@@ -54,8 +54,8 @@ const setCfg = async (mode, confirm) => {
   // 直调 RPC 不更新内存（真实用户走设置界面不受影响——UI 保存同时更新内存）
   await win.evaluate(
     ([m, c]) =>
-      window.__TAURI_INTERNALS__.invoke('get_settings').then((s) =>
-        window.__TAURI_INTERNALS__.invoke('set_settings', { settings: { ...s, delete_mode: m, delete_confirm: c } }),
+      window.nova.invoke('get_settings').then((s) =>
+        window.nova.invoke('set_settings', { settings: { ...s, delete_mode: m, delete_confirm: c } }),
       ),
     [mode, confirm],
   )

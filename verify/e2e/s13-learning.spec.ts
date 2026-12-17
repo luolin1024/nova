@@ -9,7 +9,7 @@ const PORT = 9414
 const AI_PORT = 18614
 const BOOK = 'sample-book.pdf'
 
-const invoke = (page: import('@playwright/test').Page, expr: string) => page.evaluate(`window.__TAURI_INTERNALS__.invoke(...(${expr}))`)
+const invoke = (page: import('@playwright/test').Page, expr: string) => page.evaluate(`window.nova.invoke(...(${expr}))`)
 
 /** 手搓一份合法 PDF（三页 + 两章书签 + ASCII 文本流；偏移程序化计算，pdf.js 直读） */
 function buildPdfWithOutline(): Buffer {
@@ -95,7 +95,7 @@ test('learning 全链路：导入→目录→计划确认→讲解→沉淀→�
     await page.evaluate(`[...document.querySelectorAll('[aria-label="导入候选"] button')].find(b => (b.textContent ?? '').trim() === '导入')?.click()`)
     const material = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('learning_list', { root: ${JSON.stringify(VAULT)} }).then(ms => ms.find(m => m.toc.length === 2) ?? null)`,
+      `window.nova.invoke('learning_list', { root: ${JSON.stringify(VAULT)} }).then(ms => ms.find(m => m.toc.length === 2) ?? null)`,
       60000,
       500,
     )
@@ -119,7 +119,7 @@ test('learning 全链路：导入→目录→计划确认→讲解→沉淀→�
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '保存目标')?.click()`)
     const goalSaved = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('learning_list', { root: ${JSON.stringify(VAULT)} }).then(ms => ms[0]?.goal === '理解增量索引的原理' ? 'ok' : null)`,
+      `window.nova.invoke('learning_list', { root: ${JSON.stringify(VAULT)} }).then(ms => ms[0]?.goal === '理解增量索引的原理' ? 'ok' : null)`,
       15000,
       300,
     )
@@ -138,7 +138,7 @@ test('learning 全链路：导入→目录→计划确认→讲解→沉淀→�
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '确认计划')?.click()`)
     const approved = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('project_list', { root: ${JSON.stringify(VAULT)} }).then(ps => ps.find(p => p.name === '学习：sample-book')?.id ?? null)`,
+      `window.nova.invoke('project_list', { root: ${JSON.stringify(VAULT)} }).then(ps => ps.find(p => p.name === '学习：sample-book')?.id ?? null)`,
       60000,
       500,
     )
@@ -168,7 +168,7 @@ test('learning 全链路：导入→目录→计划确认→讲解→沉淀→�
     await page.evaluate(`[...document.querySelectorAll('aside button')].find(b => (b.textContent ?? '').trim() === '发送')?.click()`)
     const convo = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(cs => cs.find(c => c.title.startsWith('学习：'))?.title ?? null)`,
+      `window.nova.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(cs => cs.find(c => c.title.startsWith('学习：'))?.title ?? null)`,
       90000,
       500,
     )
@@ -186,7 +186,7 @@ test('learning 全链路：导入→目录→计划确认→讲解→沉淀→�
     await page.evaluate(`[...document.querySelectorAll('[aria-label="记下来确认"] button')].find(b => (b.textContent ?? '').trim() === '确认保存')?.click()`)
     const noteSaved = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('project_list_docs', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(approved)} }).then(ds => ds.length > ${docsBefore} ? 'ok' : null)`,
+      `window.nova.invoke('project_list_docs', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(approved)} }).then(ds => ds.length > ${docsBefore} ? 'ok' : null)`,
       30000,
       400,
     )
@@ -209,7 +209,7 @@ test('learning 全链路：导入→目录→计划确认→讲解→沉淀→�
     await page.evaluate(`[...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '提交答卷')?.click()`)
     const mastery = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('learning_mastery', { root: ${JSON.stringify(VAULT)}, materialId: ${JSON.stringify(material.id)} }).then(ms => ms[0]?.state === 'good' ? 'ok' : null)`,
+      `window.nova.invoke('learning_mastery', { root: ${JSON.stringify(VAULT)}, materialId: ${JSON.stringify(material.id)} }).then(ms => ms[0]?.state === 'good' ? 'ok' : null)`,
       90000,
       500,
     )

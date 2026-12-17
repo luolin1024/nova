@@ -12,7 +12,7 @@ const RUN = `${ROOT}/verify/run-review/n3b`
 const HOME = `${RUN}/home`
 const WUDF = `${RUN}/userdata`
 const VAULT = `${RUN}/vault/sample-library`
-// 铁律：负责人 dev 实例跑的是 app/src-tauri/target 下的 exe，默认目标一律用隔离构建目录（CARGO_TARGET_DIR=D:/navo-target-qa）
+// 铁律：负责人 dev 实例跑的是 app/core/target 下的 exe，默认目标一律用隔离构建目录（CARGO_TARGET_DIR=D:/navo-target-qa）
 const EXE = process.env.NOVA_N3B_EXE ?? 'D:/navo-target-qa/debug/app.exe'
 const PORT = 9346
 const AI_PORT = 18082
@@ -22,7 +22,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 fs.rmSync(RUN, { recursive: true, force: true })
 fs.mkdirSync(HOME, { recursive: true })
 fs.mkdirSync(WUDF, { recursive: true })
-fs.cpSync(`${ROOT}/app/src-tauri/resources/sample-library`, VAULT, { recursive: true })
+fs.cpSync(`${ROOT}/app/core/resources/sample-library`, VAULT, { recursive: true })
 
 // 测试技能源目录（导入走真 skills_install：校验 + 复制）
 const SKILL_SRC = `${RUN}/skill-src/weekly-review`
@@ -43,7 +43,7 @@ fs.writeFileSync(
     theme: 'light',
     mcp: {
       servers: [{
-        name: 'echo-mock', transport: 'stdio', command: 'node', args: [`${ROOT}/app/src-tauri/tests/fixtures/mcp-echo.mjs`],
+        name: 'echo-mock', transport: 'stdio', command: 'node', args: [`${ROOT}/app/core/tests/fixtures/mcp-echo.mjs`],
         enabled: true, allowed_tools: { echo: 'read', slow_echo: 'read', write_note: 'write', flood_note: 'read' },
       }],
     },
@@ -186,9 +186,9 @@ try {
   await evalJs(ws, `[...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '继续')?.click()`)
 
   // 2. 装技能（走真 skills_install：SKILL.md/manifest 校验 + 整目录复制；成功即广播 skills-changed）
-  const installed = await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('skills_install', { path: '${SKILL_SRC}' })`)
+  const installed = await evalJs(ws, `window.nova.invoke('skills_install', { path: '${SKILL_SRC}' })`)
   record('skill-installed', !!installed && installed.id === 'weekly-review' && installed.enabled === true && installed.origin === 'installed', installed)
-  const list = await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('skills_list', {})`)
+  const list = await evalJs(ws, `window.nova.invoke('skills_list', {})`)
   const weekly = list?.skills?.find(s => s.id === 'weekly-review') ?? null
   record('skill-listed', !!weekly && weekly.enabled === true && (list.errors ?? []).length === 0, { weekly, errors: list?.errors })
 

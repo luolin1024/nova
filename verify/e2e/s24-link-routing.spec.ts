@@ -31,7 +31,7 @@ test('s24 链接路由：openLink 单口决策日志 / Shift 反转 / 设置持�
   fs.writeFileSync(`${VAULT}/pages/索引原理.md`, '# 索引原理\n\n增量索引只重算变化的文件。\n')
   await sleep(1200)
   fs.writeFileSync(`${VAULT}/pages/主页.md`, '# 主页\n\n启动默认打开的笔记。外部手册见 [Nova 官网](https://example.com/nova-docs)。\n')
-  // 阶段 1 起缺省目的地 = 应用内浏览器标签（只存在于 Electron 壳）——本场景走 Tauri QA exe，
+  // 阶段 1 起缺省目的地 = 应用内浏览器标签（只存在于 Electron 壳）——本场景预置壳配置，
   // 预置 system 档让 AC1/AC2 断言「系统浏览器外开 + 应用内零导航」口径不变
   writeHomeConfig(home, VAULT, { open_links_in: 'system' })
   seedAi(home, { base_url: `http://127.0.0.1:${AI_PORT}/v1`, chat_model: 'mock-chat', embed_model: 'mock-embed' })

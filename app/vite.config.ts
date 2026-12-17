@@ -11,14 +11,14 @@ export default defineConfig(() => ({
   optimizeDeps: {
     include: ["mermaid"],
   },
-  // Tauri expects a fixed port, fail if that port is not available
+  // 端口固定（desktop/scripts/dev.mjs 按此注入壳）：strictPort 被占即失败
   clearScreen: false,
   server: {
     port: 1420,
     strictPort: true,
     host: false,
     watch: {
-      ignored: ["**/src-tauri/**"],
+      ignored: ["**/core/**"],
     },
   },
 }));

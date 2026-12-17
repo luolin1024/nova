@@ -19,7 +19,7 @@ test('全文搜索命中高亮并打开，全局/局部图谱渲染', async ({},
   try {
     await until(page, `!!document.querySelector('.ProseMirror')`, 60000, 500)
     // 索引就绪的功能性等待：状态栏文字在后台索引期间会短暂显示就绪，FTS 真命中才算数
-    const ftsReady = await until<number>(page, `window.__TAURI_INTERNALS__.invoke('search', { root: ${JSON.stringify(VAULT)}, query: '武夷山' }).then(r => r.length >= 2 ? r.length : null)`, 60000, 1000)
+    const ftsReady = await until<number>(page, `window.nova.invoke('search', { root: ${JSON.stringify(VAULT)}, query: '武夷山' }).then(r => r.length >= 2 ? r.length : null)`, 60000, 1000)
     expect(Number(ftsReady), 'FTS 索引就绪（两篇命中）').toBeGreaterThanOrEqual(2)
     // 全局搜索（T-148 单一入口：Ctrl+Shift+F / Ctrl+K / Ctrl+O 同开命令面板，同一条 FTS 通道）
     await page.keyboard.press('Control+Shift+F')
@@ -36,7 +36,7 @@ test('全文搜索命中高亮并打开，全局/局部图谱渲染', async ({},
     const mark = await until(page, `(() => { const m = document.querySelector('[aria-label="结果"] mark'); return m ? m.textContent : null })()`, 15000, 300)
     expect(String(mark), '命中高亮 mark 标出查询词元').toBeTruthy()
     expect('武夷山'.includes(String(mark)), 'mark 文本属于查询词').toBeTruthy()
-    const hits = await until<number>(page, `window.__TAURI_INTERNALS__.invoke('search', { root: ${JSON.stringify(VAULT)}, query: '武夷山' }).then(r => r.length)`, 15000, 400)
+    const hits = await until<number>(page, `window.nova.invoke('search', { root: ${JSON.stringify(VAULT)}, query: '武夷山' }).then(r => r.length)`, 15000, 400)
     expect(Number(hits), '全文搜索命中两篇中文笔记').toBeGreaterThanOrEqual(2)
     // 打开命中笔记
     await page.evaluate(`[...document.querySelectorAll('[aria-label="结果"] [role="option"]')].find(o => o.textContent.includes('中国茶文化'))?.click()`)

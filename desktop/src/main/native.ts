@@ -7,15 +7,15 @@ import { applyUpdateSource, checkForUpdate, downloadAndInstall, updateAutoState 
 import { readSourceFrom } from './updateSource'
 
 /**
- * 壳内原生命令表：@tauri-apps/api 的 window/event/opener 插件 + 阶段 3 收编的原生对话框 /
- * 更新器 / crash 落盘 / 示例库资源命令在 Electron 侧原生实现，其余命令一律转发 nova-core sidecar。
- * 单窗壳：label 固定 'main'（与 preload metadata 一致）。
+ * 壳内原生命令表：window/event/opener/updater 插件命令族 + 原生对话框 / 更新器 / crash 落盘 /
+ * 示例库资源命令在 Electron 侧原生实现，其余命令一律转发 nova-core sidecar。
+ * 单窗壳：窗口操作一律作用于调用方窗口。
  *
- * 对话框类命令的 B4 契约（同 Tauri vault::pick_folder）：选中的文件夹登记一次性 open 凭据
+ * 对话框类命令的 B4 契约：选中的文件夹登记一次性 open 凭据
  * （sidecar __grant_open，与原生对话框同级信任，open_vault 用后即焚）——WebView 不能凭空拿到它。
  */
 
-/** Tauri 命令面里的壳原生命令（其余 invoke 一律走 sidecar） */
+/** 壳原生命令（plugin:* 命令族 + 表内命令；其余 invoke 一律走 sidecar） */
 const SHELL_COMMANDS: string[] = ['pick_folder', 'check_update', 'update_auto_state', 'log_crash', 'load_sample_library', 'skills_pick_folder', 'plugin_pick_folder', 'plugin_pick_zip', 'automation_webhook_info']
 
 
@@ -129,7 +129,7 @@ export async function handleNative(cmd: string, args: Record<string, unknown>, w
         case 'updater':
           switch (action) {
             case 'download_and_install': {
-              // 进度事件按 Tauri 插件形状（Started/Progress/Finished）经 Channel 上抛
+              // 进度事件按 Started/Progress/Finished 形状经 Channel 上抛
               const cbid = channelOf(args.onEvent)
               const onEvent = (e: { event: string; data?: unknown }): void => {
                 if (cbid !== undefined && !win.isDestroyed()) win.webContents.send('__nova:callback', cbid, e)
@@ -146,7 +146,7 @@ export async function handleNative(cmd: string, args: Record<string, unknown>, w
   }
 }
 
-/** 文件夹选择（Tauri vault::pick_folder 对等）：选中即登记一次性 open 凭据 */
+/** 文件夹选择：选中即登记一次性 open 凭据（sidecar __grant_open，open_vault 用后即焚） */
 async function pickFolder(title: string | undefined, deps: NativeDeps, win: BrowserWindow): Promise<string | null> {
   const r = await dialog.showOpenDialog(win, { title: title || undefined, properties: ['openDirectory'] })
   const picked = r.canceled || !r.filePaths.length ? null : r.filePaths[0]
@@ -154,7 +154,7 @@ async function pickFolder(title: string | undefined, deps: NativeDeps, win: Brow
   return picked
 }
 
-/** 示例库载入（Tauri vault::load_sample 对等）：整目录复制到 $NOVA_HOME/sample-library，
+/** 示例库载入：整目录复制到 $NOVA_HOME/sample-library，
  * 永不带运行态 .nova，自造路径登记一次性 open 凭据，返回目标路径 */
 async function loadSampleLibrary(deps: NativeDeps): Promise<string> {
   const src = path.join(deps.resourcesRoot, 'sample-library')

@@ -17,7 +17,7 @@ import { ROOT, stage, launchApp, stopAll, until, dismissConsent, writeHomeConfig
 const PORT_A = 9444
 const PORT_B = 9445
 const AI_PORT = 18634
-const MY_CORE = path.join(ROOT, 'app', 'src-tauri', 'target', 'debug', 'nova-core.exe')
+const MY_CORE = path.join(ROOT, 'app', 'core', 'target', 'debug', 'nova-core.exe')
 
 /** 本地假 HTTP 服务（每连接一请求）：url→[状态码, JSON] 前缀匹配 */
 function fake(handlers: Record<string, () => [number, string]>): Promise<string> {
@@ -243,7 +243,7 @@ test('s37a T-163：命令面板/顶栏入口 + 健康条 3 行 + 遗留渠道灰
     await page.evaluate(clickText('确认删除？'))
     expect(await until(page, `!document.querySelector('[aria-label="健康条 公众号"]')`, 15000, 300), '遗留渠道删除收口').toBeTruthy()
     // 设置持久化：mp 行真的离开 channels 段（用户主动删，非 sanitize 静默删）
-    const chans = await page.evaluate(`(async () => (await window.__TAURI_INTERNALS__.invoke('msg_channels', {})).channels.map(c => c.kind))()`)
+    const chans = await page.evaluate(`(async () => (await window.nova.invoke('msg_channels', {})).channels.map(c => c.kind))()`)
     expect(chans.join(',')).not.toContain('mp')
 
     // ---- wecom：展开配置 → 三件凭据 → 保存并连接（保存即测真打假服务）→ 仅推送徽标 ----

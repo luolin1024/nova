@@ -12,7 +12,7 @@ import { chromium } from '@playwright/test'
 
 /** 仓库根按本文件位置解析（目录改名/搬迁不再失效；曾硬编码 navo 路径，重命名 nova 后失效） */
 export const ROOT = path.resolve(__dirname, '../..')
-/** Electron 壳（阶段 3 起，Tauri QA exe 已随壳退役）：desktop 生产构建 out/main/index.js */
+/** Electron 壳：desktop 生产构建 out/main/index.js */
 const ELECTRON = path.join(ROOT, 'desktop', 'node_modules', 'electron', 'dist', 'electron.exe')
 const DESKTOP_MAIN = path.join(ROOT, 'desktop', 'out', 'main', 'index.js')
 export const OUT = `${ROOT}/verify/run-review/e2e`
@@ -76,7 +76,7 @@ export interface App {
   home: string
 }
 
-/** 启动隔离 Electron 实例并经 CDP 取页面（remote-debugging-port 与 Tauri 的 NOVA_CDP_PORT 同通道语义；
+/** 启动隔离 Electron 实例并经 CDP 取页面（remote-debugging-port 与 NOVA_CDP_PORT 同通道语义；
  * 页面对象来自浏览器既有 target，不新开标签）。sidecar = 隔离构建 nova-core（NOVA_E2E_CORE 可覆盖）。
  * extraEnv：场景级环境注入（s11 假 claude PATH 前插 / s31 NOVA_UPDATE_ENDPOINT） */
 export async function launchApp(port: number, home: string, userdata: string, extraEnv: Record<string, string> = {}, extraArgs: string[] = []): Promise<App> {
@@ -400,7 +400,7 @@ export interface DesktopApp {
 
 /** 启动 desktop 壳（生产构建 out/ + app/dist）：每实例独立 userData 与 NOVA_HOME；
  *  sidecar = 隔离构建目录的 nova-core.exe（NOVA_E2E_CORE 可覆盖）。close = 按进程树硬杀
- *  （app.close() 的优雅退出在隔离 nova-core + WebContentsView 面前会挂，沿 Tauri harness 同一 killPid 口径） */
+ *  （app.close() 的优雅退出在隔离 nova-core + WebContentsView 面前会挂，沿既有 harness killPid 口径） */
 export async function launchDesktop(home: string, extraEnv: Record<string, string> = {}): Promise<DesktopApp> {
   const { _electron } = await import('@playwright/test')
   const app = await _electron.launch({

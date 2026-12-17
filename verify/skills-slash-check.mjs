@@ -194,7 +194,7 @@ ws._nextId = 1
 const results = []
 const record = (name, ok, detail) => { results.push({ name, ok, detail }); console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name} ${JSON.stringify(detail)?.slice(0, 240)}`) }
 
-const researchList = ws => evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r))`)
+const researchList = ws => evalJs(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r))`)
 
 try {
   const opened = await until(ws, `!!document.querySelector('.ProseMirror')`, 60000)
@@ -300,7 +300,7 @@ try {
   await shot(ws, '03-fresh-skill-round')
 
   // ---------- 10. research 回归（AC2）：/knowledge-research 直发转 W1；触发词命中同样转交 ----------
-  await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_set_config', { patch: { tavily_key: 'sk-slash-smoke' } }).then(r => JSON.stringify(r))`)
+  await evalJs(ws, `window.nova.invoke('research_set_config', { patch: { tavily_key: 'sk-slash-smoke' } }).then(r => JSON.stringify(r))`)
   await evalJs(ws, `window.dispatchEvent(new Event('nova:ai-config-changed')); true`)
   await until(ws, `(() => {
     const sw = [...document.querySelectorAll('aside button[role="switch"]')].find(b => b.textContent.trim() === '研究')
@@ -314,11 +314,11 @@ try {
   for (let t = 0; t < 15000 && n2 === n1; t += 400) { n2 = await countTasks(); await sleep(400) }
   const t1 = JSON.parse((await researchList(ws)) ?? '[]')[0] ?? null
   record('slash-research-routes-to-w1', n2 === n1 + 1 && !!t1 && t1.provider === 'tavily', { n1, n2, id: t1?.id })
-  const waiting = await until(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'waiting_confirmation')`, 120000, 800)
+  const waiting = await until(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'waiting_confirmation')`, 120000, 800)
   record('w1-breakdown-ran', waiting === true, {})
   await shot(ws, '04-research-routed')
-  await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_cancel', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(t1?.id)} }).then(() => true)`)
-  await until(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'cancelled')`, 15000, 400)
+  await evalJs(ws, `window.nova.invoke('research_cancel', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(t1?.id)} }).then(() => true)`)
+  await until(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'cancelled')`, 15000, 400)
   const n3 = await countTasks()
   await typeText(ws, '帮我调研一下双链笔记工具的现状')
   await clickButton(ws, '发送')
@@ -337,7 +337,7 @@ try {
 } finally {
   fs.writeFileSync(`${RUN}/results.json`, JSON.stringify(results, null, 2))
   try {
-    await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_set_config', { patch: { clear_tavily_key: true, clear_brave_key: true } }).then(() => true)`, 10000)
+    await evalJs(ws, `window.nova.invoke('research_set_config', { patch: { clear_tavily_key: true, clear_brave_key: true } }).then(() => true)`, 10000)
   } catch {}
   try { spawn('taskkill', ['/F', '/PID', String(child.pid)], { stdio: 'ignore' }) } catch {}
   await sleep(4000)

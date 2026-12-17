@@ -4,7 +4,7 @@
  * 未登录 / 断网的失败一律静默：云同步不得阻塞本地任何路径（ADR-042）。
  */
 
-import { backend, isTauri } from '../backend'
+import { backend, isDesktop } from '../backend'
 import { cloudSyncDone, cloudSyncFailed, cloudSyncIdle, cloudSyncStarted } from '../cloudStatus'
 import { isSilentSyncError, normalizeLedger, runCloudSync, type CloudLedger, type CloudSyncIo, type CloudSummary } from './cloud.ts'
 import { scheduleWebdavAutoSync } from './webdavIo.ts'
@@ -39,7 +39,7 @@ let debounceTimer = 0
 /** 编辑保存后调用：防抖后自动同步一次（重复保存只保留最后一次）。未登录/断网静默（F3）；其余失败 console.warn 可见（S14 口径）。
  * 同时挂 WebDAV 自动同步（T-121 ①：与官方云同一落盘触发面、同一 10s 防抖；开关与配置检查在 webdavIo 内部自理） */
 export function scheduleCloudAutoSync(root: string): void {
-  if (!isTauri) return
+  if (!isDesktop) return
   scheduleWebdavAutoSync(root)
   window.clearTimeout(debounceTimer)
   debounceTimer = window.setTimeout(() => {
@@ -52,7 +52,7 @@ export function scheduleCloudAutoSync(root: string): void {
 /** 立即同步一次（手动按钮/开关开启后）。串行执行；非静默错误返回给调用方（UI 展示） */
 export function runCloudSyncNow(root: string): Promise<CloudSummary | null> {
   const run = queue.then(async () => {
-    if (!isTauri) return null
+    if (!isDesktop) return null
     const io = cloudSyncIo(root)
     const ledger = normalizeLedger(await io.ledgerGet())
     if (!ledger.enabled) {

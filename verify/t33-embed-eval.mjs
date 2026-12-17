@@ -20,7 +20,7 @@ const VAULT = path.join(TEMP, 'vault')
 const HOME = path.join(TEMP, 'home')
 const MODELS = path.join(TEMP, 'models')
 const RESULTS = path.join(ROOT, 'verify', 'run-t33-1212', 'results')
-const EXE = path.join(ROOT, 'app', 'src-tauri', 'target', 'release', 'nova-core.exe')
+const EXE = path.join(ROOT, 'app', 'core', 'target', 'release', 'nova-core.exe')
 const SAMPLE = path.join(ROOT, 'desktop', 'resources', 'sample-library')
 const PORT = 18187
 

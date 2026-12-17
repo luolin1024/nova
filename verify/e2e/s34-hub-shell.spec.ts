@@ -1,7 +1,7 @@
 // 场景三十四（T-107 批3 B + T-113 ①②，负责人 1214-确认单 §12）：
 // ①信息中心容器壳：RSS / GitHub 两页签（tablist 切换）、RSS 空态利他文案、GitHub 页签可达、
 //   RSS 聚合原功能回归（fixture feed → 去重落盘 → 二拉新增 0）。hub_fetch 网络跳在壳 main 进程
-//   （net.fetch，hubGuard 拒本地回环，无公网 https fixture 可用），专测在 __TAURI_INTERNALS__
+//   （net.fetch，hubGuard 拒本地回环，无公网 https fixture 可用），专测在 nova
 //   桥面只拦 hub_fetch 一条命令返回 fixture XML——渲染器组件链、hub.ts 解析/去重、sidecar 落盘全真。
 // ②T-113①：主页编辑卡片 popover ↑↓ 带 tooltip（title）且命中区 ≥24px，↑ 真点排序生效。
 // ③T-113②：反馈框显式 ✕ 可关、maxLength=2000（超长给利他提示，2001 字输入被截到 2000）。
@@ -135,10 +135,10 @@ test('s34 信息中心壳 + T-113 打磨', async ({}, testInfo) => {
     await sleep(2500)
     const statusTexts = await page.evaluate(`[...document.querySelectorAll('[role="status"]')].map(el => el.textContent?.slice(0, 120))`)
     const walk = (d: string): string[] => fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(`${d}/${e.name}`) : [`${d}/${e.name}`]) : []
-    const sampled = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('hub_fetch', { url: ${JSON.stringify(feedUrl)} }).then(r => ({ status: r.status, len: r.body.length, head: r.body.slice(0, 60) }))`)
-    const treeProbe = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('get_tree', { root: ${JSON.stringify(VAULT)}, dir: ${JSON.stringify(FEED_DIR)} }).then(r => JSON.stringify(r).slice(0, 200)).catch(e => 'ERR ' + String(e).slice(0, 120))`)
-    const saveProbe = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('save_note', { root: ${JSON.stringify(VAULT)}, path: ${JSON.stringify(`${FEED_DIR}/deadbeef 探针.md`)}, content: '探针', expectedHash: '' }).then(r => JSON.stringify(r).slice(0, 120)).catch(e => 'ERR ' + String(e).slice(0, 160))`)
-    const settingsProbe = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('get_settings', {}).then(r => JSON.stringify({ lv: r.last_vault, mode: r.mode, pages: r.pages_folder })).catch(e => 'ERR ' + String(e).slice(0, 120))`)
+    const sampled = await page.evaluate(`window.nova.invoke('hub_fetch', { url: ${JSON.stringify(feedUrl)} }).then(r => ({ status: r.status, len: r.body.length, head: r.body.slice(0, 60) }))`)
+    const treeProbe = await page.evaluate(`window.nova.invoke('get_tree', { root: ${JSON.stringify(VAULT)}, dir: ${JSON.stringify(FEED_DIR)} }).then(r => JSON.stringify(r).slice(0, 200)).catch(e => 'ERR ' + String(e).slice(0, 120))`)
+    const saveProbe = await page.evaluate(`window.nova.invoke('save_note', { root: ${JSON.stringify(VAULT)}, path: ${JSON.stringify(`${FEED_DIR}/deadbeef 探针.md`)}, content: '探针', expectedHash: '' }).then(r => JSON.stringify(r).slice(0, 120)).catch(e => 'ERR ' + String(e).slice(0, 160))`)
+    const settingsProbe = await page.evaluate(`window.nova.invoke('get_settings', {}).then(r => JSON.stringify({ lv: r.last_vault, mode: r.mode, pages: r.pages_folder })).catch(e => 'ERR ' + String(e).slice(0, 120))`)
     const vaultBtn = await page.evaluate(`[...document.querySelectorAll('button')].map(b => b.getAttribute('aria-label') ?? '').find(l => l.includes('切换知识库') || l.includes('📚')) ?? ''`)
     const hubDiag = {
       hits,

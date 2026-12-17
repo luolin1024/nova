@@ -11,7 +11,7 @@ const PORT = 9430
 const AI_PORT = 18630
 const IMG = '预置图.png'
 const openNote = (path: string) => `document.querySelector('[data-row][data-path="${path}"] [role="treeitem"]').click()`
-const invoke = (page: import('@playwright/test').Page, expr: string) => page.evaluate(`window.__TAURI_INTERNALS__.invoke(...(${expr}))`)
+const invoke = (page: import('@playwright/test').Page, expr: string) => page.evaluate(`window.nova.invoke(...(${expr}))`)
 /** 1×1 PNG（真实魔数，协议通道可渲染） */
 const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
@@ -53,7 +53,7 @@ test('s30 图片菜单四项 + image_dir 持久化 + 外链缺省浏览器标签
     expect(JSON.parse(String(revealed)).path, '定位当前位置 → reveal 事件带引用路径').toBe(`attachments/${IMG}`)
 
     // ---- ②.5 外部链接缺省 = 应用内浏览器标签（阶段 1 裁定缺省 browser）：决策日志断言只看日志，
-    //     Tauri QA exe 无 plugin:browser 面，点击后的 openWebTab 落空是阶段 1 已知壳间差异 ----
+    //     点后的 openWebTab 落空为已知场景差异 ----
     await page.evaluate(`(() => {
       window.__novaOpenLinkLogs = []
       const orig = console.info.bind(console)
@@ -76,7 +76,7 @@ test('s30 图片菜单四项 + image_dir 持久化 + 外链缺省浏览器标签
     await page.evaluate(`document.querySelector('.ProseMirror img').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))`)
     await until(page, `!!document.querySelector('[aria-label="图片工具"]')`, 10000, 300)
     await page.evaluate(`(() => {
-      const internals = window.__TAURI_INTERNALS__
+      const internals = window.nova
       const raw = internals.invoke.bind(internals)
       window.__sysCalls = []
       internals.invoke = (cmd, args, ...rest) => {

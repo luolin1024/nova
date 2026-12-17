@@ -55,7 +55,7 @@ const tabBtn = (page: import('@playwright/test').Page, name: string) =>
   page.evaluate(`[...document.querySelectorAll('[role="tab"]')].find(b => (b.textContent ?? '').trim() === ${JSON.stringify(name)})?.click()`)
 
 const taskCount = (page: import('@playwright/test').Page, vault: string) =>
-  page.evaluate(`window.__TAURI_INTERNALS__.invoke('task_list', { root: ${JSON.stringify(vault)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(l => l.length)`)
+  page.evaluate(`window.nova.invoke('task_list', { root: ${JSON.stringify(vault)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(l => l.length)`)
 
 test('projects 全流程：建项目→任务→看板拖拽→日历→时间线→关联文档→AI 拆解与周报', async ({}, testInfo) => {
   test.setTimeout(600_000)
@@ -125,10 +125,10 @@ test('projects 全流程：建项目→任务→看板拖拽→日历→时间�
     const now = new Date()
     const dueStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-15`
     const dueSet = await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('task_list', { root: ${JSON.stringify(VAULT)}, projectId: null, status: null, dueFrom: null, dueTo: null })
+      `window.nova.invoke('task_list', { root: ${JSON.stringify(VAULT)}, projectId: null, status: null, dueFrom: null, dueTo: null })
         .then(list => {
           const t = list.find(x => x.title === '回归压测')
-          return window.__TAURI_INTERNALS__.invoke('task_patch', { root: ${JSON.stringify(VAULT)}, id: t.id, patch: { due_date: ${JSON.stringify(dueStr)} } }).then(() => t.id)
+          return window.nova.invoke('task_patch', { root: ${JSON.stringify(VAULT)}, id: t.id, patch: { due_date: ${JSON.stringify(dueStr)} } }).then(() => t.id)
         })`,
     )
     expect(dueSet, '截止日期写入').toBeTruthy()
@@ -235,10 +235,10 @@ test('projects 全流程：建项目→任务→看板拖拽→日历→时间�
     }
     expect(saved, '周报另存为知识库笔记').toContain('本周完成')
     const docsAfter = (await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('project_list', { root: ${JSON.stringify(VAULT)} }).then(ps => {
+      `window.nova.invoke('project_list', { root: ${JSON.stringify(VAULT)} }).then(ps => {
         const p = ps.find(x => x.name === ${JSON.stringify(PROJECT)})
-        return window.__TAURI_INTERNALS__.invoke('project_list_docs', { root: ${JSON.stringify(VAULT)}, id: p.id }).then(docs =>
-          window.__TAURI_INTERNALS__.invoke('project_list_activity', { root: ${JSON.stringify(VAULT)}, id: p.id, limit: 100, offset: 0 }).then(acts => ({ docs, kinds: acts.map(a => a.kind) })))
+        return window.nova.invoke('project_list_docs', { root: ${JSON.stringify(VAULT)}, id: p.id }).then(docs =>
+          window.nova.invoke('project_list_activity', { root: ${JSON.stringify(VAULT)}, id: p.id, limit: 100, offset: 0 }).then(acts => ({ docs, kinds: acts.map(a => a.kind) })))
       })`,
     )) as { docs: string[]; kinds: string[] }
     expect(docsAfter.docs.some(d => d.includes('进度总结')), '周报自动关联本项目').toBe(true)
@@ -247,7 +247,7 @@ test('projects 全流程：建项目→任务→看板拖拽→日历→时间�
 
     // ---- 我的任务聚合（PRD 验收 10）：建一条未归属任务，列表页聚合可见；项目内只显本项目 ----
     await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('task_create', { root: ${JSON.stringify(VAULT)}, projectId: '', title: '换个键盘', notes: '', priority: 'medium', dueDate: '', parentId: '' })`,
+      `window.nova.invoke('task_create', { root: ${JSON.stringify(VAULT)}, projectId: '', title: '换个键盘', notes: '', priority: 'medium', dueDate: '', parentId: '' })`,
     )
     // 直发后切走再切回（组件重挂载 = 重新拉取），回列表页
     await page.evaluate(`document.querySelector('[aria-label="工作模式"] button[aria-label="知识库"]').click()`)

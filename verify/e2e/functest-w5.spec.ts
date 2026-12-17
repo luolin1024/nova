@@ -34,7 +34,7 @@ const setSelect = (sel: string, value: string) => `(() => {
   el.focus(); setter.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('change', { bubbles: true }))
   return true
 })()`
-const invoke = (page: Page, expr: string) => page.evaluate(`window.__TAURI_INTERNALS__.invoke(...(${expr}))`)
+const invoke = (page: Page, expr: string) => page.evaluate(`window.nova.invoke(...(${expr}))`)
 
 /** 快建手动任务（任务清单模式内） */
 async function quickCreate(page: Page, text: string) {
@@ -69,7 +69,7 @@ test('W5-T1 编辑卡：改文本/截止/重复四型/重要/紧急 → todo_edi
   writeHomeConfig(home, VAULT)
   const app = await launchApp(9480, home, userdata)
   const page = app.page
-  const getRow = () => page.evaluate(`window.__TAURI_INTERNALS__.invoke('todo_list', { root: ${JSON.stringify(VAULT)} })`)
+  const getRow = () => page.evaluate(`window.nova.invoke('todo_list', { root: ${JSON.stringify(VAULT)} })`)
   try {
     await until(page, `!!document.querySelector('.ProseMirror')`, 60000, 500)
     await dismissConsent(page)
@@ -168,7 +168,7 @@ test('W5-T2 四象限拖拽：默认第四格 → 拖到重要·紧急 → impor
     })()`)
     expect(dragged, '拖拽事件派发').toBe('ok')
     expect(await until(page, `(() => { const cell = document.querySelector('[aria-label="重要 · 紧急"]'); return cell && cell.textContent.includes('拖拽任务乙') ? 'ok' : null })()`, 10000, 300), '卡片落到重要·紧急格').toBe('ok')
-    const row = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('todo_list', { root: ${JSON.stringify(VAULT)} })`).then(ts => ts.find(t => t.text === '拖拽任务乙'))
+    const row = await page.evaluate(`window.nova.invoke('todo_list', { root: ${JSON.stringify(VAULT)} })`).then(ts => ts.find(t => t.text === '拖拽任务乙'))
     expect(row?.important, 'important 落库').toBe(true)
     expect(row?.urgent, 'urgent 落库').toBe(true)
     await shotF(page, 'w5t2-quad-dropped')
@@ -215,11 +215,11 @@ test('W5-T3 建议卡：向量就绪 + ≥10 篇 → 新建出卡（存这里/�
 
     // (a) 侧栏「+」新建（活跃笔记有内容）→ 建议卡（先直探 recommend_location 信号）
     await sleep(3000)
-    const probe = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('recommend_location', { root: ${JSON.stringify(VAULT)}, title: '主页', contentHint: '本篇讨论向量检索与本地知识库。' }).then(v => JSON.stringify(v)).catch(e => 'ERR:' + String(e).slice(0, 100))`)
+    const probe = await page.evaluate(`window.nova.invoke('recommend_location', { root: ${JSON.stringify(VAULT)}, title: '主页', contentHint: '本篇讨论向量检索与本地知识库。' }).then(v => JSON.stringify(v)).catch(e => 'ERR:' + String(e).slice(0, 100))`)
     console.log('[W5T3] recommend probe:', probe)
-    const metas = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('list_notes', { root: ${JSON.stringify(VAULT)}, limit: 500, offset: 0 })`).then(v => (Array.isArray(v) ? v.length : JSON.stringify(v))).catch(e => 'ERR:' + String(e).slice(0, 80))
+    const metas = await page.evaluate(`window.nova.invoke('list_notes', { root: ${JSON.stringify(VAULT)}, limit: 500, offset: 0 })`).then(v => (Array.isArray(v) ? v.length : JSON.stringify(v))).catch(e => 'ERR:' + String(e).slice(0, 80))
     console.log('[W5T3] metas:', metas)
-    const listNotesProbe = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('list_notes', { root: ${JSON.stringify(VAULT)}, limit: 100, offset: 0 }).then(v => Array.isArray(v) ? v.length : 'SHAPE:' + JSON.stringify(v).slice(0, 80)).catch(e => 'ERR:' + String(e).slice(0, 80))`)
+    const listNotesProbe = await page.evaluate(`window.nova.invoke('list_notes', { root: ${JSON.stringify(VAULT)}, limit: 100, offset: 0 }).then(v => Array.isArray(v) ? v.length : 'SHAPE:' + JSON.stringify(v).slice(0, 80)).catch(e => 'ERR:' + String(e).slice(0, 80))`)
     console.log('[W5T3] list_notes paged:', listNotesProbe)
     await page.evaluate(`document.querySelector('[aria-label="新建文档"]')?.click()`)
     await sleep(8000)
@@ -238,7 +238,7 @@ test('W5-T3 建议卡：向量就绪 + ≥10 篇 → 新建出卡（存这里/�
     await page.evaluate(`(() => { const d = document.querySelector('[aria-label="AI 推荐位置"]'); [...d.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === '存这里')?.click(); return true })()`)
     expect(await until(page, `!document.querySelector('[aria-label="AI 推荐位置"]')`, 15000, 400), '存这里后卡关').toBeTruthy()
     await sleep(1500)
-    const recPath = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('list_notes', { root: ${JSON.stringify(VAULT)}, limit: 500, offset: 0 }).then(ms => ms.filter(m => m.path !== 'pages/主页.md').map(m => m.path))`)
+    const recPath = await page.evaluate(`window.nova.invoke('list_notes', { root: ${JSON.stringify(VAULT)}, limit: 500, offset: 0 }).then(ms => ms.filter(m => m.path !== 'pages/主页.md').map(m => m.path))`)
     // [存这里] 建出的新文件在卡上 dir 里（dir='' 显示为「知识库根目录」= 库根），而非默认 pages 根
     const expectPath = cardDir === '' || cardDir === '知识库根目录' ? '未命名.md' : `${cardDir}/未命名.md`
     const inRec = (recPath as string[]).find(p => p === expectPath)
@@ -253,7 +253,7 @@ test('W5-T3 建议卡：向量就绪 + ≥10 篇 → 新建出卡（存这里/�
     await page.evaluate(`(() => { const d = document.querySelector('[aria-label="AI 推荐位置"]'); d.querySelector('[aria-label="关闭"]')?.click(); return true })()`)
     expect(await until(page, `!document.querySelector('[aria-label="AI 推荐位置"]')`, 10000, 300), '关闭后卡关').toBeTruthy()
     await sleep(1500)
-    const paths2 = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('list_notes', { root: ${JSON.stringify(VAULT)}, limit: 500, offset: 0 }).then(ms => ms.map(m => m.path))`)
+    const paths2 = await page.evaluate(`window.nova.invoke('list_notes', { root: ${JSON.stringify(VAULT)}, limit: 500, offset: 0 }).then(ms => ms.map(m => m.path))`)
     const newInPages = (paths2 as string[]).find(p => p.startsWith('pages/') && !(recPath as string[]).includes(p))
     expect(newInPages, `取消 → 原落点 pages/（${newInPages}）`).toBeTruthy()
     await shotF(page, 'w5t3-cancel-default')
@@ -286,7 +286,7 @@ test('W5-T3 建议卡：向量就绪 + ≥10 篇 → 新建出卡（存这里/�
     await pageB.evaluate(`document.querySelector('[aria-label="新建文档"]')?.click()`)
     await sleep(2500)
     expect(await pageB.evaluate(`!document.querySelector('[aria-label="AI 推荐位置"]')`), '空库不出卡').toBeTruthy()
-    expect(await until(pageB, `window.__TAURI_INTERNALS__.invoke('list_notes', { root: ${JSON.stringify(V2)}, limit: 500, offset: 0 }).then(ms => (Array.isArray(ms) ? ms.length : 0) >= 2 ? 'ok' : null)`, 20000, 500), '直建成功（pages/ 下新笔记）').toBe('ok')
+    expect(await until(pageB, `window.nova.invoke('list_notes', { root: ${JSON.stringify(V2)}, limit: 500, offset: 0 }).then(ms => (Array.isArray(ms) ? ms.length : 0) >= 2 ? 'ok' : null)`, 20000, 500), '直建成功（pages/ 下新笔记）').toBe('ok')
     await shotF(pageB, 'w5t3b-empty-direct')
   } catch (e) { await shotF(pageB, 'w5t3b-fail'); throw e } finally { await stopAll() }
 })
@@ -325,7 +325,7 @@ test('W5-T4 勾选链回归：笔记键入勾选项 → 任务清单聚合 → c
     await until(page, `!!document.querySelector('[aria-label="任务清单"]')`, 15000, 300)
     await page.evaluate(`(() => { const li = [...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('验证项')); li.querySelector('input[type="checkbox"]').click() })()`)
     // 直建新笔记落 pages/未命名.md；Milkdown 任务项序列化用 * 做行首（回写翻转后 = [x] 验证项），断言不带行首符
-    const onDisk = await until<string>(page, `window.__TAURI_INTERNALS__.invoke('read_note', { root: ${JSON.stringify(VAULT)}, path: 'pages/未命名.md' }).then(r => (r.content ?? '').includes('[x] 验证项') ? 'flipped' : null)`, 15000, 400)
+    const onDisk = await until<string>(page, `window.nova.invoke('read_note', { root: ${JSON.stringify(VAULT)}, path: 'pages/未命名.md' }).then(r => (r.content ?? '').includes('[x] 验证项') ? 'flipped' : null)`, 15000, 400)
     expect(onDisk, '勾选回写 .md 为 [x]').toBe('flipped')
     await shotF(page, 'w5t4-note-chain')
     // 应用内回收站删源 → 行消失

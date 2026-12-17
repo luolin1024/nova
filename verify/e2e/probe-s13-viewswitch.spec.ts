@@ -68,7 +68,7 @@ test('probe s13 视图切换挂点：学习计划生成中谁切走了视图', a
     await page.evaluate(`[...document.querySelectorAll('[aria-label="导入候选"] button')].find(b => (b.textContent ?? '').trim() === '导入')?.click()`)
     const material = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('learning_list', { root: ${JSON.stringify(VAULT)} }).then(ms => ms.find(m => m.toc.length >= 1) ?? null)`,
+      `window.nova.invoke('learning_list', { root: ${JSON.stringify(VAULT)} }).then(ms => ms.find(m => m.toc.length >= 1) ?? null)`,
       60000,
       500,
     )

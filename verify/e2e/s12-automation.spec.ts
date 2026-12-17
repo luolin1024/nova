@@ -17,7 +17,7 @@ const TASK_B = '事件任务'
 const TASK_C = '审批任务'
 const REJECT_TEXT = '该工作流在审批节点被驳回且无驳回分支，已取消运行。'
 
-const invoke = (page: import('@playwright/test').Page, expr: string) => page.evaluate(`window.__TAURI_INTERNALS__.invoke(...(${expr}))`)
+const invoke = (page: import('@playwright/test').Page, expr: string) => page.evaluate(`window.nova.invoke(...(${expr}))`)
 
 /** 打开自动化视图（工作模式重构：顶栏「工作流」模式，同一视图组件） */
 async function openAutomation(page: import('@playwright/test').Page) {
@@ -101,7 +101,7 @@ test('automation 三链路：手动全链路 / 事件触发自动运行+重放�
     await runWorkflow(page, WF_A)
     const runA = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('workflow_runs', { root: ${JSON.stringify(VAULT)} }).then(rs => rs.find(r => r.workflow_id === ${JSON.stringify(wfA.id)} && r.state === 'completed')?.id ?? null)`,
+      `window.nova.invoke('workflow_runs', { root: ${JSON.stringify(VAULT)} }).then(rs => rs.find(r => r.workflow_id === ${JSON.stringify(wfA.id)} && r.state === 'completed')?.id ?? null)`,
       60000,
       500,
     )
@@ -116,7 +116,7 @@ test('automation 三链路：手动全链路 / 事件触发自动运行+重放�
     expect(String(logsA[1]!.output.text), 'AI 节点吃到假端点回答').toContain('要点已归纳')
     const taskA = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('task_list', { root: ${JSON.stringify(VAULT)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(ts => ts.some(t => t.title === ${JSON.stringify(TASK_A)}) ? 'ok' : null)`,
+      `window.nova.invoke('task_list', { root: ${JSON.stringify(VAULT)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(ts => ts.some(t => t.title === ${JSON.stringify(TASK_A)}) ? 'ok' : null)`,
       15000,
       300,
     )
@@ -137,14 +137,14 @@ test('automation 三链路：手动全链路 / 事件触发自动运行+重放�
     expect(report, '报告落盘（发射 research.completed）').toContain('pages/')
     const runB = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('workflow_runs', { root: ${JSON.stringify(VAULT)} }).then(rs => rs.find(r => r.workflow_id === ${JSON.stringify(wfB.id)} && r.trigger_kind === 'event' && r.state === 'completed')?.id ?? null)`,
+      `window.nova.invoke('workflow_runs', { root: ${JSON.stringify(VAULT)} }).then(rs => rs.find(r => r.workflow_id === ${JSON.stringify(wfB.id)} && r.trigger_kind === 'event' && r.state === 'completed')?.id ?? null)`,
       60000,
       500,
     )
     expect(runB, '事件触发的工作流自动跑完').toBeTruthy()
     const taskB = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('task_list', { root: ${JSON.stringify(VAULT)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(ts => ts.filter(t => t.title === ${JSON.stringify(TASK_B)}).length === 1 ? 'ok' : null)`,
+      `window.nova.invoke('task_list', { root: ${JSON.stringify(VAULT)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(ts => ts.filter(t => t.title === ${JSON.stringify(TASK_B)}).length === 1 ? 'ok' : null)`,
       15000,
       300,
     )
@@ -154,7 +154,7 @@ test('automation 三链路：手动全链路 / 事件触发自动运行+重放�
 
     // 同一事件重放不双跑：落盘命令拒绝（任务已 completed，无新事件），工作流运行数不变
     const replay = await page.evaluate(
-      `window.__TAURI_INTERNALS__.invoke('research_save_report', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(research.id)}, content: '重放' }).then(() => 'ok').catch(e => String(e))`,
+      `window.nova.invoke('research_save_report', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(research.id)}, content: '重放' }).then(() => 'ok').catch(e => String(e))`,
     )
     expect(String(replay), '重复落盘被拒').toContain('不能落盘')
     await sleep(1500)
@@ -186,14 +186,14 @@ test('automation 三链路：手动全链路 / 事件触发自动运行+重放�
     )
     const approved = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('workflow_runs', { root: ${JSON.stringify(VAULT)} }).then(rs => rs.find(r => r.id === ${JSON.stringify(runC.id)})?.state === 'completed' ? 'ok' : null)`,
+      `window.nova.invoke('workflow_runs', { root: ${JSON.stringify(VAULT)} }).then(rs => rs.find(r => r.id === ${JSON.stringify(runC.id)})?.state === 'completed' ? 'ok' : null)`,
       60000,
       500,
     )
     expect(approved, '批准后运行完成').toBe('ok')
     const taskC = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('task_list', { root: ${JSON.stringify(VAULT)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(ts => ts.some(t => t.title === ${JSON.stringify(TASK_C)}) ? 'ok' : null)`,
+      `window.nova.invoke('task_list', { root: ${JSON.stringify(VAULT)}, projectId: null, status: null, dueFrom: null, dueTo: null }).then(ts => ts.some(t => t.title === ${JSON.stringify(TASK_C)}) ? 'ok' : null)`,
       15000,
       300,
     )
@@ -211,7 +211,7 @@ test('automation 三链路：手动全链路 / 事件触发自动运行+重放�
     )
     const rejected = await until(
       page,
-      `window.__TAURI_INTERNALS__.invoke('workflow_runs', { root: ${JSON.stringify(VAULT)} }).then(rs => rs.find(r => r.workflow_id === ${JSON.stringify(wfC.id)} && r.state === 'cancelled') ? 'ok' : null)`,
+      `window.nova.invoke('workflow_runs', { root: ${JSON.stringify(VAULT)} }).then(rs => rs.find(r => r.workflow_id === ${JSON.stringify(wfC.id)} && r.state === 'cancelled') ? 'ok' : null)`,
       30000,
       400,
     )

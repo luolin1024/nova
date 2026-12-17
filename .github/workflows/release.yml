@@ -112,7 +112,7 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app/src-tauri
+          workspaces: app/core
 
       - name: Cache electron / electron-builder binaries
         uses: actions/cache@v4
@@ -131,31 +131,26 @@ jobs:
           pnpm --dir app install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
 
-      # T-127 run98 实证：ubuntu 无 tauri v2 系统依赖 → cargo exit 101。按 tauri v2 prereqs 装
-      - name: Install Linux deps (Tauri webkit)
-        if: matrix.os == 'ubuntu-latest'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev
-
       # nova-core.exe 不入库（gitignored；本地走 QA 常驻缓存），CI 现编后喂给 vendor.mjs
       - name: Build nova-core sidecar
         run: cargo build --release --bin nova-core
-        working-directory: app/src-tauri
+        working-directory: app/core
 
       # desktop build 首段已链 app build（renderer dist），不必单独跑 app
       - name: Build desktop (renderer + main/preload + vendor)
         run: pnpm --dir desktop run build
         env:
           # cargo 产物名：非 win 平台无 .exe 后缀
-          NOVA_CORE_EXE: ${{ github.workspace }}/app/src-tauri/target/release/nova-core${{ matrix.os == 'windows-latest' && '.exe' || '' }}
+          NOVA_CORE_EXE: ${{ github.workspace }}/app/core/target/release/nova-core${{ matrix.os == 'windows-latest' && '.exe' || '' }}
 
       # 版本注入三面（T-143）：①desktop/package.json（壳/产物命名/latest.yml）②app/package.json
       # （设置-关于页 v{pkg.version}，SettingsDialog 直接 import——此前只注入①导致已发布版本
-      # 关于页恒显 0.1.0）③src-tauri/Cargo.toml + Cargo.lock（feishu 反馈载荷
+      # 关于页恒显 0.1.0）③core/Cargo.toml + Cargo.lock（feishu 反馈载荷
       # env!(CARGO_PKG_VERSION)，此前恒 0.1.0，反馈版本归因全错）
       - name: Inject version
         run: |
           node -e "const fs=require('fs');for(const f of ['desktop/package.json','app/package.json']){const p=JSON.parse(fs.readFileSync(f,'utf8'));p.version=process.env.VERSION;fs.writeFileSync(f,JSON.stringify(p,null,2)+'\n')}"
-          node -e "const fs=require('fs');const v=process.env.VERSION;let t=fs.readFileSync('app/src-tauri/Cargo.toml','utf8');t=t.replace(/^version = \"[^\"]+\"/m,'version = \"'+v+'\"');fs.writeFileSync('app/src-tauri/Cargo.toml',t);let l=fs.readFileSync('app/src-tauri/Cargo.lock','utf8');l=l.replace(/(name = \"nova-core-lib\"\r?\nversion = \")[^\"]+(\")/,'\$1'+v+'\$2');fs.writeFileSync('app/src-tauri/Cargo.lock',l)"
+          node -e "const fs=require('fs');const v=process.env.VERSION;let t=fs.readFileSync('app/core/Cargo.toml','utf8');t=t.replace(/^version = \"[^\"]+\"/m,'version = \"'+v+'\"');fs.writeFileSync('app/core/Cargo.toml',t);let l=fs.readFileSync('app/core/Cargo.lock','utf8');l=l.replace(/(name = \"nova-core-lib\"\r?\nversion = \")[^\"]+(\")/,'\$1'+v+'\$2');fs.writeFileSync('app/core/Cargo.lock',l)"
 
       # 打包不发布（--publish never）：electron-builder 的 GitHub publisher 在本仓四连不稳
       # （build.9/10 半截、build.19 僵死、v0.1.0 空壳），发布改由下一步 gh CLI 显式承载

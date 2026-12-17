@@ -4,7 +4,7 @@
  * （webdavSync 前置检查抛错即未配置，自动路径不弹错不打断，只留一行可见日志——S14 口径）。
  */
 
-import { backend, isTauri } from '../backend'
+import { backend, isDesktop } from '../backend'
 import { webdavSync } from './prodIo.ts'
 
 const PLUGIN_ID = 'webdav'
@@ -25,7 +25,7 @@ let running = false
 
 /** 编辑保存后调用（由 cloudIo 的落盘触发表带动）：防抖后自动同步一次 */
 export function scheduleWebdavAutoSync(root: string): void {
-  if (!isTauri) return
+  if (!isDesktop) return
   window.clearTimeout(timer)
   timer = window.setTimeout(() => {
     timer = 0

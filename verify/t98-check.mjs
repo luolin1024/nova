@@ -73,8 +73,8 @@ await new Promise(r => mockAi.listen(AI_PORT, '127.0.0.1', r))
 // AI 配置：指向回环 mock
 await win.evaluate(
   () =>
-    window.__TAURI_INTERNALS__.invoke('get_settings').then(s =>
-      window.__TAURI_INTERNALS__.invoke('set_settings', {
+    window.nova.invoke('get_settings').then(s =>
+      window.nova.invoke('set_settings', {
         settings: {
           ...s,
           ai_profiles: [
@@ -85,11 +85,11 @@ await win.evaluate(
       }),
     ),
 )
-const invokeArgs = (cmd, args) => win.evaluate(`() => window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args ?? {})})`)
+const invokeArgs = (cmd, args) => win.evaluate(`() => window.nova.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args ?? {})})`)
 console.log('[diag] settings readback ai_profiles =', await invokeArgs('get_settings').then(v => JSON.stringify(v?.ai_profiles ?? v).slice(0, 160)).catch(e => 'ERR ' + String(e).slice(0, 80)))
 const graphOpen = () => win.evaluate(() => document.querySelector('[aria-label="知识图谱"]') !== null)
 const emitAgent = payload => Promise.race([
-  win.evaluate(p => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'agent-task', payload: p }).catch(() => {}), payload),
+  win.evaluate(p => window.nova.invoke('plugin:event|emit', { event: 'agent-task', payload: p }).catch(() => {}), payload),
   sleep(5000).then(() => console.log('[warn] emit 超时')),
 ])
 

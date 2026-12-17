@@ -431,13 +431,13 @@ test('relayRuntime 装配 anthropic：模型元数据带协议，streamFn 可用
 
 // ---------- T-142 缺陷 B 回归：create_todo 的 note_path 全链路（丢参即红） ----------
 
-/** 真 chat() 链路打桩：__TAURI_INTERNALS__.invoke 收到的参数对象与壳 serializeRequest 处理的是同一个 */
-function tauriStub(handlers: (cmd: string, args: Record<string, unknown>) => unknown | Promise<unknown>) {
+/** 真 chat() 链路打桩：nova.invoke 收到的参数对象与壳 serializeRequest 处理的是同一个 */
+function ipcStub(handlers: (cmd: string, args: Record<string, unknown>) => unknown | Promise<unknown>) {
   const calls: { cmd: string; args: Record<string, unknown> }[] = []
   const g = globalThis as unknown as { window?: unknown }
   const prev = g.window
   g.window = {
-    __TAURI_INTERNALS__: {
+    nova: {
       invoke(cmd: string, args: Record<string, unknown>) {
         calls.push({ cmd, args: structuredClone(args) })
         return Promise.resolve(handlers(cmd, args))
@@ -445,7 +445,6 @@ function tauriStub(handlers: (cmd: string, args: Record<string, unknown>) => unk
       transformCallback() {
         return 0
       },
-      unregisterCallback() {},
     },
   }
   return {
@@ -474,7 +473,7 @@ const TODO_TOOL: ChatToolBridge = {
 
 test('缺陷 B 回归：create_todo 的 note_path 从模型工具调用直通 ai_create_todo_authed 参数（任意层丢参即红）', async () => {
   let relayRound = 0
-  const stub = tauriStub((cmd, args) => {
+  const stub = ipcStub((cmd, args) => {
     if (cmd === 'ai_chat_prepare_authed') {
       return { hits: [], notices: [], max_tool_rounds: 5, system_prompt: 'sys', user_content: '把待办加到 pages/指定文档.md 里', tools: [TODO_TOOL] }
     }

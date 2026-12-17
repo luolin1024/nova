@@ -100,7 +100,7 @@ test('s28 永久删除+回收站全链：真删、UI 不冻结、清空回收站
       const probe = (async () => {
         while (probing) {
           const t = Date.now()
-          await page.evaluate(`window.__TAURI_INTERNALS__.invoke('get_settings', {})`)
+          await page.evaluate(`window.nova.invoke('get_settings', {})`)
           samples.push(Date.now() - t)
           await sleep(150)
         }

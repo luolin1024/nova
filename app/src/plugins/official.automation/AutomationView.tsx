@@ -581,7 +581,7 @@ export function AutomationView({ root }: Props) {
   const [tick, setTick] = useState(0)
   // 病类 C（docs/error-handling.md）：列表拉取失败不再静默空白——逐项容错 + 失败标错可重试（FileTree 口径）
   const [listError, setListError] = useState<string[]>([])
-  // T-58 Webhook 调用面：桌面壳 loopback 端口（Tauri 壳 / 未就绪时 reject → 隐藏复制入口）
+  // T-58 Webhook 调用面：桌面壳 loopback 端口（未就绪时 reject → 隐藏复制入口）
   const [hookUrl, setHookUrl] = useState('')
   useEffect(() => {
     let alive = true

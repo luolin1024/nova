@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
-import { getCurrentWindow as tauriWindow } from '@tauri-apps/api/window'
-import { backend, isTauri } from '../lib/backend'
+import { getCurrentWindow, invoke, listen } from '../lib/ipc'
+import { backend, isDesktop } from '../lib/backend'
 import { isMac } from '../lib/platform.ts'
 import { closeSplit, cls, flush, installReadyUpdate, useStore } from '../lib/store'
 import { requestWindowClose } from '../lib/windowControls'
@@ -46,10 +44,10 @@ function WinButton({ label, danger, pressed, viewBox = '0 0 16 16', filled, disa
  * 最小化/最大化/关闭由系统红绿灯承担（原始按钮逻辑），整组不渲染这三键以免重复；Windows 保持
  * frame:false 自绘三键。关闭键走既有保存确认路径（requestWindowClose：flush → closeSplit），不得
  * 绕过防丢稿守卫——macOS 原生红绿灯的 close 由壳拦下转 nova://close-requested，同样走这条链。
- * 浏览器预览（非 Tauri）没有窗口可控制：整组不渲染。
+ * 浏览器预览没有窗口可控制：整组不渲染。
  */
 export function WindowChrome({ className, panel }: Props) {
-  const win = useMemo(() => (isTauri ? tauriWindow() : null), [])
+  const win = useMemo(() => (isDesktop ? getCurrentWindow() : null), [])
   const [maximized, setMaximized] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const { updateReady, updateInstalling } = useStore()
@@ -63,7 +61,7 @@ export function WindowChrome({ className, panel }: Props) {
       else unlisten = f
     })
     // 壳侧原生关窗（macOS 红绿灯等）：同一防丢稿链收口——先落盘再 approve，失败窗留在原地
-    // （横幅/轻提示由 flush / closeSplit 自给）。Tauri 构建不会收到此事件，订阅空挂。
+    // （横幅/轻提示由 flush / closeSplit 自给）。
     void listen('nova://close-requested', () => {
       void (async () => {
         try {

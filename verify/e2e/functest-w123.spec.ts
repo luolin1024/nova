@@ -37,7 +37,7 @@ const modeBtn = (label: string) => `document.querySelector('[aria-label="工作�
 const tabsSel = `document.querySelectorAll('[aria-label="主列标签"] [role="tab"]')`
 const tabOf = (label: string) => `[...document.querySelectorAll('[aria-label="主列标签"] [role="tab"]')].some(t => (t.textContent ?? '').trim() === '${label}')`
 const activeTabText = () => `(() => { const t = [...document.querySelectorAll('[aria-label="主列标签"] [role="tab"]')].find(t => t.getAttribute('aria-selected') === 'true'); return t ? (t.textContent ?? '').trim() : null })()`
-const invoke = (page: Page, expr: string) => page.evaluate(`window.__TAURI_INTERNALS__.invoke(...(${expr}))`)
+const invoke = (page: Page, expr: string) => page.evaluate(`window.nova.invoke(...(${expr}))`)
 
 /** 图谱画布真实点击：网格扫 pointermove 直到 canvas.title 悬停到目标节点，再 pointerdown/up 点击 */
 const clickCanvasNode = (label: string) => `(() => {
@@ -170,7 +170,7 @@ test('T2 AC3 图谱节点跳转/单实例/悬空重建 + AC5 查找按签隔离'
   try {
     await until(page, `!!document.querySelector('.ProseMirror')`, 60000, 500)
     await dismissConsent(page)
-    const ftsReady = await until<number>(page, `window.__TAURI_INTERNALS__.invoke('search', { root: ${JSON.stringify(VAULT)}, query: 'alpha' }).then(r => r.length >= 1 ? r.length : null)`, 60000, 1000)
+    const ftsReady = await until<number>(page, `window.nova.invoke('search', { root: ${JSON.stringify(VAULT)}, query: 'alpha' }).then(r => r.length >= 1 ? r.length : null)`, 60000, 1000)
     expect(Number(ftsReady), '索引就绪（alpha 命中文档）').toBeGreaterThanOrEqual(1)
 
     // ---- AC3：全局图谱开签 → 列表点节点 → 笔记签开且激活、图谱签自动关 ----
@@ -473,7 +473,7 @@ test('T4 AC8 任务回写（手动/AI/笔记勾选/源删）', async ({}, testIn
     expect(await until(page, `[...document.querySelectorAll('[aria-label="任务清单"] li')].some(li => li.textContent.includes('笔记勾选任务甲') && li.textContent.includes('待办来源'))`, 15000, 300), '笔记项聚合带来源胶囊').toBeTruthy()
     await page.evaluate(`(() => { const li = [...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('笔记勾选任务甲')); li.querySelector('input[type="checkbox"]').click() })()`)
     expect(await until(page, `[...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('笔记勾选任务甲'))?.querySelector('input[type="checkbox"]')?.checked`, 15000, 300), '笔记项勾选翻转').toBeTruthy()
-    const onDisk = await until<string>(page, `window.__TAURI_INTERNALS__.invoke('read_note', { root: ${JSON.stringify(VAULT)}, path: 'pages/待办来源.md' }).then(r => (r.content ?? '').includes('- [x] 笔记勾选任务甲') ? 'flipped' : null)`, 15000, 400)
+    const onDisk = await until<string>(page, `window.nova.invoke('read_note', { root: ${JSON.stringify(VAULT)}, path: 'pages/待办来源.md' }).then(r => (r.content ?? '').includes('- [x] 笔记勾选任务甲') ? 'flipped' : null)`, 15000, 400)
     expect(onDisk, '来源 .md 勾选框翻转为 [x]').toBe('flipped')
     await shotF(page, 'ac8-note-writeback')
 
@@ -536,7 +536,7 @@ test('T4 AC8 任务回写（手动/AI/笔记勾选/源删）', async ({}, testIn
     // ④ 正常笔记勾选回归：直判存在 → 原读盘翻转链不受影响（取消勾选 → 回写 [ ]，再勾回）
     await page.evaluate(`(() => { const li = [...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('笔记勾选任务甲')); li.querySelector('input[type="checkbox"]').click() })()`)
     expect(await until(page, `[...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('笔记勾选任务甲'))?.querySelector('input[type="checkbox"]')?.checked === false`, 15000, 300), '取消勾选走原链（未误判孤儿）').toBeTruthy()
-    const unflipped = await until<string>(page, `window.__TAURI_INTERNALS__.invoke('read_note', { root: ${JSON.stringify(VAULT)}, path: 'pages/待办来源.md' }).then(r => (r.content ?? '').includes('- [ ] 笔记勾选任务甲') ? 'ok' : null)`, 15000, 400)
+    const unflipped = await until<string>(page, `window.nova.invoke('read_note', { root: ${JSON.stringify(VAULT)}, path: 'pages/待办来源.md' }).then(r => (r.content ?? '').includes('- [ ] 笔记勾选任务甲') ? 'ok' : null)`, 15000, 400)
     expect(unflipped, '取消勾选回写 .md 为 [ ]').toBe('ok')
     await page.evaluate(`(() => { const li = [...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('笔记勾选任务甲')); li.querySelector('input[type="checkbox"]').click() })()`)
     expect(await until(page, `[...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('笔记勾选任务甲'))?.querySelector('input[type="checkbox"]')?.checked`, 15000, 300), '重新勾选翻转').toBeTruthy()
@@ -555,7 +555,7 @@ test('T4 AC8 任务回写（手动/AI/笔记勾选/源删）', async ({}, testIn
     await page.evaluate(`${modeBtn('任务清单')}.click()`)
     const TODAY_EXPR = `(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') })()`
     expect(await until(page, `(() => { const today = ${TODAY_EXPR}; return [...document.querySelectorAll('[aria-label="任务清单"] li')].some(li => li.textContent.includes('AI 来源待办乙') && li.textContent.includes(today)) ? 'ok' : null })()`, 15000, 300), 'AI 项入列并绑定当日日志（来源胶囊=今天）').toBe('ok')
-    const journalCheck = await until<string>(page, `window.__TAURI_INTERNALS__.invoke('read_note', { root: ${JSON.stringify(VAULT)}, path: 'journal/' + (${TODAY_EXPR}) + '.md' }).then(r => (r.content ?? '').includes('- [ ] AI 来源待办乙') ? 'ok' : null).catch(e => 'ERR:' + String(e).slice(0, 120))`, 15000, 400)
+    const journalCheck = await until<string>(page, `window.nova.invoke('read_note', { root: ${JSON.stringify(VAULT)}, path: 'journal/' + (${TODAY_EXPR}) + '.md' }).then(r => (r.content ?? '').includes('- [ ] AI 来源待办乙') ? 'ok' : null).catch(e => 'ERR:' + String(e).slice(0, 120))`, 15000, 400)
     expect(journalCheck, '当日日志物理出现 `- [ ]` 任务行').toBe('ok')
     await page.evaluate(`(() => { const li = [...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('AI 来源待办乙')); li.querySelector('input[type="checkbox"]').click() })()`)
     expect(await until(page, `[...document.querySelectorAll('[aria-label="任务清单"] li')].find(l => l.textContent.includes('AI 来源待办乙'))?.querySelector('input[type="checkbox"]')?.checked`, 15000, 300), 'AI 项勾选翻转（回写当日日志 .md）').toBeTruthy()
@@ -629,7 +629,7 @@ test('T5 AC7 Anthropic 双头鉴权/失败卡 + 研究缺 Key 卡 + AC13 深链�
     await page.evaluate(setInput('input[aria-label="模型名"]', 'gw-model'))
     await page.evaluate(`[...document.querySelectorAll('[role="dialog"] button')].find(b => (b.textContent ?? '').trim() === '保存')?.click()`)
     await sleep(1200)
-    const st = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_status', { root: ${JSON.stringify(VAULT)} })`)) as { configured: boolean }
+    const st = (await page.evaluate(`window.nova.invoke('ai_status', { root: ${JSON.stringify(VAULT)} })`)) as { configured: boolean }
     expect(st.configured, '保存后模型服务已配置').toBeTruthy()
     await closeSettings(page)
 

@@ -56,11 +56,11 @@ test('强杀后重启：文档/会话历史恢复，research 清扫可重执行'
     }
     expect(chatted, 'A 实例对话完成且回复可见').toBeTruthy()
     // research 在途
-    await pageA.evaluate(`window.__TAURI_INTERNALS__.invoke('research_set_config', { patch: { tavily_key: 'sk-e2e-smoke' } }).then(() => true)`)
+    await pageA.evaluate(`window.nova.invoke('research_set_config', { patch: { tavily_key: 'sk-e2e-smoke' } }).then(() => true)`)
     await pageA.evaluate(`window.dispatchEvent(new Event('nova:ai-config-changed')); true`)
     await typeInDock(pageA, '/knowledge-research 调研重启恢复机制')
     await clickButton(pageA, '发送')
-    const inFlight = await until(pageA, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => ['pending', 'running', 'waiting_confirmation'].includes(r[0]?.state) ? 'ok' : null)`, 30000, 400)
+    const inFlight = await until(pageA, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => ['pending', 'running', 'waiting_confirmation'].includes(r[0]?.state) ? 'ok' : null)`, 30000, 400)
     expect(inFlight, 'research 任务在途').toBe('ok')
   } catch (e) {
     await attachOnFailure(pageA, testInfo)
@@ -100,7 +100,7 @@ test('强杀后重启：文档/会话历史恢复，research 清扫可重执行'
     expect(history, '重启后 AI 会话历史可见').toBe('ok')
     await shot(pageB, 's8-restart-history')
     // research 清扫 failed(interrupted) + 重新执行入口
-    const swept = await until(pageB, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'failed' && r[0]?.interrupted === true ? 'ok' : null)`, 30000, 400)
+    const swept = await until(pageB, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'failed' && r[0]?.interrupted === true ? 'ok' : null)`, 30000, 400)
     expect(swept, '在途任务被清扫为 failed(interrupted)').toBe('ok')
     const btn = await until(pageB, `(() => {
       const b = [...document.querySelectorAll('aside button')].find(b => (b.textContent ?? '').trim() === '重新执行')
@@ -108,10 +108,10 @@ test('强杀后重启：文档/会话历史恢复，research 清扫可重执行'
     })()`, 15000, 300)
     expect(btn, '重新执行入口可点').toBe('clickable')
     await clickButton(pageB, '重新执行')
-    const reran = await until(pageB, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => ['pending', 'running', 'waiting_confirmation'].includes(r[0]?.state) ? 'ok' : null)`, 30000, 400)
+    const reran = await until(pageB, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => ['pending', 'running', 'waiting_confirmation'].includes(r[0]?.state) ? 'ok' : null)`, 30000, 400)
     expect(reran, '重新执行拉起任务').toBe('ok')
-    const t = JSON.parse((await pageB.evaluate(`window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r[0]))`)) ?? 'null')
-    if (t?.id) await pageB.evaluate(`window.__TAURI_INTERNALS__.invoke('research_cancel', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(t.id)} }).then(() => true)`)
+    const t = JSON.parse((await pageB.evaluate(`window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r[0]))`)) ?? 'null')
+    if (t?.id) await pageB.evaluate(`window.nova.invoke('research_cancel', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(t.id)} }).then(() => true)`)
     await shot(pageB, 's8-rerun')
   } catch (e) {
     await attachOnFailure(pageB, testInfo)

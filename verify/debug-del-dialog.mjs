@@ -32,8 +32,8 @@ await sleep(3000)
 
 // 配置：永久删除 + 关二次确认（弹窗路径=永久+关确认组合；为复现改为开确认弹 DeleteDialog）
 await win.evaluate(() =>
-  window.__TAURI_INTERNALS__.invoke('get_settings').then((s) =>
-    window.__TAURI_INTERNALS__.invoke('set_settings', { settings: { ...s, delete_mode: 'permanent', delete_confirm: true } }),
+  window.nova.invoke('get_settings').then((s) =>
+    window.nova.invoke('set_settings', { settings: { ...s, delete_mode: 'permanent', delete_confirm: true } }),
   ),
 )
 await sleep(600)

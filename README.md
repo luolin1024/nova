@@ -87,7 +87,7 @@ pnpm build && pnpm start   # 稳定快照（构建 main/preload + app/dist，无
 Rust 核心（sidecar）：
 
 ```bash
-cd app/src-tauri && cargo build --bin nova-core
+cd app/core && cargo build --bin nova-core
 ```
 
 检查基线（改完代码必跑）：
@@ -95,19 +95,19 @@ cd app/src-tauri && cargo build --bin nova-core
 ```bash
 cd app && pnpm exec tsc --noEmit
 cd app && node --test src/**/*.test.ts          # 前端单测（node --test）
-cd app/src-tauri && cargo test                  # 后端单测
+cd app/core && cargo test                  # 后端单测
 ```
 
 当前基线（2026-12-10）：tsc 双端 0 错、node --test 425、cargo 457/0/8（8 ignored）、desktop 13/13、Playwright E2E 全绿。
 
 ## 🏗 架构
 
-> Electron 单壳 + `nova-core` Rust sidecar：前端零拷贝复用，核心逻辑与 450+ 单测原样保留。方案与容量合同见 [`REBUILD-PLAN.md`](REBUILD-PLAN.md)。
+> Electron 单壳 + `nova-core` Rust sidecar：前端零拷贝复用，核心逻辑与 450+ 单测原样保留。架构与容量合同见 [`技术架构.md`](技术架构.md)。
 
 | 工程 | 说明 |
 | --- | --- |
 | [`desktop/`](desktop/README.md) | **桌面客户端（主线，迭代在此）**：Electron + React 19 + TypeScript + Vite + Tailwind v4 + Milkdown Crepe；Rust 核心（SQLite/FTS/双链/图谱/AI relay）以 `nova-core` sidecar 进程复用 |
-| [`app/`](app/README.md) | 前端单一源 + Rust 核心 workspace（`src/` 被 desktop 复用；`src-tauri/` 为 nova-core workspace） |
+| [`app/`](app/README.md) | 前端单一源 + Rust 核心 workspace（`src/` 被 desktop 复用；`core/` 为 nova-core workspace） |
 
 <details>
 <summary>目录结构</summary>
@@ -116,10 +116,10 @@ cd app/src-tauri && cargo test                  # 后端单测
 nova/
 ├── desktop/                    # 桌面客户端（主线，Electron 壳）
 │   ├── src/main/               # 壳服务：窗口 / nova-core sidecar 生命周期 / WebContentsView / 更新
-│   └── src/preload/            # 兼容桥（前端零改复用 app/src）
+│   └── src/preload/            # preload 桥（主世界 IPC 面 → nova-core sidecar）
 ├── app/                        # 前端源 + Rust 核心
 │   ├── src/                    # 前端（组件 / 纯 TS 逻辑 / 同步引擎 / 样式）
-│   └── src-tauri/              # nova-core sidecar workspace（vault / index / search / graph / ai / …）
+│   └── core/              # nova-core sidecar workspace（vault / index / search / graph / ai / …）
 ├── docs/                       # 截图与发布说明
 ├── verify/                     # 验证脚本(CDP 冒烟、E2E、基准)
 ├── CONTEXT.md                  # 领域词汇表(术语语义的唯一来源)
@@ -159,8 +159,8 @@ nova/
 ## 📌 当前状态（2026-12-10）
 
 - 架构迁移三阶段全部完成：Electron 单壳 + Rust sidecar，**嵌入式浏览器与网页划线收藏已可用**。
-- 测试金字塔全绿：node 425 / cargo 457/0/8（8 ignored）/ desktop 13/13 / Playwright E2E 全绿。
-- 详细进度、决策与在途工作见 [`HANDOFF.md`](HANDOFF.md)。
+- 测试金字塔全绿：app node 602 / cargo unit 578/0/8（8 ignored）/ desktop node 51/51 / Playwright E2E 全绿。
+- 详细进度与在途工作见 [`TASKS.md`](TASKS.md)（全仓待办唯一台账）。
 
 ## 🤝 参与共建
 

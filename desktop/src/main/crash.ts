@@ -3,9 +3,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /**
- * 崩溃捕获全链（阶段 3）：Tauri 壳 crash.rs 语义的 Electron 对等实现。
+ * 崩溃捕获全链（阶段 3）：
  * - crashReporter（进程级）：渲染/主进程真崩溃的 minidump 落 `$NOVA_HOME/logs/crashdumps/`
- *   （Tauri 2.13 无 WebView 崩溃枚举、crashpad 恒空的上游缺口，在 Electron 侧补齐）。
+ *   （WebView 崩溃枚举缺口在 Electron 侧补齐）。
  * - 前端全局错误（B4）：renderer main.tsx 的 unhandledrejection 链 → invoke('log_crash') →
  *   本模块按 crash.rs 行格式落盘：`UTC时间\t<kind>\t<code>\t<detail>`，一条 crash 一行，
  *   detail 换行转义成字面 `\n`；业务日志同步留 `ERROR crash:` 痕（同文件目录 nova.<date>.log）。
@@ -36,7 +36,7 @@ export function logCrash(kind: string, code: string, message: string, stack: str
   record('js_error', code, detail)
 }
 
-/** 正常退出留痕（Tauri RunEvent::ExitRequested 的 user_exit 对等） */
+/** 正常退出留痕（exit / user_exit） */
 export function recordExit(): void {
   record('exit', 'user_exit', '用户关闭（全部窗口退出）')
 }

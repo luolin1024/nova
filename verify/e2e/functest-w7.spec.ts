@@ -564,7 +564,7 @@ test('W7-M 双遗留渠道灰显 + 水位幂等（同 id 重发不重复转录�
   const { server: aiSrv } = await startMockAI(AI_PORT, { chatAnswers: ['回答一', '回答二', '回答三'], streamDelay: 5 })
   const feishu = await fakeFeishu()
   const port1 = await freePort(9460)
-  const app = await launchApp(port1, home, userdata, { NOVA_CORE_CMD: path.join(ROOT, 'app', 'src-tauri', 'target', 'debug', 'nova-core.exe'), NOVA_MSG_FEISHU_API: feishu.api, NOVA_MSG_FEISHU_WS: feishu.base })
+  const app = await launchApp(port1, home, userdata, { NOVA_CORE_CMD: path.join(ROOT, 'app', 'core', 'target', 'debug', 'nova-core.exe'), NOVA_MSG_FEISHU_API: feishu.api, NOVA_MSG_FEISHU_WS: feishu.base })
   const page = app.page
   const archiveFile = path.join(vault, '消息', '飞书机器人-ou_e2e.md')
   try {
@@ -628,7 +628,7 @@ test('W7-M 双遗留渠道灰显 + 水位幂等（同 id 重发不重复转录�
     fs.rmSync(path.join(vault, '.nova'), { recursive: true, force: true })
     const beforeRebuild = md
     const port2 = await freePort(9460)
-    const app2 = await launchApp(port2, home, userdata, { NOVA_CORE_CMD: path.join(ROOT, 'app', 'src-tauri', 'target', 'debug', 'nova-core.exe'), NOVA_MSG_FEISHU_API: feishu.api, NOVA_MSG_FEISHU_WS: feishu.base })
+    const app2 = await launchApp(port2, home, userdata, { NOVA_CORE_CMD: path.join(ROOT, 'app', 'core', 'target', 'debug', 'nova-core.exe'), NOVA_MSG_FEISHU_API: feishu.api, NOVA_MSG_FEISHU_WS: feishu.base })
     const page2 = app2.page
     try {
       await until(page2, `!!document.querySelector('.ProseMirror')`, 60000, 500)

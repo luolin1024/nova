@@ -42,7 +42,7 @@ test('触发词匹配（W2）：命中任一触发词即真，不分大小写，
 
 test('内置研究技能（W2）：随包 SKILL.md 的触发词就是「研究/调研类问题」的现役口径，假端点转交靠它', () => {
   const md = fs.readFileSync(
-    fileURLToPath(new URL(`../../src-tauri/resources/skills/${RESEARCH_SKILL_ID}/SKILL.md`, import.meta.url)),
+    fileURLToPath(new URL(`../../core/resources/skills/${RESEARCH_SKILL_ID}/SKILL.md`, import.meta.url)),
     'utf8',
   )
   const frontmatter = md.split('---')[1] ?? ''

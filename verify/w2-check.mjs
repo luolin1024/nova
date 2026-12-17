@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'
 import http from 'node:http'
 
 const ROOT = 'D:/Projects/2070/navo'
-// 铁律：负责人 dev 实例跑的是 app/src-tauri/target 下的 exe，默认目标一律用隔离构建目录（CARGO_TARGET_DIR=D:/navo-target-qa）
+// 铁律：负责人 dev 实例跑的是 app/core/target 下的 exe，默认目标一律用隔离构建目录（CARGO_TARGET_DIR=D:/navo-target-qa）
 const EXE = process.env.NOVA_W2_EXE ?? 'D:/navo-target-qa/debug/app.exe'
 const RUN = `${ROOT}/verify/run-review/w2`
 const PORT = 9352
@@ -200,7 +200,7 @@ const ask = async (ws, question, button = '发送') => {
   })()`)
   await clickButton(ws, button)
 }
-const researchList = ws => evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r))`)
+const researchList = ws => evalJs(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r))`)
 
 try {
   const opened = await until(ws, `!!document.querySelector('.ProseMirror')`, 60000)
@@ -216,7 +216,7 @@ try {
   record('skill-dropdown-removed', dropdownGone === true, { dropdownGone })
 
   // ---------- 1. 六技能自动装进用户目录并启用（启动缺失即复制） ----------
-  const listed = JSON.parse((await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('skills_list', {}).then(r => JSON.stringify(r))`)) ?? '{}')
+  const listed = JSON.parse((await evalJs(ws, `window.nova.invoke('skills_list', {}).then(r => JSON.stringify(r))`)) ?? '{}')
   const ids = (listed.skills ?? []).map(s => s.id).sort()
   const expectIds = ['knowledge-link', 'knowledge-organize', 'knowledge-research', 'knowledge-review', 'knowledge-summary', 'knowledge-writing']
   record('builtin-six-installed-enabled', ids.join() === expectIds.join() && (listed.errors ?? []).length === 0 && listed.skills.every(s => s.enabled && s.version === '1.0.0' && s.origin === 'builtin'), { ids, errors: listed.errors, sample: listed.skills.map(s => [s.id, s.enabled, s.version, s.origin]) })
@@ -272,7 +272,7 @@ try {
   record('no-skill-no-template', plainOk && !plain.system.includes('不改动原文') && !plain.system.includes('只作为回复展示') && plain.system.includes('不要输出 [[双链]] 语法'), { sys: plain.system.slice(0, 80) })
 
   // ---------- 5. /knowledge-research 唤起即入研究模式，发送转入 W1 流程 ----------
-  await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_set_config', { patch: { tavily_key: 'sk-w2-smoke' } }).then(r => JSON.stringify(r))`)
+  await evalJs(ws, `window.nova.invoke('research_set_config', { patch: { tavily_key: 'sk-w2-smoke' } }).then(r => JSON.stringify(r))`)
   await evalJs(ws, `window.dispatchEvent(new Event('nova:ai-config-changed')); true`)
   const researchReady = await until(ws, `(() => {
     const sw = [...document.querySelectorAll('aside button[role="switch"]')].find(b => b.textContent.trim() === '研究')
@@ -287,17 +287,17 @@ try {
   })()`, 10000, 300)
   record('research-skill-enters-research-mode', researchUi === true, {})
   await ask(ws, '本地优先知识库的增量索引与双链机制，外部资料怎么看？', '开始研究')
-  const task1 = await until(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r[0] ?? null))`, 15000, 400)
+  const task1 = await until(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r[0] ?? null))`, 15000, 400)
   const t1 = JSON.parse(task1 ?? 'null')
   record('research-skill-routes-to-w1-task', !!t1 && t1.provider === 'tavily', t1 && { id: t1.id, state: t1.state })
-  const waiting1 = await until(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'waiting_confirmation')`, 120000, 800)
+  const waiting1 = await until(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'waiting_confirmation')`, 120000, 800)
   record('w1-orchestration-breakdown-ran', waiting1 === true, {})
   await shot(ws, '03-research-routed')
 
   // ---------- 6. 触发词转交：不选技能时「调研…」自动进研究流程；普通问题不误入 ----------
   // 先收尾任务 1：Rust 单实例把 waiting_confirmation 也算进行中（w1 单实例口径），取消后才能测转交
-  await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_cancel', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(t1?.id)} }).then(() => true)`)
-  await until(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'cancelled')`, 15000, 400)
+  await evalJs(ws, `window.nova.invoke('research_cancel', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(t1?.id)} }).then(() => true)`)
+  await until(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'cancelled')`, 15000, 400)
   const countTasks = async () => JSON.parse((await researchList(ws)) ?? '[]').length
   const n1 = await countTasks()
   await ask(ws, '帮我调研一下双链笔记工具的现状')
@@ -311,20 +311,20 @@ try {
   record('non-research-question-not-hijacked', n4 === n3, { n3, n4 })
 
   // ---------- 7. 内置技能管理口径：不可卸载、可停用（选择器列表随挂载刷新，这里断言后端状态） ----------
-  const uninstallErr = await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('skills_uninstall', { id: 'knowledge-summary' }).then(() => 'NO_ERROR').catch(e => String(e))`)
+  const uninstallErr = await evalJs(ws, `window.nova.invoke('skills_uninstall', { id: 'knowledge-summary' }).then(() => 'NO_ERROR').catch(e => String(e))`)
   record('builtin-uninstall-refused', !!uninstallErr && uninstallErr.includes('不可卸载'), { uninstallErr })
-  await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('skills_set_enabled', { id: 'knowledge-summary', enabled: false }).then(() => true)`)
-  const disabled = await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('skills_list', {}).then(r => JSON.stringify(r.skills.find(s => s.id === 'knowledge-summary')?.enabled))`)
+  await evalJs(ws, `window.nova.invoke('skills_set_enabled', { id: 'knowledge-summary', enabled: false }).then(() => true)`)
+  const disabled = await evalJs(ws, `window.nova.invoke('skills_list', {}).then(r => JSON.stringify(r.skills.find(s => s.id === 'knowledge-summary')?.enabled))`)
   record('builtin-can-be-disabled', disabled === 'false', { disabled })
-  await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('skills_set_enabled', { id: 'knowledge-summary', enabled: true }).then(() => true)`)
-  const reEnabled = await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('skills_list', {}).then(r => JSON.stringify(r.skills.find(s => s.id === 'knowledge-summary')?.enabled))`)
+  await evalJs(ws, `window.nova.invoke('skills_set_enabled', { id: 'knowledge-summary', enabled: true }).then(() => true)`)
+  const reEnabled = await evalJs(ws, `window.nova.invoke('skills_list', {}).then(r => JSON.stringify(r.skills.find(s => s.id === 'knowledge-summary')?.enabled))`)
   record('builtin-re-enabled', reEnabled === 'true', { reEnabled })
   await shot(ws, '04-management')
 } catch (e) {
   record('crashed', false, String(e))
 } finally {
   try {
-    await evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_set_config', { patch: { clear_tavily_key: true, clear_brave_key: true } }).then(() => true)`, 10000)
+    await evalJs(ws, `window.nova.invoke('research_set_config', { patch: { clear_tavily_key: true, clear_brave_key: true } }).then(() => true)`, 10000)
   } catch {}
   try { spawn('taskkill', ['/F', '/PID', String(child.pid)], { stdio: 'ignore' }) } catch {}
   await sleep(4000)

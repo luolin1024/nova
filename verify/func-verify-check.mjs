@@ -58,7 +58,7 @@ await win.addInitScript(() => {
   const g = window
   g.__fvCalls = []
   const t = setInterval(() => {
-    const I = g.__TAURI_INTERNALS__
+    const I = g.nova
     if (I && !I.__fvWrapped) {
       I.__fvWrapped = true
       const orig = I.invoke.bind(I)
@@ -129,7 +129,7 @@ try {
   await shot(win, 'feedback-github-tab')
   report('2d GitHub Issue 预填链接带类型+描述+环境', prefillOK, url.slice(0, 140) || '(未取到 URL)')
   // 出口方式如实记录（缺省 browser=应用内标签；system 才走 openExternal——见 2e）
-  const sysExpect = await win.evaluate(() => window.__TAURI_INTERNALS__.invoke('get_settings').then((s) => s.open_links_in))
+  const sysExpect = await win.evaluate(() => window.nova.invoke('get_settings').then((s) => s.open_links_in))
   console.log(`  [记录] 缺省 open_links_in=${sysExpect} → 出口=${url ? '应用内网页标签' : '未知'}（非 openExternal）`)
   await win.getByRole('button', { name: '知识库' }).click({ timeout: 10_000 }).catch(() => {})
   await sleep(600)
@@ -213,7 +213,7 @@ try {
 
   // ================= 面 1：Agent 派活全链（配置 QA 档案 + open_links_in=system 后实跑） =================
   await win.evaluate(async () => {
-    const I = window.__TAURI_INTERNALS__
+    const I = window.nova
     const s = await I.invoke('get_settings')
     await I.invoke('set_settings', {
       settings: {
@@ -359,8 +359,8 @@ try {
   const setCfg = async (mode, confirm) => {
     await win.evaluate(
       ([mo, co]) =>
-        window.__TAURI_INTERNALS__.invoke('get_settings').then((s) =>
-          window.__TAURI_INTERNALS__.invoke('set_settings', { settings: { ...s, delete_mode: mo, delete_confirm: co } }),
+        window.nova.invoke('get_settings').then((s) =>
+          window.nova.invoke('set_settings', { settings: { ...s, delete_mode: mo, delete_confirm: co } }),
         ),
       [mode, confirm],
     )

@@ -14,7 +14,7 @@ const AI_PORT_B = 18616
 const AI_PORT_C = 18617
 
 const messagesOf = (page: import('@playwright/test').Page, vault: string) =>
-  page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(vault)}, conversationId: 1 })`)
+  page.evaluate(`window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(vault)}, conversationId: 1 })`)
 
 /** 坞里可见的 aside（专注浮层开着时有两个 aside，浮层那个才可见） */
 const visibleAside = `(() => [...document.querySelectorAll('aside[aria-label="AI 坞"]')].find(a => a.offsetParent !== null) ?? null)()`
@@ -141,7 +141,7 @@ test('s15b 三命令语义：/fork（同名技能冲突走内置）、/compact �
     await clickButton(page, '发送')
     const round1 = await until(page, roundDone('这是默认回答'), 90000, 500)
     expect(round1, '第一轮完成（含落库）').toBe('ok')
-    const convos1 = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(l => l.length)`)) as number
+    const convos1 = (await page.evaluate(`window.nova.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(l => l.length)`)) as number
     expect(convos1).toBe(1)
 
     // 运行中 /fork：拦截（PRD §5）
@@ -164,12 +164,12 @@ test('s15b 三命令语义：/fork（同名技能冲突走内置）、/compact �
       return head?.textContent.includes('·Fork') ? 'ok' : null
     })()`, 15000, 400)
     expect(forked, '/fork 后自动切到带 Fork 标记的新会话').toBe('ok')
-    const convos2 = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(l => l.length)`)) as number
+    const convos2 = (await page.evaluate(`window.nova.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(l => l.length)`)) as number
     expect(convos2).toBe(2)
-    const list = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(l => l.map(c => c.title))`)) as string[]
+    const list = (await page.evaluate(`window.nova.invoke('ai_conversations_authed', { root: ${JSON.stringify(VAULT)} }).then(l => l.map(c => c.title))`)) as string[]
     expect(list.some(t => t.includes('·Fork')), '新会话列表项带 Fork 标记').toBeTruthy()
-    const forkMsgs = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.length)`)) as number
-    const origMsgs = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 1 }).then(l => l.length)`)) as number
+    const forkMsgs = (await page.evaluate(`window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.length)`)) as number
+    const origMsgs = (await page.evaluate(`window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 1 }).then(l => l.length)`)) as number
     expect(forkMsgs).toBe(origMsgs, '克隆消息数一致')
     expect(origMsgs, '原会话消息数不变').toBeGreaterThan(0)
     // 同名技能未被命中（没有技能 chip，也没有【FORK_SKILL】注入的请求）
@@ -190,7 +190,7 @@ test('s15b 三命令语义：/fork（同名技能冲突走内置）、/compact �
       return (${visibleAside}?.querySelector('[aria-label="压缩摘要"]')?.textContent ?? '').includes('压缩摘要：此前讨论了增量索引') ? 'ok' : null
     })()`, 60000, 500)
     expect(compacted, '摘要卡插入会话流').toBe('ok')
-    const roles = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.map(r => r.role))`)) as string[]
+    const roles = (await page.evaluate(`window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.map(r => r.role))`)) as string[]
     expect(roles, 'summary 行落库，原消息全保留').toEqual(['user', 'assistant', 'user', 'assistant', 'summary'])
     // 后续提问：装配只含摘要 + 摘要后消息（被压缩原文不进 prompt）
     await typeInDock(page, '问三：那分词呢')
@@ -208,22 +208,22 @@ test('s15b 三命令语义：/fork（同名技能冲突走内置）、/compact �
     await shot(page, 's15b-compact')
 
     // /btw：浮层问答不落库；收进会话落库为旁注轮（可删）（AC s15.7 / 补充节 3）
-    const beforeBtw = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.length)`)) as number
+    const beforeBtw = (await page.evaluate(`window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.length)`)) as number
     await typeInDock(page, '/btw 旁注问题：什么是反链')
     await page.evaluate(`document.querySelector('aside textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`)
     const btwCard = await until(page, `((${visibleAside}?.querySelector('[aria-label="旁注快问"]')?.textContent ?? '')).includes('旁注回答：索引是检索的地基') ? 'ok' : null`, 90000, 500)
     expect(btwCard, '旁注卡片出现且回答可见').toBe('ok')
-    const afterBtw = (await page.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.length)`)) as number
+    const afterBtw = (await page.evaluate(`window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.length)`)) as number
     expect(afterBtw).toBe(beforeBtw, '旁注回答零落库')
     // 收进会话：落库为带徽标的独立轮
     await page.evaluate(`(${visibleAside}?.querySelector('[aria-label="旁注快问"]')?.querySelector('button') ? null : null, [...(${visibleAside}?.querySelectorAll('[aria-label="旁注快问"] button') ?? [])].find(b => (b.textContent ?? '').trim() === '收进会话')?.click())`)
-    const kept = await until(page, `window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.length).then(n => n === ${beforeBtw} + 2 ? 'ok' : null)`, 20000, 400)
+    const kept = await until(page, `window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.length).then(n => n === ${beforeBtw} + 2 ? 'ok' : null)`, 20000, 400)
     expect(kept, '收进会话落两条消息').toBe('ok')
     const btwBadge = await until(page, `(${visibleAside}?.innerText ?? '').includes('旁注') && (${visibleAside}?.innerText ?? '').includes('收进的旁注问答') ? 'ok' : null`, 10000, 300)
     expect(btwBadge, '旁注徽标可见').toBe('ok')
     // 删除旁注轮：库里删一条（第一条问句），徽标轮可删
     await page.evaluate(`[...(${visibleAside}?.querySelectorAll('button[aria-label="删除旁注"]') ?? [])][0]?.click()`)
-    const deleted = await until(page, `window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.length).then(n => n === ${beforeBtw} + 1 ? 'ok' : null)`, 15000, 400)
+    const deleted = await until(page, `window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 2 }).then(l => l.length).then(n => n === ${beforeBtw} + 1 ? 'ok' : null)`, 15000, 400)
     expect(deleted, '旁注轮可删（落库行同步删除）').toBe('ok')
     await shot(page, 's15b-btw')
 
@@ -324,7 +324,7 @@ test('s15c 坞+浮层共享会话流（分叉修复）+ role=cli 历史消息降
       if (!legacyShown) {
         console.log('[s15c-diag] list:', await pageC.evaluate(`[...document.querySelectorAll('aside[aria-label="会话列表"] button')].map(b => (b.textContent ?? '').trim())`))
         console.log('[s15c-diag] pane:', await pageC.evaluate(`[...document.querySelectorAll('section[aria-label="会话"]')].find(s => s.offsetParent !== null)?.innerText.slice(0, 260)`))
-        console.log('[s15c-diag] db:', await pageC.evaluate(`window.__TAURI_INTERNALS__.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 1 }).then(l => JSON.stringify(l.map(m => ({ r: m.role, c: m.content.slice(0, 18) }))))`))
+        console.log('[s15c-diag] db:', await pageC.evaluate(`window.nova.invoke('ai_messages_authed', { root: ${JSON.stringify(VAULT)}, conversationId: 1 }).then(l => JSON.stringify(l.map(m => ({ r: m.role, c: m.content.slice(0, 18) }))))`))
       }
       expect(legacyShown, 'role=cli 历史轮正文可见（不崩）').toBe('ok')
       expect(await pageC.evaluate(`!document.querySelector('[aria-label="CLI 注入"]') && ![...document.querySelectorAll('section[aria-label="会话"]')].find(s => s.offsetParent !== null)?.innerText.includes('单次 claude Run 注入')`), '无 CLI 徽标（降级为普通文本轮）').toBeTruthy()

@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import { spawn, execFileSync } from 'node:child_process'
 
 const ROOT = 'D:/Projects/2070/navo'
-const EXE = `${ROOT}/app/src-tauri/target/debug/app.exe`
+const EXE = `${ROOT}/app/core/target/debug/app.exe`
 const SERVER_EXE = `${ROOT}/server/target/debug/navo-server.exe`
 const RUN = `${ROOT}/verify/run-review/ent`
 const SERVER_PORT = 8787
@@ -168,7 +168,7 @@ try {
   // ---------- 态二：登录有数据（PRD 验收 2，真登录真拉取） ----------
   const reg = await fetch(`http://127.0.0.1:${SERVER_PORT}/v1/auth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) })
   record('s2-account-registered', reg.ok || reg.status === 409, { status: reg.status })
-  const login = await evalJs(app.ws, `window.__TAURI_INTERNALS__.invoke('account_login', { email: ${JSON.stringify(EMAIL)}, password: ${JSON.stringify(PASSWORD)} }).then(() => 'ok').catch(e => String(e))`)
+  const login = await evalJs(app.ws, `window.nova.invoke('account_login', { email: ${JSON.stringify(EMAIL)}, password: ${JSON.stringify(PASSWORD)} }).then(() => 'ok').catch(e => String(e))`)
   record('s2-login-ok', login === 'ok', { login })
   await closeSettings(app.ws)
   record('s2b-account-group-reopened', (await openSettingsAccount(app.ws)) === true, {})
@@ -191,7 +191,7 @@ try {
   await sleep(1200) // 拉取必然失败（连接拒绝），留出 setEnt(null) 落定窗口
   const s3rows = JSON.parse(s3ok ? (await entRows(app.ws)) ?? '[]' : '[]')
   record('s3-offline-rows-all-dash', s3rows.length === 3 && s3rows.every(v => v === '--'), { rows: s3rows })
-  const s3state = await evalJs(app.ws, `window.__TAURI_INTERNALS__.invoke('account_get_state').then(s => s.state).catch(() => 'ERR')`)
+  const s3state = await evalJs(app.ws, `window.nova.invoke('account_get_state').then(s => s.state).catch(() => 'ERR')`)
   record('s3-offline-session-kept', s3state === 'logged_in', { state: s3state })
   const s3alerts = JSON.parse((await alerts(app.ws)) ?? '[]')
   // 权益路径零新增：若出现条目，只允许是既有设备清单拉取的 NETWORK 文案（W3a 现状，非本批路径）

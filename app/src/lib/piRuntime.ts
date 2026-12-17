@@ -17,7 +17,7 @@
 // 历史对话与引用过期标记本就在库里，单一存储、无需两处同步；Task/Session ID 归 Nova。
 // Pi 内部类型（AgentMessage 等）不出本文件，AIPanel 只见既有 AiEvent。
 
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from './ipc.ts'
 import { Agent } from '@earendil-works/pi-agent-core'
 import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core'
 import { createProvider, normalizeContext } from '@earendil-works/pi-ai'
@@ -531,7 +531,7 @@ export async function complete(opts: CompleteOptions): Promise<string> {
   return text
 }
 
-// ---------- 生产装配：Tauri 命令注入 ----------
+// ---------- 生产装配：壳命令注入 ----------
 /// 进行中的 Pi 对话回合，按会话维度登记（键 = 会话 id）：
 /// 各会话独立运行、互不阻塞（跨会话并行成立），取消登记表按 key 精确摘除，禁止跨会话串扰。
 const activeRuns = new Map<number, AbortController>()

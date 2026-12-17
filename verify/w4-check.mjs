@@ -9,7 +9,7 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 
 const ROOT = 'D:/Projects/2070/navo'
-const EXE = process.env.NOVA_W4_EXE ?? `${ROOT}/app/src-tauri/target/debug/app.exe`
+const EXE = process.env.NOVA_W4_EXE ?? `${ROOT}/app/core/target/debug/app.exe`
 const SERVER_EXE = process.env.NOVA_W4_SERVER ?? `${ROOT}/server/target/debug/navo-server.exe`
 const RUN = `${ROOT}/verify/run-review/w4`
 const AI_PORT = 18101
@@ -261,7 +261,7 @@ const ask = async (ws, question, button = '发送') => {
   })()`)
   await clickButton(ws, button)
 }
-const researchList = ws => evalJs(ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r))`)
+const researchList = ws => evalJs(ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r))`)
 const waitProxyPush = async (pred, ms = 30000) => {
   for (let t = 0; t < ms; t += 400) {
     const s = JSON.parse(await (await fetch(`http://127.0.0.1:${PROXY_PORT}/__w4/status`)).text())
@@ -292,7 +292,7 @@ await (async () => {
     record('s1-slash-candidate-ready', slashReady === true, {})
     // 研究密钥必须在坞打开之后写入并广播：AI 面板的 nova:ai-config-changed 监听随坞 active 才挂载
     //（ skills-slash-check 同序），先于开坞广播会留下 stale status，researchAsk 按未配 Key 短路
-    await evalJs(app.ws, `window.__TAURI_INTERNALS__.invoke('research_set_config', { patch: { tavily_key: 'sk-w4-smoke' } }).then(() => true)`)
+    await evalJs(app.ws, `window.nova.invoke('research_set_config', { patch: { tavily_key: 'sk-w4-smoke' } }).then(() => true)`)
     await evalJs(app.ws, `window.dispatchEvent(new Event('nova:ai-config-changed')); true`)
     // 研究开关就绪（沿 skills-slash-check 的门控等待：config 应用后开关才亮）
     const swReady = await until(app.ws, `(() => {
@@ -302,7 +302,7 @@ await (async () => {
     record('s1-research-switch-ready', swReady === 'ok', {})
     await ask(app.ws, '/knowledge-research 调研一下本地优先知识库的增量索引机制', '发送')
     // 任务在途即可杀（pending→running→waiting_confirmation 任一态强杀都会被启动清扫为 failed(interrupted)）
-    const running = await until(app.ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => ['pending', 'running', 'waiting_confirmation'].includes(r[0]?.state))`, 20000, 300)
+    const running = await until(app.ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => ['pending', 'running', 'waiting_confirmation'].includes(r[0]?.state))`, 20000, 300)
     record('s1-task-running-before-kill', running === true, {})
     await shot(app.ws, '01-research-running')
     killPid(app.child.pid) // 运行中强杀
@@ -314,7 +314,7 @@ await (async () => {
     try {
       await until(app2.ws, `!!document.querySelector('.ProseMirror')`, 60000)
       record('s1b-dock-opened', !!(await openDock(app2.ws)), {})
-      const swept = await until(app2.ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'failed' && r[0]?.interrupted === true)`, 20000, 400)
+      const swept = await until(app2.ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => r[0]?.state === 'failed' && r[0]?.interrupted === true)`, 20000, 400)
       record('s1-sweep-failed-interrupted', swept === true, {})
       const db = `${VAULT}/.nova/index.db`
       const row = JSON.parse(dbop('rows', db, "SELECT state, interrupted, error FROM research_tasks") ?? '[]')
@@ -323,13 +323,13 @@ await (async () => {
       record('s1-reexecute-entry-clickable', btn === 'clickable', {})
       await shot(app2.ws, '02-research-after-restart')
       await clickButton(app2.ws, '重新执行')
-      const reran = await until(app2.ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => ['running', 'waiting_confirmation'].includes(r[0]?.state))`, 30000, 400)
+      const reran = await until(app2.ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => ['running', 'waiting_confirmation'].includes(r[0]?.state))`, 30000, 400)
       record('s1-reexecute-restarts-task', reran === true, {})
       const t = JSON.parse((await researchList(app2.ws)) ?? '[]')[0]
       if (t && ['running', 'waiting_confirmation'].includes(t.state)) {
-        await evalJs(app2.ws, `window.__TAURI_INTERNALS__.invoke('research_cancel', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(t.id)} }).then(() => true)`)
+        await evalJs(app2.ws, `window.nova.invoke('research_cancel', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(t.id)} }).then(() => true)`)
       }
-      await evalJs(app2.ws, `window.__TAURI_INTERNALS__.invoke('research_cancel', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(t.id)} }).then(() => true)`)
+      await evalJs(app2.ws, `window.nova.invoke('research_cancel', { root: ${JSON.stringify(VAULT)}, id: ${JSON.stringify(t.id)} }).then(() => true)`)
       await shot(app2.ws, '03-research-rerun')
       await stopApp(app2)
     } catch (e) {
@@ -417,14 +417,14 @@ await (async () => {
   const app = await spawnApp(9365, `${RUN}/home`, `${RUN}/userdata-a`)
   try {
     await until(app.ws, `!!document.querySelector('.ProseMirror')`, 60000)
-    const login = await evalJs(app.ws, `window.__TAURI_INTERNALS__.invoke('account_login', { email: 'w4@nova.test', password: 'w4-pass-1234' }).then(() => 'ok').catch(e => String(e))`)
+    const login = await evalJs(app.ws, `window.nova.invoke('account_login', { email: 'w4@nova.test', password: 'w4-pass-1234' }).then(() => 'ok').catch(e => String(e))`)
     record('s3-login-ok', login === 'ok', { login })
     // 首同步（全量 push，代理直通）：编辑器保存触发防抖自动同步
     await evalJs(app.ws, `(() => { const pm = document.querySelector('.ProseMirror'); pm.focus(); document.execCommand('insertText', false, ' '); return true })()`)
     await sleep(12000)
     let cursor = null
     for (let t = 0; t < 60000 && !cursor; t += 1000) {
-      cursor = await evalJs(app.ws, `window.__TAURI_INTERNALS__.invoke('cloud_ledger_get', { root: ${JSON.stringify(VAULT)} }).then(l => l && l.cursor ? 'set' : null)`)
+      cursor = await evalJs(app.ws, `window.nova.invoke('cloud_ledger_get', { root: ${JSON.stringify(VAULT)} }).then(l => l && l.cursor ? 'set' : null)`)
       await sleep(1000)
     }
     record('s3-first-sync-cursor-set', cursor === 'set', { cursor })
@@ -448,10 +448,10 @@ await (async () => {
     const app2 = await spawnApp(9366, `${RUN}/home`, `${RUN}/userdata-b`)
     try {
       await until(app2.ws, `!!document.querySelector('.ProseMirror')`, 60000)
-      const resumed = await until(app2.ws, `window.__TAURI_INTERNALS__.invoke('cloud_ledger_get', { root: ${JSON.stringify(VAULT)} }).then(l => l && l.enabled ? 'enabled' : null)`, 15000)
+      const resumed = await until(app2.ws, `window.nova.invoke('cloud_ledger_get', { root: ${JSON.stringify(VAULT)} }).then(l => l && l.enabled ? 'enabled' : null)`, 15000)
       record('s3b-ledger-survives-kill', resumed === 'enabled', {})
       // 静默会话恢复与自动同步存在时序窗：先显式刷新会话再触发同步
-      const refreshed = await evalJs(app2.ws, `window.__TAURI_INTERNALS__.invoke('account_refresh', {}).then(() => 'ok').catch(e => String(e))`)
+      const refreshed = await evalJs(app2.ws, `window.nova.invoke('account_refresh', {}).then(() => 'ok').catch(e => String(e))`)
       record('s3b-session-refreshed', refreshed === 'ok', { refreshed })
       // 编辑保存触发防抖自动同步（10s 窗口）；首次防抖可能撞上会话恢复的静默静默窗口，
       // 每 14s 再补一刀保存直到代理看到完整 push（最多 8 轮）
@@ -463,9 +463,9 @@ await (async () => {
       }
       const seen = JSON.parse(await (await fetch(`http://127.0.0.1:${PROXY_PORT}/__w4/status`)).text())
       // push 可能在最后一轮防抖后异步行进：以账本落地为准再等一段
-      const landed = await until(app2.ws, `window.__TAURI_INTERNALS__.invoke('cloud_ledger_get', { root: ${JSON.stringify(VAULT)} }).then(l => Object.keys(l.entries || {}).filter(p => p.includes('push中断增量')).length >= 8 ? 'landed' : null)`, 90000, 2000)
+      const landed = await until(app2.ws, `window.nova.invoke('cloud_ledger_get', { root: ${JSON.stringify(VAULT)} }).then(l => Object.keys(l.entries || {}).filter(p => p.includes('push中断增量')).length >= 8 ? 'landed' : null)`, 90000, 2000)
       record('s3b-resync-push-completed', (!!pushed && seen.pushSeen === seen.pushDone) || landed === 'landed', { seen, landed })
-      const ledger = JSON.parse(await evalJs(app2.ws, `window.__TAURI_INTERNALS__.invoke('cloud_ledger_get', { root: ${JSON.stringify(VAULT)} }).then(l => JSON.stringify(l))`) ?? '{}')
+      const ledger = JSON.parse(await evalJs(app2.ws, `window.nova.invoke('cloud_ledger_get', { root: ${JSON.stringify(VAULT)} }).then(l => JSON.stringify(l))`) ?? '{}')
       const newPaths = Object.keys(ledger.entries ?? {}).filter(p => p.includes('push中断增量'))
       record('s3b-ledger-has-8-new-files', newPaths.length === 8, { count: newPaths.length })
       record('s3b-no-conflicts', (ledger.conflicts ?? []).length === 0, { conflicts: ledger.conflicts })
@@ -478,9 +478,9 @@ await (async () => {
       const app3 = await spawnApp(9367, `${RUN}/home2`, `${RUN}/userdata-c`)
       try {
         await until(app3.ws, `!!document.querySelector('.ProseMirror')`, 60000)
-        const login2 = await evalJs(app3.ws, `window.__TAURI_INTERNALS__.invoke('account_login', { email: 'w4@nova.test', password: 'w4-pass-1234' }).then(() => 'ok').catch(e => String(e))`)
+        const login2 = await evalJs(app3.ws, `window.nova.invoke('account_login', { email: 'w4@nova.test', password: 'w4-pass-1234' }).then(() => 'ok').catch(e => String(e))`)
         record('s3c-device2-login', login2 === 'ok', { login2 })
-        await evalJs(app3.ws, `window.__TAURI_INTERNALS__.invoke('account_refresh', {}).then(() => true).catch(() => true)`)
+        await evalJs(app3.ws, `window.nova.invoke('account_refresh', {}).then(() => true).catch(() => true)`)
         await evalJs(app3.ws, `(() => { const pm = document.querySelector('.ProseMirror'); if (pm) { pm.focus(); document.execCommand('insertText', false, '拉') } return true })()`)
         let pulled = false
         for (let round = 0; round < 10 && !pulled; round++) {
@@ -501,7 +501,7 @@ await (async () => {
           if (fs.existsSync(a) && fs.existsSync(b) && sha256(a) === sha256(b)) same++
         }
         record('s3c-byte-identical-after-kill', same === 8, { same })
-        const ledgerC = JSON.parse((await evalJs(app3.ws, `window.__TAURI_INTERNALS__.invoke('cloud_ledger_get', { root: ${JSON.stringify(VAULT2)} }).then(l => JSON.stringify(l))`)) ?? '{}')
+        const ledgerC = JSON.parse((await evalJs(app3.ws, `window.nova.invoke('cloud_ledger_get', { root: ${JSON.stringify(VAULT2)} }).then(l => JSON.stringify(l))`)) ?? '{}')
         record('s3c-device2-no-conflicts', (ledgerC.conflicts ?? []).length === 0, { conflicts: ledgerC.conflicts })
         await shot(app3.ws, '09-device2-pulled')
         await stopApp(app3)
@@ -533,7 +533,7 @@ await (async () => {
   try {
     const opened = await until(app.ws, `!!document.querySelector('.ProseMirror')`, 60000)
     record('s4a-opens-with-stale-bak', !!opened, {})
-    const research = await evalJs(app.ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => 'ok').catch(e => String(e))`)
+    const research = await evalJs(app.ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => 'ok').catch(e => String(e))`)
     record('s4a-research-table-usable', research === 'ok', { research })
     await shot(app.ws, '10-migration-stale-bak')
     await stopApp(app)
@@ -553,7 +553,7 @@ await (async () => {
     const ver = dbop('ver', db)
     const hasTable = dbop('scalar', db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='research_tasks'")
     record('s4b-remigrated-to-v12', ver === '12' && hasTable === '1', { ver, hasTable })
-    const research = await evalJs(app2.ws, `window.__TAURI_INTERNALS__.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.length ?? 0)).catch(e => String(e))`)
+    const research = await evalJs(app2.ws, `window.nova.invoke('research_list', { root: ${JSON.stringify(VAULT)} }).then(r => JSON.stringify(r.length ?? 0)).catch(e => String(e))`)
     record('s4b-research-list-works', research === '0', { research })
     await shot(app2.ws, '11-migration-remigrated')
     await stopApp(app2)

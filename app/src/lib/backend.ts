@@ -1,5 +1,4 @@
-import { Channel, invoke } from '@tauri-apps/api/core'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { Channel, invoke, listen, type UnlistenFn } from './ipc'
 import type { MsgCredDraft } from './msgChannels'
 import { demo } from './demo'
 import type { Entitlements } from './account'
@@ -15,16 +14,16 @@ import type { CloudPullResponse, CloudPushResponse, CloudPushRevision, CloudStat
 import type { ShareStatusResp } from './share'
 import type { WebAnnoList, WebTabState } from './web'
 
-/** 桌面版（Tauri 运行时）为 true；浏览器预览时所有命令回退到内存演示库 */
-export const isTauri = '__TAURI_INTERNALS__' in window
+/** 桌面壳运行时为 true（preload 暴露 window.nova）；浏览器预览时所有命令回退到内存演示库 */
+export const isDesktop = 'nova' in window
 
 /** 运行中 exe 的版本（desktop/package.json，app.getVersion()；浏览器预览无运行时，返回空串 → UI 显省略号）。
  * 版本唯一事实源：UI 一律显示这个，不 import 各自 package.json（装 0.1.4 显示 v0.1.0 的教训） */
-export const getAppVersion = (): Promise<string> => (isTauri ? invoke<string>('app_version') : Promise.resolve(''))
+export const getAppVersion = (): Promise<string> => (isDesktop ? invoke<string>('app_version') : Promise.resolve(''))
 
 
 
-// ---------- 类型（与 src-tauri 的 serde 结构一一对应，字段 snake_case） ----------
+// ---------- 类型（与 sidecar 的 serde 结构一一对应，字段 snake_case） ----------
 
 /** 清单项（与 index.rs 的 NoteMeta 对应；ts-rs 生成，勿手改） */
 import type { NoteMeta } from './generated/NoteMeta'
@@ -617,10 +616,10 @@ export interface MarketEntry {
   version: string
 }
 
-/** MCP 客户端（N3a）的类型与命令封装：权威实现在 `src-tauri/src/mcp/` */
+/** MCP 客户端（N3a）的类型与命令封装：权威实现在 `app/core/src/mcp/` */
 export type { McpConfirmEvent, McpServerConfig, McpServerView } from './mcp'
 
-/** Skills 本地技能（N3b）：类型权威实现在 `src-tauri/src/skills.rs` */
+/** Skills 本地技能（N3b）：类型权威实现在 `app/core/src/skills.rs` */
 export type { SkillView, SkillsList } from './skills'
 
 /** AI 面板徽标（`mcp_status`）：就绪 Server 数与可见工具数 */
@@ -1158,21 +1157,21 @@ function demoTreeLayer(dir: string): TreeNode[] {
 
 export const backend = {
   getSettings(): Promise<AppSettings> {
-    if (!isTauri) return Promise.resolve({ ...demoState.settings, last_doc: { ...demoState.settings.last_doc } })
+    if (!isDesktop) return Promise.resolve({ ...demoState.settings, last_doc: { ...demoState.settings.last_doc } })
     return invoke<AppSettings>('get_settings')
   },
-  /** 待确认崩溃队列（国内口径 T-124）：[{kind,code}]；Tauri 壳未注册该命令 → 拒绝回落空（无捕获源） */
+  /** 待确认崩溃队列（国内口径 T-124）：[{kind,code}]；命令未注册 → 拒绝回落空（无捕获源） */
   telemetryCrashPending(): Promise<{ kind: string; code: string }[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<{ kind: string; code: string }[]>('telemetry_crash_pending').catch(() => [])
   },
   /** 确认结果落盘：send=true 逐条上报（门禁照旧）后清空，false 只清空 */
   telemetryCrashResolve(send: boolean): Promise<{ sent: number }> {
-    if (!isTauri) return Promise.resolve({ sent: 0 })
+    if (!isDesktop) return Promise.resolve({ sent: 0 })
     return invoke<{ sent: number }>('telemetry_crash_resolve', { send }).catch(() => ({ sent: 0 }))
   },
   setSettings(settings: AppSettings): Promise<AppSettings> {
-    if (!isTauri) {
+    if (!isDesktop) {
       demoState.settings = { ...settings }
       return Promise.resolve({ ...settings })
     }
@@ -1180,12 +1179,12 @@ export const backend = {
   },
   /** 原生文件夹对话框；title 为对话框标题（新建库流程用它提示「可新建文件夹」） */
   pickFolder(title?: string): Promise<string | null> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<string | null>('pick_folder', { title: title ?? null })
   },
   /** 打开知识库：立即返回摘要（清单计数），解析与索引在后台进行；清单走 listNotes 分页按需拉取 */
   openVault(root: string): Promise<OpenResult> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const metas = demo.list().map(demoMeta)
       demoSyncPrev = metas
       return Promise.resolve({ notes: metas.length, indexing: 0, latest: metas[0] ?? null })
@@ -1194,12 +1193,12 @@ export const backend = {
   },
   /** 载入示例库（首启第三选项，`04-sample-library.md`）：复制包内资源到用户目录，返回可打开的路径 */
   loadSampleLibrary(): Promise<string> {
-    if (!isTauri) return Promise.reject(new Error('示例库需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('示例库需要桌面版'))
     return invoke<string>('load_sample_library')
   },
   /** 增量同步：stat 比对，只重新索引变化了的文件；返回清单增量（演示库按上次清单自算增删） */
   syncVault(root: string): Promise<SyncResult> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const cur = demo.list().map(demoMeta)
       const paths = new Set(cur.map(m => m.path))
       const delta: SyncResult = { upserted: cur, removed: demoSyncPrev.filter(m => !paths.has(m.path)).map(m => m.path) }
@@ -1210,7 +1209,7 @@ export const backend = {
   },
   /** 全量笔记清单（云同步差分用）：协议无全量端点，客户端按 {limit, offset} 翻页到短页为止 */
   async listNotesAll(root: string): Promise<NoteMeta[]> {
-    if (!isTauri) return this.listNotes(root)
+    if (!isDesktop) return this.listNotes(root)
     const out: NoteMeta[] = []
     for (let offset = 0; ; offset += NOTE_PAGE) {
       const page = await this.listNotes(root, NOTE_PAGE, offset)
@@ -1219,22 +1218,22 @@ export const backend = {
     }
   },
   listNotes(root: string, limit?: number, offset?: number): Promise<NoteMeta[]> {
-    if (!isTauri) return Promise.resolve(demo.list().map(demoMeta))
+    if (!isDesktop) return Promise.resolve(demo.list().map(demoMeta))
     return invoke<NoteMeta[]>('list_notes', { root, limit, offset })
   },
   /** 目录树单层游标（铁律无全量端点）：dir 空 = 库根；展开目录时再拉 children */
   getTree(root: string, dir = ''): Promise<TreeNode[]> {
-    if (!isTauri) return Promise.resolve(demoTreeLayer(dir))
+    if (!isDesktop) return Promise.resolve(demoTreeLayer(dir))
     return invoke<TreeNode[]>('get_tree', { root, dir: dir || undefined })
   },
   /** 新建子文件夹（右键菜单）：返回库内相对路径；演示库不追踪空目录，直接返回路径 */
   createDir(root: string, dir: string, name: string): Promise<string> {
-    if (!isTauri) return Promise.resolve(dir ? `${dir}/${name}` : name)
+    if (!isDesktop) return Promise.resolve(dir ? `${dir}/${name}` : name)
     return invoke<string>('create_dir', { root, dir, name })
   },
   /** journalDate（修订七日期组件）：指定日建日志；缺省今日，既有调用零影响 */
   createNote(root: string, kind: 'page' | 'journal', journalDate?: string): Promise<NoteMeta> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const existing = demo.list().map(n => n.path)
       const date = journalDate ?? localDate()
       const path =
@@ -1249,7 +1248,7 @@ export const backend = {
   },
   /** 某月有日志文件的日期清单（修订七日期组件月历高亮，纯读） */
   journalDates(root: string, year: number, month: number): Promise<string[]> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const prefix = `${demoState.settings.journal_folder}/${year}-${String(month).padStart(2, '0')}-`
       return Promise.resolve(
         [...new Set(demo.list().map(n => n.path))]
@@ -1262,14 +1261,14 @@ export const backend = {
     return invoke<string[]>('journal_dates', { root, year, month })
   },
   renamePath(root: string, path: string, newPath: string): Promise<{ rewritten: number }> {
-    if (!isTauri) {
+    if (!isDesktop) {
       demo.rename(path, newPath)
       return Promise.resolve({ rewritten: 0 })
     }
     return invoke<{ rewritten: number }>('rename_path', { root, path, newPath })
   },
   trashPath(root: string, path: string): Promise<void> {
-    if (!isTauri) {
+    if (!isDesktop) {
       // 演示库没有回收站：直接从清单移除
       demo.trash(path)
       return Promise.resolve()
@@ -1278,7 +1277,7 @@ export const backend = {
   },
   /** 永久删除（删除方式=permanent）：跳过 .trash 物理删除（六项打磨 2026-12-06） */
   deletePermanent(root: string, path: string): Promise<void> {
-    if (!isTauri) {
+    if (!isDesktop) {
       demo.trash(path)
       return Promise.resolve()
     }
@@ -1286,7 +1285,7 @@ export const backend = {
   },
   /** 可见类型文件的只读预览通道（base64；20MB 上限在 Rust） */
   readVisibleFile(root: string, path: string): Promise<VisibleFileData> {
-    if (!isTauri) return Promise.reject(new Error('预览需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('预览需要桌面版'))
     return invoke<VisibleFileData>('read_visible_file', { root, path })
   },
   /**
@@ -1294,21 +1293,21 @@ export const backend = {
    * 同名已存在即复用。data 是纯 base64（不带 data: 前缀）。演示模式不支持。
    */
   saveAttachment(root: string, name: string, data: string): Promise<string> {
-    if (!isTauri) return Promise.reject(new Error('粘贴图片需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('粘贴图片需要桌面版'))
     return invoke<string>('save_attachment', { root, name, data })
   },
   /**
    * 自动更新检查（条 17/18）：Rust 端 check_update 命令（debug 构建可用 NOVA_UPDATE_ENDPOINT 覆盖端点
-   * 供 E2E 容错验证；release 走 tauri.conf 配置端点）。返回 null = 已是最新；失败（无发布产物 404 /
+   * 供 E2E 容错验证；release 走更新源 feed 配置）。返回 null = 已是最新；失败（无发布产物 404 /
    * 网络不通）向上抛，由调用方按「已是最新」静默容错。下载安装走插件命令（与 rid 共用资源表）。
    */
   async checkUpdate(): Promise<{ rid: number; version: string } | null> {
-    if (!isTauri) return null
+    if (!isDesktop) return null
     return invoke('check_update')
   },
   /** 自动检查现状（T-169）：渲染进程挂载时拉一次，补挂载前错过的 nova:update-auto 广播 */
   async updateAutoState(): Promise<{ found: { rid: number; version: string } | null; downloaded: string | null }> {
-    if (!isTauri) return { found: null, downloaded: null }
+    if (!isDesktop) return { found: null, downloaded: null }
     return invoke('update_auto_state')
   },
   /** 下载并安装检查到的更新（Windows NSIS 静默安装，完成后按安装器行为收尾）；进度经 Channel 上报 */
@@ -1318,7 +1317,7 @@ export const backend = {
   },
   /** 其他笔记对该附件的引用数（工具条删除的「仅移除本处引用」判定；exclude = 当前笔记路径） */
   attachmentRefCount(root: string, path: string, exclude: string): Promise<number> {
-    if (!isTauri) return Promise.resolve(0)
+    if (!isDesktop) return Promise.resolve(0)
     return invoke<number>('attachment_ref_count', { root, path, exclude })
   },
   /**
@@ -1328,15 +1327,15 @@ export const backend = {
    */
   async revealInExplorer(root: string, rel: string): Promise<boolean> {
     const abs = revealTarget(root, rel)
-    if (!abs || !isTauri) return false
+    if (!abs || !isDesktop) return false
     // opener 的命令参数是 paths（复数数组）；传 path 单数会报 missing required key paths
     await invoke('plugin:opener|reveal_item_in_dir', { paths: [abs] })
     return true
   },
-  // ---------- 嵌入式浏览器标签（REBUILD-PLAN v2 阶段 1；Electron 壳 plugin:browser|* 命令族，Tauri 壳无此面） ----------
+  // ---------- 嵌入式浏览器标签（REBUILD-PLAN v2 阶段 1；Electron 壳 plugin:browser|* 命令族） ----------
   /** 打开网页标签：主进程建 WebContentsView（persist:web 分区），返回视图句柄 key */
   webOpen(url: string, root: string | null): Promise<{ key: string }> {
-    if (!isTauri) return Promise.resolve({ key: `demo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }) // 浏览器演示回退：伪标签无视图；key 需唯一（openWebTab 按 key 去重）
+    if (!isDesktop) return Promise.resolve({ key: `demo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }) // 浏览器演示回退：伪标签无视图；key 需唯一（openWebTab 按 key 去重）
     return invoke<{ key: string }>('plugin:browser|open', { url, root })
   },
   webActivate(key: string): Promise<void> {
@@ -1387,27 +1386,27 @@ export const backend = {
   },
   /** 主进程视图状态推送（导航/加载/标题/前进后退可用性 + annotOn + _blank 新标签采纳） */
   onWebState(handler: (state: WebTabState) => void): Promise<UnlistenFn> {
-    if (!isTauri) return Promise.resolve(() => {})
+    if (!isDesktop) return Promise.resolve(() => {})
     return listen<WebTabState>('web://state', event => handler(event.payload))
   },
   /** 主进程自开视图的显式采纳（_blank/window.open → 新标签；web://state 只镜像已采纳 key） */
   onWebAdopt(handler: (adopt: { key: string; url: string }) => void): Promise<UnlistenFn> {
-    if (!isTauri) return Promise.resolve(() => {})
+    if (!isDesktop) return Promise.resolve(() => {})
     return listen<{ key: string; url: string }>('web://adopt', event => handler(event.payload))
   },
   /** 浏览器侧轻提示（下载完成等），复用全局 toast */
   onWebToast(handler: (text: string) => void): Promise<UnlistenFn> {
-    if (!isTauri) return Promise.resolve(() => {})
+    if (!isDesktop) return Promise.resolve(() => {})
     return listen<{ text: string }>('web://toast', event => handler(event.payload.text))
   },
   /** 系统浏览器打开网页链接（打磨七波 4）：opener open-url，仅 http/https，用户显式点击触发 */
   async openExternal(url: string): Promise<void> {
-    if (!/^https?:\/\//i.test(url) || !isTauri) return
+    if (!/^https?:\/\//i.test(url) || !isDesktop) return
     await invoke('plugin:opener|open_url', { url })
   },
   /** 悬空链接一键重建：按目标文本新建同名笔记，返回相对路径（入口=芯片/图谱节点点击；F4 从未注册，注释已对齐） */
   recreateNote(root: string, target: string): Promise<string> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const path = /\.md$/i.test(target) ? target : `${target}.md`
       demo.create(path, `# ${target.split('/').pop()!.replace(/\.md$/i, '')}\n\n`)
       return Promise.resolve(path)
@@ -1417,13 +1416,13 @@ export const backend = {
   /** 来源文件存在性直判（T-142：false = 源删则任务删，勾选转删行通道）：确定性，不解析读盘错误文案。
    *  演示模式无删盘面，恒存在。 */
   noteExists(root: string, path: string): Promise<boolean> {
-    if (!isTauri) return Promise.resolve(true)
+    if (!isDesktop) return Promise.resolve(true)
     return invoke<boolean>('note_exists', { root, path })
   },
   /** `maxBytes`（MemCrashDiag ⑤）：悬浮预览的 IPC 回传上限，截断在 Rust 侧（read_capped）。
    *  演示模式无 IPC、内容本就在内存里，上限无意义故忽略。 */
   readNote(root: string, path: string, maxBytes?: number): Promise<ReadResult> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const content = demo.read(path)
       const meta = demo.list().find(n => n.path === path)
       return Promise.resolve({ content, hash: fnv(content), mtime: Math.floor((meta?.mtime ?? Date.now()) / 1000), size: content.length })
@@ -1435,7 +1434,7 @@ export const backend = {
    * 空串 = 新建语义（create_only），目标已存在时拒绝，绝不静默覆盖。
    */
   saveNote(root: string, path: string, content: string, expectedHash: string): Promise<SaveResult> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const current = demo.read(path)
       if (!expectedHash) {
         if (demo.list().some(n => n.path === path)) return Promise.reject(new Error(`新建失败，文件已存在：${path}`))
@@ -1452,14 +1451,14 @@ export const backend = {
     }
     return invoke<SaveResult>('save_note', { root, path, content, expectedHash })
   },
-  /** 全文检索：excl = `-排除词`（后端 FTS5 NOT，令牌级）；上限由后端钳制（Tauri find 20 / sidecar 1..=50） */
+  /** 全文检索：excl = `-排除词`（后端 FTS5 NOT，令牌级）；上限由后端钳制（1..=50） */
   search(root: string, query: string, excl: string[] = []): Promise<SearchHit[]> {
-    if (!isTauri) return Promise.resolve(demoSearch(query, excl))
+    if (!isDesktop) return Promise.resolve(demoSearch(query, excl))
     return invoke<SearchHit[]>('search', { root, query, excl })
   },
   /** 全库待办（任务清单模式）；演示回退 = 现场扫描演示库的勾选行（AI 项内存数组） */
   todoList(root: string): Promise<TodoItem[]> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const noteRows = demo
         .list()
         .flatMap(n =>
@@ -1471,7 +1470,7 @@ export const backend = {
   },
   /** 编辑任务（T-130③：文本/到期/重复/四象限全字段一次提交；绑定行回写来源 md 行）；演示回退落内存 */
   todoEdit(root: string, id: number, patch: Pick<TodoItem, 'text' | 'due' | 'recurrence' | 'remind' | 'important' | 'urgent'>): Promise<void> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const hit = demoAiTodos.find(t => t.id === id)
       if (!hit) return Promise.reject(new Error('任务不存在'))
       Object.assign(hit, patch)
@@ -1481,7 +1480,7 @@ export const backend = {
   },
   /** 新建待办（T-151：一律物理落盘绑定来源文档——缺省当日日志，notePath 指定目标文档）；演示回退落内存数组 */
   todoCreate(root: string, text: string, due: string, notePath?: string): Promise<TodoItem> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const item: TodoItem = { id: Date.now(), note_path: '', line: -1, text, done: false, source: 'note', due, recurrence: '', remind: '', important: false, urgent: false, done_at: '' }
       demoAiTodos.push(item)
       return Promise.resolve(item)
@@ -1491,7 +1490,7 @@ export const backend = {
   /** 勾选切换：绑定行由后端回写来源 md（重复任务在此完成翻转 + due 推进；普通勾选前端走
    *  saveNote 哈希链快路径）；源缺失的行勾选时后端删行（源删则任务删） */
   todoSetState(root: string, id: number, done: boolean): Promise<void> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const hit = demoAiTodos.find(t => t.id === id)
       if (!hit) return Promise.reject(new Error('任务不存在'))
       hit.done = done
@@ -1500,7 +1499,7 @@ export const backend = {
     return invoke<void>('todo_set_state', { root, id, done })
   },
   todoDelete(root: string, id: number): Promise<void> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const at = demoAiTodos.findIndex(t => t.id === id)
       if (at < 0) return Promise.reject(new Error('任务不存在'))
       demoAiTodos.splice(at, 1)
@@ -1509,7 +1508,7 @@ export const backend = {
     return invoke<void>('todo_delete', { root, id })
   },
   getGraph(root: string): Promise<GraphData> {
-    if (!isTauri) return Promise.resolve(demoGraph())
+    if (!isDesktop) return Promise.resolve(demoGraph())
     return invoke<GraphData>('get_graph', { root })
   },
   /**
@@ -1517,7 +1516,7 @@ export const backend = {
    * 不再把全库节点与边拉到前端再裁剪（S7⑤）。笔记不在库里返回 null。
    */
   getLocalGraph(root: string, path: string, depth = 2, max = 24): Promise<LocalGraphData | null> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const graph = demoGraph()
       const me = graph.nodes.find(n => n.path === path && !n.dangling)
       return Promise.resolve(me ? demoLocalGraph(graph, me.id, depth, max) : null)
@@ -1525,16 +1524,16 @@ export const backend = {
     return invoke<LocalGraphData | null>('get_local_graph', { root, path, depth, max })
   },
   getNoteInfo(root: string, path: string): Promise<NoteInfo> {
-    if (!isTauri) return Promise.resolve(computeInfo(demoSources(), path))
+    if (!isDesktop) return Promise.resolve(computeInfo(demoSources(), path))
     return invoke<NoteInfo>('get_note_info', { root, path })
   },
   getTags(root: string): Promise<TagCount[]> {
-    if (!isTauri) return Promise.resolve(demoTagCounts())
+    if (!isDesktop) return Promise.resolve(demoTagCounts())
     return invoke<TagCount[]>('get_tags', { root })
   },
   /** 标签 → 笔记全清单（命令面板/属性条用集合判定）：翻页聚合到短页为止 */
   async getTagNotes(root: string, tag: string): Promise<TagNotes> {
-    if (!isTauri) return Promise.resolve({ tag, notes: demoTagIndex()[tag] ?? [] })
+    if (!isDesktop) return Promise.resolve({ tag, notes: demoTagIndex()[tag] ?? [] })
     const first = await invoke<TagNotes>('get_tag_notes', { root, tag, limit: NOTE_PAGE, offset: 0 })
     const notes = [...first.notes]
     for (let offset = notes.length; ; ) {
@@ -1546,11 +1545,11 @@ export const backend = {
   },
   /** 演示模式的「标签 → 笔记」全量索引，供 DocPanel 的 demoTagNotes 使用；桌面版没有对应命令，返回空对象 */
   getTagIndex(): Promise<Record<string, NoteRef[]>> {
-    if (!isTauri) return Promise.resolve(demoTagIndex())
+    if (!isDesktop) return Promise.resolve(demoTagIndex())
     return Promise.resolve({})
   },
   createVersion(root: string, path: string, kind: string): Promise<void> {
-    if (!isTauri) {
+    if (!isDesktop) {
       const content = demo.read(path)
       const id = demoState.nextVersionId++
       demoState.versions.push({ id, kind, created_at: Math.floor(Date.now() / 1000), chars: content.length })
@@ -1560,15 +1559,15 @@ export const backend = {
     return invoke<void>('create_version', { root, path, kind })
   },
   listVersions(root: string, path: string): Promise<VersionInfo[]> {
-    if (!isTauri) return Promise.resolve([...demoState.versions].sort((a, b) => b.id - a.id))
+    if (!isDesktop) return Promise.resolve([...demoState.versions].sort((a, b) => b.id - a.id))
     return invoke<VersionInfo[]>('list_versions', { root, path })
   },
   readVersion(root: string, path: string, id: number): Promise<string> {
-    if (!isTauri) return Promise.resolve(demoState.versionBodies.get(id) ?? '')
+    if (!isDesktop) return Promise.resolve(demoState.versionBodies.get(id) ?? '')
     return invoke<string>('read_version', { root, path, id })
   },
   restoreVersion(root: string, path: string, id: number): Promise<void> {
-    if (!isTauri) {
+    if (!isDesktop) {
       demo.save(path, demoState.versionBodies.get(id) ?? '')
       return Promise.resolve()
     }
@@ -1578,33 +1577,33 @@ export const backend = {
   // ---------- AI（M1b：本地模型 / BYOK，OpenAI 兼容端点；不依赖订阅） ----------
 
   aiStatus(): Promise<AiStatus> {
-    if (!isTauri) {
+    if (!isDesktop) {
       return Promise.resolve({ configured: false, base_url: '', chat_model: '', embed_model: '', api_protocol: 'openai', key_set: false, detected_local: null, embed_ready: false, local_model_downloaded: false, local_model_bytes: 0, research: { engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, tavily_key_head: null, brave_key_set: false, brave_key_head: null, max_sub_questions: 5, max_sources: 10 }, profiles: [], active_profile_id: '', connections: [] })
     }
     return invoke<AiStatus>('ai_status')
   },
   aiSetConfig(config: AiConfig): Promise<AiStatus> {
-    if (!isTauri) return backend.aiStatus()
+    if (!isDesktop) return backend.aiStatus()
     return invoke<AiStatus>('ai_set_config', { config })
   },
   /** 拉模型列表（测试连接）。无参 = 活跃对话条目所在连接的已存配置；带端点/模型/Key = 编辑中的草稿直测不落盘 */
   aiListModels(params?: { connection_id?: string; base_url?: string; chat_model?: string; api_protocol?: ApiProtocol; api_key?: string }): Promise<{ ok: boolean; models: string[]; error: string | null }> {
-    if (!isTauri) return Promise.resolve({ ok: false, models: [], error: '浏览器预览不可用' })
+    if (!isDesktop) return Promise.resolve({ ok: false, models: [], error: '浏览器预览不可用' })
     return invoke('ai_list_models', { ...params })
   },
   /** 后台：为尚未生成向量的切片生成向量，进度见 `ai-index-progress`；没配置好时什么都不做 */
   aiIndex(root: string): Promise<AiIndexStatus> {
-    if (!isTauri) return Promise.resolve({ configured: false, done: 0, queued: 0 })
+    if (!isDesktop) return Promise.resolve({ configured: false, done: 0, queued: 0 })
     return invoke<AiIndexStatus>('ai_index_authed', { root })
   },
   /** 混合检索：切片全文 + 向量 + RRF */
   aiRetrieve(root: string, query: string, k?: number): Promise<ChunkHit[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke('ai_retrieve_authed', { root, query, k: k ?? 8 })
   },
   /** AI 推荐存放位置（W4Rec）：本地向量检索相似笔记 → 目录聚合；null = 库太小/无信号（与 Rust recommend::MIN_LIBRARY_NOTES 同口径） */
   recommendLocation(root: string, title?: string, contentHint?: string, exclude?: string): Promise<LocationSuggest | null> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<LocationSuggest | null>('recommend_location', { root, title, contentHint, exclude })
   },
   /**
@@ -1637,7 +1636,7 @@ export const backend = {
      *  runtime（T-114）：会话运行时（'pi-sdk' | 系统 agent id | null = 跟随默认），随轮落库 */
     aiOverride?: { profileId: string | null; thinking: ThinkingKey; runtime?: string | null },
   ): Promise<number | null> {
-    if (!isTauri) {
+    if (!isDesktop) {
       onEvent({ type: 'error', message: 'AI 只在桌面版可用：需要连接模型服务' })
       return Promise.resolve(null)
     }
@@ -1703,7 +1702,7 @@ export const backend = {
   /** 停止一个会话的这轮回答（runKey = 会话 id）：abort 该会话的 Pi Agent，中继流经 signal 级联取消。
    *  其余会话的运行不受影响（PRD 2026-12-08：运行态按会话隔离）。取消后已收到的内容照常落库（AI-09） */
   aiCancelChat(runKey: number): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return import('./piRuntime').then(m => m.cancelChat(runKey))
   },
 
@@ -1711,17 +1710,17 @@ export const backend = {
 
   /** 某库的 Bot 清单（名字稳定排序） */
   botsList(root: string): Promise<BotInfo[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<BotInfo[]>('bots_list', { root })
   },
   /** 新建 Bot：SOUL.md 模板落盘 + 登记；同名已存在即拒绝 */
   botCreate(root: string, name: string, persona: string): Promise<BotInfo> {
-    if (!isTauri) return Promise.reject(new Error('浏览器预览不可用'))
+    if (!isDesktop) return Promise.reject(new Error('浏览器预览不可用'))
     return invoke<BotInfo>('bot_create', { root, name, persona })
   },
   /** 更新登记（激活 / 频率 / 常驻会话绑定；省略的字段保持原值） */
   botConfig(root: string, name: string, patch: { active?: boolean; frequency?: string; conversation_id?: number }): Promise<BotInfo> {
-    if (!isTauri) return Promise.reject(new Error('浏览器预览不可用'))
+    if (!isDesktop) return Promise.reject(new Error('浏览器预览不可用'))
     return invoke<BotInfo>('bot_config', { root, name, ...patch })
   },
 
@@ -1729,51 +1728,51 @@ export const backend = {
 
   /** 某库的全部研究任务（最近更新在前）。挂载时先 researchSweep 再拉清单 */
   researchList(root: string): Promise<ResearchTask[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<ResearchTask[]>('research_list', { root })
   },
   /** 发起研究（单实例校验在 Rust：进行中再发起报 PRD 冲突文案） */
   researchCreate(root: string, question: string, provider: string): Promise<ResearchTask> {
-    if (!isTauri) return Promise.reject(new Error('研究功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('研究功能需要桌面版'))
     return invoke<ResearchTask>('research_create', { root, question, provider })
   },
   /** 状态推进 / 数据落库（六态状态机校验在 Rust；命令参数名 task_patch → taskPatch） */
   researchPatch(root: string, id: string, patch: Record<string, unknown>): Promise<ResearchTask> {
-    if (!isTauri) return Promise.reject(new Error('研究功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('研究功能需要桌面版'))
     return invoke<ResearchTask>('research_patch', { root, id, taskPatch: patch })
   },
   researchCancel(root: string, id: string): Promise<ResearchTask> {
-    if (!isTauri) return Promise.reject(new Error('研究功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('研究功能需要桌面版'))
     return invoke<ResearchTask>('research_cancel', { root, id })
   },
   /** 启动清扫：上次进程留下的 running/waiting_confirmation → failed(interrupted)。返回清扫数 */
   researchSweep(root: string): Promise<number> {
-    if (!isTauri) return Promise.resolve(0)
+    if (!isDesktop) return Promise.resolve(0)
     return invoke<number>('research_sweep', { root })
   },
   /** 报告落盘（Diff 全确认后唯一写库）：返回库内相对路径 */
   researchSaveReport(root: string, id: string, content: string): Promise<string> {
-    if (!isTauri) return Promise.reject(new Error('研究功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('研究功能需要桌面版'))
     return invoke<string>('research_save_report', { root, id, content })
   },
   /** 一次搜索（引擎链在 Rust：按启用序自动降级，notices 带跳过 / 降级提示） */
   researchSearch(query: string, max?: number): Promise<ChainSearchResult> {
-    if (!isTauri) return Promise.reject(new Error('研究功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('研究功能需要桌面版'))
     return invoke<ChainSearchResult>('research_search', { query, max: max ?? null })
   },
   /** 一次网页抓取（SSRF 闸门在 Rust；返回提取后的正文，≤16KB） */
   researchFetch(url: string): Promise<string> {
-    if (!isTauri) return Promise.reject(new Error('研究功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('研究功能需要桌面版'))
     return invoke<string>('research_fetch', { url })
   },
   researchSetConfig(patch: ResearchConfigPatch): Promise<ResearchStatus> {
-    if (!isTauri) return Promise.resolve({ engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, tavily_key_head: null, brave_key_set: false, brave_key_head: null, max_sub_questions: 5, max_sources: 10 })
+    if (!isDesktop) return Promise.resolve({ engines: ['duckduckgo'], searxng_url: '', tavily_key_set: false, tavily_key_head: null, brave_key_set: false, brave_key_head: null, max_sub_questions: 5, max_sources: 10 })
 
     return invoke<ResearchStatus>('research_set_config', { patch })
   },
   /** 测试连接（设置 → 智能体 → 研究搜索）；失败 reject 的是已归类的中文文案 */
   researchTestConnection(engine: string): Promise<number> {
-    if (!isTauri) return Promise.reject(new Error('研究功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('研究功能需要桌面版'))
     return invoke<number>('research_test_connection', { engine })
   },
 
@@ -1972,35 +1971,35 @@ export const backend = {
   },
 
   aiConversations(root: string): Promise<ConversationInfo[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<ConversationInfo[]>('ai_conversations_authed', { root })
   },
   aiMessages(root: string, conversationId: number): Promise<ChatRecord[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<ChatRecord[]>('ai_messages_authed', { root, conversationId })
   },
   aiDeleteConversation(root: string, conversationId: number): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('ai_delete_conversation_authed', { root, conversationId })
   },
   /** /fork（ChatReview PRD §3）：克隆会话（消息/引用/步骤全量）返回新会话 id；原会话保留 */
   aiForkConversation(root: string, conversationId: number): Promise<number> {
-    if (!isTauri) return Promise.reject(new Error('桌面版可用'))
+    if (!isDesktop) return Promise.reject(new Error('桌面版可用'))
     return invoke<number>('ai_fork_conversation_authed', { root, conversationId })
   },
   /** /compact（ChatReview PRD §3）：前端生成摘要后落库为 role='summary' 行（原消息全保留） */
   aiCompactConversation(root: string, conversationId: number, summary: string): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('桌面版可用'))
+    if (!isDesktop) return Promise.reject(new Error('桌面版可用'))
     return invoke<void>('ai_compact_conversation_authed', { root, conversationId, summary })
   },
   /** 会话改标题（PRD 可顺带项） */
   aiRenameConversation(root: string, conversationId: number, title: string): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('桌面版可用'))
+    if (!isDesktop) return Promise.reject(new Error('桌面版可用'))
     return invoke<void>('ai_rename_conversation_authed', { root, conversationId, title })
   },
   /** 删除会话里的一条消息（裁定补充节 3：旁注收进轮可删） */
   aiDeleteMessage(root: string, conversationId: number, messageId: number): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('ai_delete_message_authed', { root, conversationId, messageId })
   },
   /**
@@ -2009,7 +2008,7 @@ export const backend = {
    * 返回会话 id（新会话时是新建的 id）。
    */
   aiChatSave(root: string, payload: { question: string; answer: string; conversationId: number | null; runtime?: string | null; steps?: { server: string; tool: string; args: string; ok: boolean; result: string }[] }): Promise<number | null> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<number | null>('ai_chat_save_authed', {
       save: { root, question: payload.question, answer: payload.answer, hits: [], steps: payload.steps ?? [], conversation_id: payload.conversationId, runtime: payload.runtime ?? null },
     })
@@ -2017,7 +2016,7 @@ export const backend = {
 
   /** 内置向量模型（ADR-048）：是否已下载 + 下载体量 */
   aiLocalModelStatus(): Promise<{ downloaded: boolean; total_bytes: number }> {
-    if (!isTauri) return Promise.resolve({ downloaded: false, total_bytes: 0 })
+    if (!isDesktop) return Promise.resolve({ downloaded: false, total_bytes: 0 })
     return invoke('ai_local_model_status')
   },
   /**
@@ -2025,13 +2024,13 @@ export const backend = {
    * 进度经 `ai-model-download` 事件回传；返回即完成，失败时抛错。
    */
   aiLocalModelDownload(): Promise<{ downloaded: boolean; total_bytes: number }> {
-    if (!isTauri) return Promise.reject(new Error('内置向量模型下载需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('内置向量模型下载需要桌面版'))
     return invoke('ai_local_model_download')
   },
 
   /** 删除已下载的内置向量模型两文件（设置页 ⋯ 菜单两步确认后，T-129②）；返回删后状态（downloaded=false） */
   aiLocalModelDelete(): Promise<{ downloaded: boolean; total_bytes: number }> {
-    if (!isTauri) return Promise.reject(new Error('内置向量模型删除需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('内置向量模型删除需要桌面版'))
     return invoke('ai_local_model_delete')
   },
 
@@ -2039,64 +2038,64 @@ export const backend = {
 
   /** 来源选择对话框：文件夹 / zip（原生对话框，路径不出 WebView 之外） */
   pluginPickFolder(): Promise<string | null> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<string | null>('plugin_pick_folder')
   },
   pluginPickZip(): Promise<string | null> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<string | null>('plugin_pick_zip')
   },
   pluginList(): Promise<PluginInfo[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<PluginInfo[]>('plugin_list')
   },
   /** 安装 = 本地导入（目录或 zip）。Rust 侧做清单校验；安装后默认停用，启用走授权 UI */
   pluginInstall(path: string): Promise<PluginManifest> {
-    if (!isTauri) return Promise.reject(new Error('插件安装需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('插件安装需要桌面版'))
     return invoke<PluginManifest>('plugin_install', { path })
   },
   pluginUninstall(id: string): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('plugin_uninstall', { id })
   },
   pluginSetEnabled(id: string, enabled: boolean): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('plugin_set_enabled', { id, enabled })
   },
   pluginStorageGet(id: string, key: string): Promise<unknown> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<unknown>('plugin_storage_get', { id, key })
   },
   pluginStorageSet(id: string, key: string, value: unknown): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('plugin_storage_set', { id, key, value })
   },
   /** 同步账本等宿主内部数据（不经插件桥，插件碰不到这里） */
   pluginDataGet(id: string): Promise<unknown> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<unknown>('plugin_data_get', { id })
   },
   pluginDataSet(id: string, extra: unknown): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('plugin_data_set', { id, extra })
   },
   /** 市场 = GitHub 索引仅展示（Rust 侧拉取，配置常量 URL；本期不做在线装） */
   pluginMarketList(): Promise<MarketEntry[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<MarketEntry[]>('plugin_market_list')
   },
   pluginOpenRepo(url: string): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('plugin_open_repo', { url })
   },
   /** 随应用分发的可安装包清单（resources/plugins-available；installed = 同 id 已装） */
   pluginAvailableList(): Promise<PluginAvailable[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<PluginAvailable[]>('plugin_available_list')
   },
   /** 从随包资源安装（复用 install_from_dir 校验链；装后默认停用，启用走授权 UI） */
   pluginInstallFromResources(id: string): Promise<PluginManifest> {
-    if (!isTauri) return Promise.reject(new Error('插件安装需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('插件安装需要桌面版'))
     return invoke<PluginManifest>('plugin_install_from_resources', { id })
   },
 
@@ -2104,80 +2103,80 @@ export const backend = {
 
   /** 注册成功返回 email_verified（生产态 false → 前端出邮箱验证面板；dev 恒 true） */
   accountRegister(email: string, password: string): Promise<{ email_verified: boolean }> {
-    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<{ email_verified: boolean }>('account_register', { email, password })
   },
   /** 登录成功返回 logged_in 态；失败 reject 的是 AccountBackendError（设备超限带 devices） */
   accountLogin(email: string, password: string): Promise<AccountBackendState> {
-    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<AccountBackendState>('account_login', { email, password })
   },
   /** 本地登出不被服务端可用性阻塞（ADR-042）：断网也返回 logged_out */
   accountLogout(): Promise<AccountBackendState> {
-    if (!isTauri) return Promise.resolve({ state: 'logged_out', email: null })
+    if (!isDesktop) return Promise.resolve({ state: 'logged_out', email: null })
     return invoke<AccountBackendState>('account_logout')
   },
   /** 刷新轮换；无令牌或已失效 reject NEED_RELOGIN（设置页静默恢复会话用） */
   accountRefresh(): Promise<AccountBackendState> {
-    if (!isTauri) return Promise.reject({ code: 'NEED_RELOGIN', message: '登录已失效，请重新登录' })
+    if (!isDesktop) return Promise.reject({ code: 'NEED_RELOGIN', message: '登录已失效，请重新登录' })
     return invoke<AccountBackendState>('account_refresh')
   },
   accountDevices(): Promise<AccountDevice[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<AccountDevice[]>('account_devices')
   },
   /** 解绑设备，返回解绑后的设备列表 */
   accountUnbind(deviceId: string): Promise<AccountDevice[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<AccountDevice[]>('account_unbind', { deviceId })
   },
   /** 申请注销 → pending_deletion + purge_at（7 天冷静期，可撤销；本地库不受影响） */
   accountDelete(): Promise<DeletionInfo> {
-    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<DeletionInfo>('account_delete_account')
   },
   accountCancelDelete(): Promise<AccountBackendState> {
-    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<AccountBackendState>('account_cancel_delete')
   },
   /** 纯本地读会话状态，不发网络请求 */
   accountGetState(): Promise<AccountBackendState> {
-    if (!isTauri) return Promise.resolve({ state: 'logged_out', email: null })
+    if (!isDesktop) return Promise.resolve({ state: 'logged_out', email: null })
     return invoke<AccountBackendState>('account_get_state')
   },
   /** 权益查询（GET /v1/entitlements，Rust 侧 authed_call）；失败 reject（静默 -- 的封装在 lib/account.ts） */
   accountEntitlements(): Promise<Entitlements> {
-    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<Entitlements>('account_entitlements')
   },
   /** 免登录解绑·验证码请求（409 设备超限死锁出口；6 位码 10 分钟，dev 态打服务端控制台） */
   accountUnbindRequest(email: string, deviceId: string): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<void>('account_unbind_request', { email, deviceId })
   },
   accountUnbindConfirm(email: string, deviceId: string, code: string): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<void>('account_unbind_confirm', { email, deviceId, code })
   },
   /** 密码找回·请求令牌（1 小时有效；服务端响应固定文案不泄露注册状态） */
   accountRecoverRequest(email: string): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<void>('account_recover_request', { email })
   },
   accountRecoverConfirm(token: string, newPassword: string): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<void>('account_recover_confirm', { token, newPassword })
   },
   /** 邮箱验证令牌核销（生产态注册流程） */
   accountVerifyEmail(token: string): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('账号功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('账号功能需要桌面版'))
     return invoke<void>('account_verify_email', { token })
   },
 
   // ---------- WebDAV 受控网络桥（ADR-052）：网络 I/O 全在 Rust 侧 ----------
 
   webdavExec(config: { base_url: string; username: string }, op: WebdavOp): Promise<WebdavResult> {
-    if (!isTauri) return Promise.reject(new Error('WebDAV 同步需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('WebDAV 同步需要桌面版'))
     return invoke<WebdavResult>('webdav_exec', { config, op })
   },
 
@@ -2185,12 +2184,12 @@ export const backend = {
 
   /** 信息中心抓取（hub_exec：https 限定 + 内网拒绝 + 10MiB/30s 帽） */
   hubExec(url: string): Promise<{ status: number; body: string }> {
-    if (!isTauri) return Promise.reject(new Error('信息中心拉取需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('信息中心拉取需要桌面版'))
     return invoke('hub_exec', { url })
   },
   /** PicGo 受控桥（picgo_exec：仅本机 127.0.0.1；heartbeat / upload） */
   picgoExec(config: { server: string }, op: { op: 'heartbeat' } | { op: 'upload'; data_url: string }): Promise<{ status: number; body: string }> {
-    if (!isTauri) return Promise.reject(new Error('PicGo 上传需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('PicGo 上传需要桌面版'))
     return invoke('picgo_exec', { config, op })
   },
 
@@ -2198,54 +2197,54 @@ export const backend = {
 
   /** 批量推送（≤100/批）；200 与 409 都返回逐项结果（409 = 批内含 CAS 冲突） */
   cloudSyncPush(root: string, revisions: CloudPushRevision[], idempotencyKey: string): Promise<CloudPushResponse> {
-    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
+    if (!isDesktop) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
     return invoke<CloudPushResponse>('cloud_sync_push', { root, revisions, idempotencyKey })
   },
   cloudSyncPull(root: string, cursor?: string): Promise<CloudPullResponse> {
-    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
+    if (!isDesktop) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
     return invoke<CloudPullResponse>('cloud_sync_pull', { root, cursor: cursor ?? null })
   },
   cloudSyncState(root: string): Promise<CloudStateResponse> {
-    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
+    if (!isDesktop) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
     return invoke<CloudStateResponse>('cloud_sync_state', { root })
   },
   cloudBlobPut(root: string, blobId: string, content: string): Promise<unknown> {
-    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
+    if (!isDesktop) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
     return invoke('cloud_blob_put', { root, blobId, content })
   },
   cloudBlobGet(root: string, blobId: string): Promise<string> {
-    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
+    if (!isDesktop) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
     return invoke<string>('cloud_blob_get', { root, blobId })
   },
   /** 本库同步账本（`<root>/.nova/cloud-sync.json`）；没有则 null。本地数据：离线可用 */
   cloudLedgerGet(root: string): Promise<unknown> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<unknown>('cloud_ledger_get', { root })
   },
   cloudLedgerSet(root: string, value: unknown): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('cloud_ledger_set', { root, value })
   },
   // ---- 整库同步的文件面（T-121）：非 md 附件经 Rust 直读/直写，不经 JS 文本 IPC ----
 
   /** 非 md 清单：库根递归 stat（点段/SKIP_DIRS/符号链接外全部文件；.md 由引擎忽略走文本路径） */
   cloudListFiles(root: string): Promise<{ path: string; mtime: number; size: number }[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke('cloud_list_files', { root })
   },
   /** 非 md 内容哈希（Rust blake3 直读文件）+ 字节数 */
   cloudFileHash(root: string, path: string): Promise<{ hash: string; size: number }> {
-    if (!isTauri) return Promise.reject(new Error('云同步需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('云同步需要桌面版'))
     return invoke('cloud_file_hash', { root, path })
   },
   /** 非 md 上传：Rust 直读文件字节 PUT（>100MiB 预检拒绝在 Rust 侧兜底） */
   cloudBlobPutFile(root: string, path: string, blobId: string): Promise<unknown> {
-    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
+    if (!isDesktop) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
     return invoke('cloud_blob_put_file', { root, path, blobId })
   },
   /** 非 md 下载：字节直落目标文件（LWW 覆盖语义；原子写） */
   cloudBlobGetToFile(root: string, blobId: string, path: string): Promise<void> {
-    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
+    if (!isDesktop) return Promise.reject({ code: 'NEED_LOGIN', message: '云同步需要登录：请先在设置中登录账号。' })
     return invoke('cloud_blob_get_to_file', { root, blobId, path })
   },
 
@@ -2253,56 +2252,56 @@ export const backend = {
 
   /** 创建分享（服务端同 path 幂等：已有 active 链接返回同一 id） */
   shareCreate(root: string, path: string): Promise<{ id: string; path: string; status: 'active' }> {
-    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '分享需要登录：请先在设置中登录账号。' })
+    if (!isDesktop) return Promise.reject({ code: 'NEED_LOGIN', message: '分享需要登录：请先在设置中登录账号。' })
     return invoke('share_create', { root, path })
   },
   /** 查当前 path 的 active 分享（无则 id 为 null） */
   shareStatus(root: string, path: string): Promise<ShareStatusResp> {
-    if (!isTauri) return Promise.resolve({ id: null })
+    if (!isDesktop) return Promise.resolve({ id: null })
     return invoke<ShareStatusResp>('share_status', { root, path })
   },
   /** 撤销分享（active→revoked 终态不可逆；PRD 文案「该分享链接已撤销。」在面板提示） */
   shareRevoke(root: string, shareId: string): Promise<{ id: string; status: 'revoked' }> {
-    if (!isTauri) return Promise.reject({ code: 'NEED_LOGIN', message: '分享需要登录：请先在设置中登录账号。' })
+    if (!isDesktop) return Promise.reject({ code: 'NEED_LOGIN', message: '分享需要登录：请先在设置中登录账号。' })
     return invoke('share_revoke', { root, shareId })
   },
 
   // ---------- MCP 客户端（N3a / 14 号 §4）：Server 管理、授权与写确认 ----------
 
   mcpList(): Promise<McpServerView[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<McpServerView[]>('mcp_list_servers')
   },
   /** 新增或更新（按 name）；enabled 时保存后自动（重）连接 */
   mcpSaveServer(server: McpServerConfig): Promise<McpServerView[]> {
-    if (!isTauri) return Promise.reject(new Error('MCP 客户端需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('MCP 客户端需要桌面版'))
     return invoke<McpServerView[]>('mcp_save_server', { server })
   },
   mcpRemoveServer(name: string): Promise<McpServerView[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<McpServerView[]>('mcp_remove_server', { name })
   },
   mcpSetEnabled(name: string, enabled: boolean): Promise<McpServerView[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<McpServerView[]>('mcp_set_enabled', { name, enabled })
   },
   /** 失败/降级后的一键重连 */
   mcpConnect(name: string): Promise<McpServerView[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<McpServerView[]>('mcp_connect', { name })
   },
   /** 每工具授权：`read` / `write` / `deny`（缺失 = 默认拒绝） */
   mcpSetToolGrant(server: string, tool: string, grant: string): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('mcp_set_tool_grant', { server, tool, grant })
   },
   /** 写确认弹窗的应答；返回 false = 请求已不在等（超时或已应答） */
   mcpConfirm(requestId: number, approved: boolean, denyForever: boolean): Promise<boolean> {
-    if (!isTauri) return Promise.resolve(false)
+    if (!isDesktop) return Promise.resolve(false)
     return invoke<boolean>('mcp_confirm', { requestId, approved, denyForever })
   },
   mcpStatus(): Promise<McpSummary> {
-    if (!isTauri) return Promise.resolve({ servers: 0, tools: 0 })
+    if (!isDesktop) return Promise.resolve({ servers: 0, tools: 0 })
     return invoke<McpSummary>('mcp_status')
   },
 
@@ -2310,12 +2309,12 @@ export const backend = {
 
   /** 外部 MCP 配置扫描（~/.claude.json 的 mcpServers + ~/.codex/config.toml 的 mcp_servers） */
   mcpScanExternal(): Promise<McpScan> {
-    if (!isTauri) return Promise.resolve({ candidates: [], errors: [] })
+    if (!isDesktop) return Promise.resolve({ candidates: [], errors: [] })
     return invoke<McpScan>('mcp_scan_external')
   },
   /** 导入一条（同名已存在 = 更新连接参数，保留本地授权与启停）；返回刷新后的 Server 列表 */
   mcpImportExternal(source: string, name: string): Promise<McpServerView[]> {
-    if (!isTauri) return Promise.reject(new Error('MCP 导入需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('MCP 导入需要桌面版'))
     return invoke<McpServerView[]>('mcp_import_external', { source, name })
   },
 
@@ -2323,30 +2322,30 @@ export const backend = {
 
   /** 来源选择对话框：文件夹（含 SKILL.md 与 manifest.json） */
   skillsPickFolder(): Promise<string | null> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<string | null>('skills_pick_folder')
   },
   /** 全源技能清单（root = 当前库根：库级 .pi/.agent 目录发现；null = 只回全局与 skills/） */
   skillsList(root?: string | null): Promise<SkillsList> {
-    if (!isTauri) return Promise.resolve({ skills: [], errors: [] })
+    if (!isDesktop) return Promise.resolve({ skills: [], errors: [] })
     return invoke<SkillsList>('skills_list', { root: root ?? null })
   },
   /** 跨库技能同步（T-61）：全局已启用的用户技能复制进 <root>/.nova/skills/（已有副本不覆盖），返回新同步 id */
   skillsSyncVault(root: string): Promise<string[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<string[]>('skills_sync_vault', { root })
   },
   /** 安装 = 本地文件夹导入；安装后即启用（面板可直接选到） */
   skillsInstall(path: string): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('技能安装需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('技能安装需要桌面版'))
     return invoke<void>('skills_install', { path })
   },
   skillsSetEnabled(id: string, enabled: boolean): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('skills_set_enabled', { id, enabled })
   },
   skillsUninstall(id: string): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('skills_uninstall', { id })
   },
 
@@ -2354,36 +2353,36 @@ export const backend = {
 
   /** 点「编辑」：内置/已装技能 → 库级用户副本（已有副本直接返回同一路径，幂等），返回副本目录 */
   skillsEditCopy(root: string, id: string): Promise<string> {
-    if (!isTauri) return Promise.reject(new Error('技能编辑需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('技能编辑需要桌面版'))
     return invoke<string>('skills_edit_copy', { root, id })
   },
   /** 副本内文件清单（相对路径，SKILL.md / manifest.json / prompts/*） */
   skillsFiles(root: string, id: string): Promise<string[]> {
-    if (!isTauri) return Promise.reject(new Error('技能编辑需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('技能编辑需要桌面版'))
     return invoke<string[]>('skills_files', { root, id })
   },
   skillsReadFile(root: string, id: string, rel: string): Promise<string> {
-    if (!isTauri) return Promise.reject(new Error('技能编辑需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('技能编辑需要桌面版'))
     return invoke<string>('skills_read_file', { root, id, rel })
   },
   /** 保存副本内文件：SKILL.md 缺 frontmatter/name 时 Rust 拒绝（reject，不落盘） */
   skillsWriteFile(root: string, id: string, rel: string, content: string): Promise<void> {
-    if (!isTauri) return Promise.reject(new Error('技能编辑需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('技能编辑需要桌面版'))
     return invoke<void>('skills_write_file', { root, id, rel, content })
   },
   /** 新建技能：模板骨架落 <库>/.nova/skills/<新id>，返回新 id */
   skillsNew(root: string, name: string, description: string): Promise<string> {
-    if (!isTauri) return Promise.reject(new Error('技能新建需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('技能新建需要桌面版'))
     return invoke<string>('skills_new', { root, name, description })
   },
   /** 弃用副本跟新版：删库级副本，load 回落内置/原版 */
   skillsDiscardCopy(root: string, id: string): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('skills_discard_copy', { root, id })
   },
   /** 内置包版本是否高于库级副本（「有新版」徽标） */
   skillsNewerVersion(root: string, id: string): Promise<boolean> {
-    if (!isTauri) return Promise.resolve(false)
+    if (!isDesktop) return Promise.resolve(false)
     return invoke<boolean>('skills_newer_version', { root, id })
   },
 
@@ -2391,12 +2390,12 @@ export const backend = {
 
   /** 外部技能扫描（~/.claude/skills、~/.agents/skills、~/.codex/skills；候选不含正文） */
   skillsScanExternal(): Promise<SkillsScan> {
-    if (!isTauri) return Promise.resolve({ candidates: [], errors: [] })
+    if (!isDesktop) return Promise.resolve({ candidates: [], errors: [] })
     return invoke<SkillsScan>('skills_scan_external')
   },
   /** 批量导入（单导传一项）：重复导入 = 整目录覆盖更新；返回新导入 id 与逐条失败文案 */
   skillsImport(paths: string[]): Promise<SkillsImported> {
-    if (!isTauri) return Promise.resolve({ imported: [], errors: [] })
+    if (!isDesktop) return Promise.resolve({ imported: [], errors: [] })
     return invoke<SkillsImported>('skills_import', { paths })
   },
 
@@ -2404,22 +2403,22 @@ export const backend = {
 
   /** 列出回收站全部条目（.trash 内相对路径；mtime 秒 = 删除时保留的最后修改时间） */
   trashList(root: string): Promise<TrashEntry[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke<TrashEntry[]>('trash_list', { root })
   },
   /** 恢复到原相对路径；目标重名自动追加「 2」，返回实际落点 */
   trashRestore(root: string, path: string): Promise<string> {
-    if (!isTauri) return Promise.reject(new Error('回收站在桌面版可用'))
+    if (!isDesktop) return Promise.reject(new Error('回收站在桌面版可用'))
     return invoke<string>('trash_restore', { root, path })
   },
   /** 彻底删除单条（不可逆；调用方负责二次确认） */
   trashPurge(root: string, path: string): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('trash_purge', { root, path })
   },
   /** 清空回收站，返回删除的条目数 */
   trashClear(root: string): Promise<number> {
-    if (!isTauri) return Promise.resolve(0)
+    if (!isDesktop) return Promise.resolve(0)
     return invoke<number>('trash_clear', { root })
   },
   // ---------- Agent 任务（T-76：派活给 claude/codex CLI，只读白名单；产物经 Diff 确认后唯一落盘） ----------
@@ -2429,29 +2428,29 @@ export const backend = {
    *  origin：task = 派活卡（缺省）；chat = T-114 对话级轮次（事件只进 transcript）。
    *  conversationId（T-119，chat 轮）：会话 id——外部运行时由 Rust 据此读写恢复锚（连续会话） */
   agentSpawn(root: string, task: string, timeoutSecs?: number, runtime = 'claude', origin: 'task' | 'chat' = 'task', conversationId?: number | null): Promise<AgentTaskView> {
-    if (!isTauri) return Promise.reject(new Error('派活功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('派活功能需要桌面版'))
     return invoke<AgentTaskView>('agent_spawn', { root, task, timeoutSecs: timeoutSecs ?? null, runtime, origin, conversationId: conversationId ?? null })
   },
   /** 适配器可用性探测（CLI --version 退出码）：派活卡据此把未安装的适配器置灰并提示 */
   async agentDetect(runtime: string): Promise<{ runtime: string; ok: boolean; message: string }> {
-    if (!isTauri) return { runtime, ok: false, message: '适配器探测需要桌面版' }
+    if (!isDesktop) return { runtime, ok: false, message: '适配器探测需要桌面版' }
     return invoke('agent_detect', { runtime })
   },
   /** 系统 agent 扫描（T-114）：并发探测 `--version`（1.5s 超时），结果落 settings 后回传。
    *  首扫默认全启用、系统 pi 在场则默认运行时 = pi；重扫保留既有启停 */
   agentScan(): Promise<{ found: AgentFound[]; enabled: string[]; default: string | null }> {
-    if (!isTauri) return Promise.resolve({ found: [], enabled: [], default: null })
+    if (!isDesktop) return Promise.resolve({ found: [], enabled: [], default: null })
     return invoke('agent_scan')
   },
   /** 会话级运行时（T-114）：切换即存；null = 跟随设置默认 */
   aiConversationRuntime(root: string, conversationId: number, runtime: string | null): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke('ai_conversation_runtime_authed', { root, conversationId, runtime })
   },
   /** 会话的外部 agent 恢复锚（T-119）：agentSessionId 在场 = 回写；缺省 = 查询现值。
    *  首轮新会话（spawn 时 id 未落库）由前端在 aiChatSave 建会话后补写本轮锚 */
   aiConversationAgentSession(root: string, conversationId: number, agentSessionId?: string | null): Promise<string | null> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<string | null>('ai_conversation_agent_session', { root, conversationId, agentSessionId: agentSessionId ?? null })
   },
 
@@ -2459,64 +2458,64 @@ export const backend = {
 
   /** 通道清单（含连接状态投影；configured 只报有无，不回显凭据明文） */
   msgChannels(): Promise<{ channels: MsgChannelView[] }> {
-    if (!isTauri) return Promise.resolve({ channels: [] })
+    if (!isDesktop) return Promise.resolve({ channels: [] })
     return invoke('msg_channels')
   },
   /** 新增/更新通道档案；credentials 在场才写钥匙串（省略 = 保留已存凭据），不完整凭据后端按渠道口径拒绝（wecom 三件 / 其余两件） */
   msgChannelUpsert(channel: Partial<ChannelConfig> & { kind: string }, credentials?: Partial<MsgCredDraft>): Promise<{ channels: MsgChannelView[] }> {
-    if (!isTauri) return Promise.reject(new Error('消息通道需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('消息通道需要桌面版'))
     return invoke('msg_channel_upsert', { channel, credentials: credentials ?? null })
   },
   /** 删除通道：连接线程停止 + 钥匙串随档清 */
   msgChannelDelete(id: string): Promise<{ channels: MsgChannelView[] }> {
-    if (!isTauri) return Promise.resolve({ channels: [] })
+    if (!isDesktop) return Promise.resolve({ channels: [] })
     return invoke('msg_channel_delete', { id })
   },
   /** 测试连接：一次轻量凭据校验往返（不建长连接），结果 {ok, message} */
   msgChannelTest(id: string): Promise<{ ok: boolean; message: string }> {
-    if (!isTauri) return Promise.resolve({ ok: false, message: '测试连接需要桌面版' })
+    if (!isDesktop) return Promise.resolve({ ok: false, message: '测试连接需要桌面版' })
     return invoke('msg_channel_test', { id })
   },
   /** 启停通道：立即对账连接线程（停用 = 断开；启用 = 无凭据则零网络等待） */
   msgChannelToggle(id: string, enabled: boolean): Promise<{ channels: MsgChannelView[] }> {
-    if (!isTauri) return Promise.resolve({ channels: [] })
+    if (!isDesktop) return Promise.resolve({ channels: [] })
     return invoke('msg_channel_toggle', { id, enabled })
   },
   /** 入站会话列表（消息通道视图）：按最近消息排序，分页 */
   msgInboundList(root: string, limit = 50, offset = 0): Promise<MsgPeerView[]> {
-    if (!isTauri) return Promise.resolve([])
+    if (!isDesktop) return Promise.resolve([])
     return invoke('msg_inbound_list', { root, limit, offset })
   },
   /** 入站认领（多窗口去重）：true = 由本窗口负责跑 AI 环 */
   msgInboundClaim(root: string, eventId: string): Promise<boolean> {
-    if (!isTauri) return Promise.resolve(false)
+    if (!isDesktop) return Promise.resolve(false)
     return invoke<{ claimed: boolean }>("msg_inbound_claim", { root, eventId }).then(r => r.claimed)
   },
   /** 回复发回渠道（AI 环收尾；载荷只有回复文本本身） */
   msgReply(root: string, channelId: string, conversationId: number, text: string): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke('msg_reply', { root, channelId, conversationId, text })
   },
   /** 任务快照（未知 id 回 null）：重挂载恢复 / 事件迟到的兜底查询 */
   agentStatus(root: string, id: string): Promise<AgentTaskView | null> {
-    if (!isTauri) return Promise.resolve(null)
+    if (!isDesktop) return Promise.resolve(null)
     return invoke<AgentTaskView | null>('agent_status', { root, id })
   },
   /** 停止任务：杀子进程；终态由 Rust 执行线程统一收口为 killed。返回是否确有运行中的子进程被停 */
   agentKill(root: string, id: string): Promise<boolean> {
-    if (!isTauri) return Promise.resolve(false)
+    if (!isDesktop) return Promise.resolve(false)
     return invoke<boolean>('agent_kill', { root, id })
   },
   /** 产物落盘（DiffView 全确认后的唯一写盘通道）：返回库内相对路径 */
   agentSaveResult(root: string, title: string, content: string): Promise<string> {
-    if (!isTauri) return Promise.reject(new Error('派活功能需要桌面版'))
+    if (!isDesktop) return Promise.reject(new Error('派活功能需要桌面版'))
     return invoke<string>('agent_save_result', { root, title, content })
   },
 
   /** 反馈提交（T-106）：入本地 outbox 即回，离线由 Rust 侧定时自动补送 */
   /** 提交反馈：联系方式选填（T-117），空串 = 载荷不含该字段 */
   feedbackSubmit(content: string, contactName = '', contactEmail = ''): Promise<void> {
-    if (!isTauri) return Promise.resolve()
+    if (!isDesktop) return Promise.resolve()
     return invoke<void>('feedback_submit', { content, contactName, contactEmail })
   },
 }
@@ -2536,13 +2535,13 @@ export type { TrashEntry }
 
 /** 订阅内置向量模型的下载进度事件；非桌面版返回空的退订函数 */
 export function onAiModelEvent(handler: (payload: AiModelEvent) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen<AiModelEvent>('ai-model-download', event => handler(event.payload))
 }
 
 /** 订阅知识库事件；非桌面版返回空的退订函数 */
 export function onVaultEvent(name: VaultEventName, handler: (payload: VaultEventPayload) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen<VaultEventPayload>(name, event => handler(event.payload))
 }
 
@@ -2564,19 +2563,19 @@ export interface MsgInboundEvent {
 
 /** 订阅入站渠道消息；非桌面版返回空的退订函数 */
 export function onMsgInbound(handler: (payload: MsgInboundEvent) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen<MsgInboundEvent>('msg-inbound', event => handler(event.payload))
 }
 
 /** 写类 MCP 调用的确认弹窗事件（`mcp-confirm`）；批准/拒绝经 `backend.mcpConfirm` 应答 */
 export function onMcpConfirm(handler: (payload: McpConfirmEvent) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen<McpConfirmEvent>('mcp-confirm', event => handler(event.payload))
 }
 
 /** MCP Server 状态机变化（`mcp-state`）：设置页刷新徽章用 */
 export function onMcpState(handler: (payload: { name: string; state: string; detail?: string }) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen<{ name: string; state: string; detail?: string }>('mcp-state', event => handler(event.payload))
 }
 
@@ -2590,38 +2589,38 @@ export interface UpdateAutoEvent {
 
 /** 订阅自动更新事件 */
 export function onUpdateAuto(handler: (payload: UpdateAutoEvent) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen<UpdateAutoEvent>('nova:update-auto', event => handler(event.payload))
 }
 
 /** 技能清单变化（`skills-changed`，装/停/卸后 Rust 广播）：AI 坞 `/` 补全面板即时重建 */
 export function onSkillsChanged(handler: () => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen('skills-changed', () => handler())
 }
 
 
 /** Automation 事件推送（`automation-event`：事件入库 / 运行状态变化），自动化视图据此刷新 */
 export function onAutomationEvent(handler: (payload: { root: string; type?: string }) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen<{ root: string; type?: string }>('automation-event', event => handler(event.payload))
 }
 /** T-130① 补跑提示卡（`automation-catchup`：启动扫描发现应用关闭期间错过的定时任务） */
 export function onAutomationCatchup(handler: (payload: { root: string; workflow_id: string; name: string }) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen<{ root: string; workflow_id: string; name: string }>('automation-catchup', event => handler(event.payload))
 }
 
 /** T-130① nova-pi 派发请求（`workflow-agent-request`：automation 的 agent_execute 节点交
  * 前端 piRuntime 工具环执行一轮；automationAgent.ts 的全局驱动据此接活） */
 export function onAutomationAgentRequest(handler: (payload: { id: string; root: string; goal: string; thinking?: string }) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen<{ id: string; root: string; goal: string; thinking?: string }>('workflow-agent-request', event => handler(event.payload))
 }
 
 /** Agent 任务事件（`agent-task`：步骤流 + 终态收口），派活运行卡据此实时推进 */
 export function onAgentTask(handler: (payload: AgentTaskEvent) => void): Promise<UnlistenFn> {
-  if (!isTauri) return Promise.resolve(() => {})
+  if (!isDesktop) return Promise.resolve(() => {})
   return listen<AgentTaskEvent>('agent-task', event => handler(event.payload))
 }
 
@@ -2792,7 +2791,7 @@ export function aiRetrieveCancel(): void {
  * 多回一个 `code` 冻结枚举（ai_config_test 埋点用；不含 URL、Key 与错误原文）。
  */
 export function aiListModelsCoded(params?: { connection_id?: string; base_url?: string; chat_model?: string; api_protocol?: ApiProtocol; api_key?: string }): Promise<{ ok: boolean; models: string[]; error: string | null; code: string | null }> {
-  if (!isTauri) return Promise.resolve({ ok: false, models: [], error: '浏览器预览不可用', code: null })
+  if (!isDesktop) return Promise.resolve({ ok: false, models: [], error: '浏览器预览不可用', code: null })
   return invoke('ai_list_models', { ...params })
 }
 /** 沙箱可安装包（T-121 ④d：resources/plugins-available 里的一份，装后从清单消失） */

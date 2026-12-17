@@ -15,14 +15,14 @@ import { readSourceFrom } from './updateSource'
 import { isPathUnder, isNewWindowArgv, normalizeOsPath, openPathsFromArgv, parentDirOf, type OpenPaths } from './openPaths'
 import { resolveDistFile } from './appDist'
 
-// 窗口规格与 app/src-tauri/tauri.conf.json 一致（1280×800 / min 960×600 / decorations:false 自绘 chrome）
+// 窗口规格：1280×800 / min 960×600 / 无边框（自绘 chrome）
 const WINDOW = { width: 1280, height: 800, minWidth: 960, minHeight: 600 }
 
 // 数据层零迁移（REBUILD-PLAN §0）：NOVA_HOME 沿 %APPDATA%\com.jasperluo.app，keyring service 不变
 const novaHome = process.env.NOVA_HOME ?? path.join(app.getPath('appData'), 'com.jasperluo.app')
 
 // dev：scripts/dev.mjs 注入 app/ vite dev server；prod：nova:// 协议以 app/dist 为根
-// （app dist 用绝对 / 路径引资源，loadFile 会断；与 Tauri 自有协议同模型，app/ 零改动）
+// （app dist 用绝对 / 路径引资源，loadFile 会断）
 const devUrl = process.env.ELECTRON_RENDERER_URL
 const appDist = path.normalize(path.join(__dirname, '../../../app/dist'))
 
@@ -178,10 +178,10 @@ initCrashReporter(novaHome)
 /** 随包资源根：打包 = Electron 的 process.resourcesPath——它本身就是 extraResources 装载位
  * （official-plugins/skills/sample-library/nova-core.exe 都在里面，nova-ort-link 在其父级=安装根）。
  * 1214 修复 #6：旧代码再拼一层 'resources' 得到不存在的 resources/resources，__bootstrap 收到
- * 空串 → ort DLL/官方插件/技能装配全哑。dev = 仓库 app/src-tauri/resources（布局以它为源） */
+ * 空串 → ort DLL/官方插件/技能装配全哑。dev = 仓库 app/core/resources（布局以它为源） */
 function resourcesRoot(): string {
   if (app.isPackaged) return process.resourcesPath
-  return path.normalize(path.join(__dirname, '../../../app/src-tauri/resources'))
+  return path.normalize(path.join(__dirname, '../../../app/core/resources'))
 }
 
 // 飞书反馈凭据（T-106/T-117）：本地文件注入 env（仓库零密钥）——优先级 env 显式设置 > 本地文件 > 内置空常量。
@@ -281,15 +281,15 @@ function createWindow(opts: { root?: string; files?: string[]; pick?: boolean } 
     sendInitial(e)
     drainPending()
   })
-  // WindowChrome 的 onResized（tauri://resize，payload = inner size 物理像素）；浏览器视图随视口重排
+  // WindowChrome 的 onResized（nova://resize，payload = 内容区物理像素）；浏览器视图随视口重排
   win.on('resize', () => {
     if (win.isDestroyed()) return
     const [width, height] = win.getContentSize()
-    hub.broadcastTo(win.webContents, 'tauri://resize', { width, height })
+    hub.broadcastTo(win.webContents, 'nova://resize', { width, height })
     webTabsByWin.get(win.id)?.relayout()
   })
   // 分区处置只配一次（权限默认拒 / 下载系统目录）；网页视图随窗口重排
-  // 主窗零外导航（安全基线，与 Tauri 壳语义对齐）：SPA 是 hash 路由，renderer 发起的
+  // 主窗零外导航（安全基线）：SPA 是 hash 路由，renderer 发起的
   // 顶层导航（外链 anchor 默认行为等）一律拦下——网页只进 WebContentsView，不进主窗
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -310,9 +310,9 @@ function createWindow(opts: { root?: string; files?: string[]; pick?: boolean } 
   return win
 }
 
-// Tauri 兼容 invoke 入口：preload JSON 序列化进来，这里按 browser / 原生命令表 / sidecar 分流。
-// 返回 {ok,value}|{ok,error} 信封，error 原值回填（Tauri 语义：invoke reject 收到的是
-// 序列化错误值本身，通常是字符串），由 preload 在隔离世界转 reject 保真传递。
+// 壳 invoke 入口：preload JSON 序列化进来，这里按 browser / 原生命令表 / sidecar 分流。
+// 返回 {ok,value}|{ok,error} 信封，error 原值回填（invoke reject 收到的是序列化错误值本身，
+// 通常是字符串），由 preload 在隔离世界转 reject 保真传递。
 ipcMain.handle('nova:invoke', async (event, cmd: string, paramsJson: string) => {
   let params: unknown
   try {
@@ -423,7 +423,7 @@ app.on('will-quit', () => {
   sidecar.shutdown()
   loopback.close()
   automationWebhook.close()
-  // 退出形态落 crash 日志（Tauri RunEvent::ExitRequested 的 user_exit 对等）
+  // 退出形态落 crash 日志（exit / user_exit）
   recordExit()
 })
 

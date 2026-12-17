@@ -82,8 +82,8 @@ try {
   // AI 配置：回环假端点（usable() 对 loopback 放行）
   await win.evaluate(
     (port) =>
-      window.__TAURI_INTERNALS__.invoke('get_settings').then((s) =>
-        window.__TAURI_INTERNALS__.invoke('set_settings', {
+      window.nova.invoke('get_settings').then((s) =>
+        window.nova.invoke('set_settings', {
           settings: {
             ...s,
             ai_profiles: [
@@ -135,8 +135,8 @@ try {
     await sleep(1500)
     await win.evaluate(
       (port) =>
-        window.__TAURI_INTERNALS__.invoke('get_settings').then((s) =>
-          window.__TAURI_INTERNALS__.invoke('set_settings', {
+        window.nova.invoke('get_settings').then((s) =>
+          window.nova.invoke('set_settings', {
             settings: {
               ...s,
               ai_profiles: [

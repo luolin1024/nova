@@ -7,10 +7,10 @@ import { parseSidecarLine } from './protocol.ts'
 /**
  * D1 回归锁（T-86 功能测试打回项）：sidecar 业务错误必须结构化透传。
  * Rust to_acct（dispatch.rs）把 Result<_, AccountError> 的 E 序列化进 err.data =
- * {code,message,devices?}——与 Tauri invoke reject 形状对齐，渲染层 classifyAccountError
+ * {code,message,devices?}——与 invoke reject 形状对齐，渲染层 classifyAccountError
  * 据 code 分支（409 设备超限解绑面板 / UNBIND_CODE_INVALID 等）。丢了 data 全部退化为 UNKNOWN。
  */
-test('mapError: -32000 带 data → 结构化对象原样透传（code/devices 存活，Tauri reject 同形状）', () => {
+test('mapError: -32000 带 data → 结构化对象原样透传（code/devices 存活，reject 同形状）', () => {
   const err = { code: -32000, message: '已达设备数量上限，请先在账号设置中解绑一台设备后再登录。', data: { code: 'AUTH_DEVICE_LIMIT', message: '已达设备数量上限，请先在账号设置中解绑一台设备后再登录。', devices: [{ id: 'd-1', name: '办公机', platform: 'windows', last_active_at: '', created_at: '', current: false }] } }
   const out = mapError(err)
   assert.equal(typeof out, 'object')
