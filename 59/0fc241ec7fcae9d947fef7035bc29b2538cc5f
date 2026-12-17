@@ -1,0 +1,301 @@
+.github/workflows/release.yml
+  1c7dc1a8dfddf033 115,137,144,148,153
+.gitignore
+  1c7dc1a8dfddf033 6-7
+"b//345/212/237/350/203/275/350/247/204/345/210/222.md"
+  1c7dc1a8dfddf033 18,46,50
+"b//346/212/200/346/234/257/346/236/266/346/236/204.md"
+  1c7dc1a8dfddf033 7
+"b/docs/review/2026-12-17-T174-/351/235/231/346/200/201/351/252/214/346/224/266.md"
+  1c7dc1a8dfddf033 1-16
+app/core/Cargo.lock
+  1c7dc1a8dfddf033 312,629,836,1011,1023-1024,1035,1057,1312,1525,1590,1592,1594-1595,1617,1681,1787,1821,1978,1997,2025,2139,2151,2157,2160,2162,2167-2168,2170,2173,2176,2178,2180,2184-2185,2187-2193,2195-2197,2199-2200,2204-2205,2207,2209-2211,2215-2216,2218,2221-2222,2224,2227-2229,2233-2234,2338,2520,2698,2803-2804,2810,2842,2871,2942,2944,2946,2948-2949,2955-2956,2958,2962,2984,2987,2989,3018,3041-3042,3050,3140,3558,3560,3591,3598-3599,3601-3604,3607-3608,3610,3994,4006,4019,4052-4053,4167,4176,4194-4196,4198-4201,4354,4473,4552
+app/core/Cargo.toml
+  1c7dc1a8dfddf033 11,33-34
+app/core/NOVA-MCP.md
+  1c7dc1a8dfddf033 5,87
+app/core/src/account.rs
+  1c7dc1a8dfddf033 2,623
+app/core/src/ai/local.rs
+  1c7dc1a8dfddf033 194-195
+app/core/src/ai/mod.rs
+  1c7dc1a8dfddf033 3,563,725-727,1045-1046,1249-1251,1256-1257,1261-1262
+app/core/src/ai/relay.rs
+  1c7dc1a8dfddf033 190,220
+app/core/src/ai/research.rs
+  1c7dc1a8dfddf033 16,821,823
+app/core/src/attachments.rs
+  1c7dc1a8dfddf033 12
+app/core/src/automation.rs
+  1c7dc1a8dfddf033 23,67,134,838,916,918,2053,2097
+app/core/src/graph.rs
+  1c7dc1a8dfddf033 10
+app/core/src/lib.rs
+  1c7dc1a8dfddf033 1,5-7
+app/core/src/mcp/mod.rs
+  1c7dc1a8dfddf033 303-304,334,392,401,406-407,410,417,422-424,429,433,439,447,461,469,481,485-486,548,555,593,611,636,648,653,660,665,673,921,932,943
+app/core/src/mcp/tests.rs
+  1c7dc1a8dfddf033 150,168,177,192,202-203,209,220-221,231,233,237,257-258,268,270,283,296-297,301,306,321-322,332,337,354-355,389,393,396,398,410,414,419,423,436,445,521,524,577,588,590,595,605,610,612
+app/core/src/notes.rs
+  1c7dc1a8dfddf033 12
+app/core/src/nova-core.rs
+  1c7dc1a8dfddf033 5-6,39-42,45,62
+app/core/src/nova-core/dispatch.rs
+  1c7dc1a8dfddf033 8,188,228,246,993,1646,1670,1802,2405,2417,2566,2820,4245,4247
+app/core/src/nova-mcp.rs
+  1c7dc1a8dfddf033 5-7
+app/core/src/orchestrator.rs
+  1c7dc1a8dfddf033 15,580,671,682,1123
+app/core/src/plugin.rs
+  1c7dc1a8dfddf033 583-584,592,844
+app/core/src/projects.rs
+  1c7dc1a8dfddf033 8,1042
+app/core/src/search.rs
+  1c7dc1a8dfddf033 11
+app/core/src/settings.rs
+  1c7dc1a8dfddf033 1,115,642-651,768,806,830
+app/core/src/share.rs
+  1c7dc1a8dfddf033 3
+app/core/src/skills.rs
+  1c7dc1a8dfddf033 213,233,247,474-475,1064
+app/core/src/state.rs
+  1c7dc1a8dfddf033 19-20,48,85,152,162-163,353-379,401-403
+app/core/src/telemetry.rs
+  1c7dc1a8dfddf033 8
+app/core/src/todo.rs
+  1c7dc1a8dfddf033 18,365
+app/core/src/vault.rs
+  1c7dc1a8dfddf033 18,113,856,985,988,1539-1540,1548,1550,1557-1560,1579,2615
+app/core/src/versions.rs
+  1c7dc1a8dfddf033 11
+app/core/tests/fixtures/fake-claude.mjs
+  1c7dc1a8dfddf033 4
+app/core/tests/ts_contract.rs
+  1c7dc1a8dfddf033 3
+app/README.md
+  1c7dc1a8dfddf033 1,15-17,45
+app/src/App.tsx
+  1c7dc1a8dfddf033 1361,1374,1797-1798
+app/src/components/AIPanel.tsx
+  1c7dc1a8dfddf033 1558
+app/src/components/TabStrip.tsx
+  1c7dc1a8dfddf033 323
+app/src/components/WindowChrome.tsx
+  1c7dc1a8dfddf033 2-3,47,64
+app/src/lib/automationAgent.ts
+  1c7dc1a8dfddf033 6
+app/src/lib/backend.ts
+  1c7dc1a8dfddf033 1,17-18,22,26,619,622,1160,1163,1165,1170,1174,1182,1187,1196,1201,1212,1221,1226,1231,1236,1251,1264,1271,1280,1288,1296,1301,1305,1310,1320,1330,1335,1338,1394,1399,1404,1409,1419,1425,1437,1454,1456,1461,1473,1483,1493,1502,1511,1519,1527,1531,1536,1548,1552,1562,1566,1570,1580,1586,1591,1596,1601,1606,1639,1705,1713,1718,1723,1731,1736,1741,1745,1750,1755,1760,1765,1769,1775,1974,1978,1982,1987,1992,1997,2002,2011,2019,2027,2033,2041,2045,2049,2054,2058,2062,2066,2070,2075,2079,2084,2088,2093,2098,2106,2111,2116,2121,2125,2130,2135,2139,2144,2149,2154,2158,2163,2167,2172,2179,2187,2192,2200,2204,2208,2212,2216,2221,2225,2232,2237,2242,2247,2255,2260,2265,2272,2277,2281,2285,2290,2295,2300,2304,2312,2317,2325,2330,2335,2340,2344,2348,2356,2361,2365,2370,2375,2380,2385,2393,2398,2406,2411,2416,2421,2431,2436,2442,2447,2453,2461,2466,2471,2476,2481,2486,2491,2496,2501,2506,2511,2518,2538,2544,2566,2572,2578,2592,2598,2605,2610,2617,2623,2794
+app/src/lib/demo.ts
+  1c7dc1a8dfddf033 11,17
+app/src/lib/generated/AppSettings.ts
+  1c7dc1a8dfddf033 153
+app/src/lib/ipc.ts
+  1c7dc1a8dfddf033 1-94
+app/src/lib/mcp.ts
+  1c7dc1a8dfddf033 3
+app/src/lib/piRuntime.test.ts
+  1c7dc1a8dfddf033 434-435,440,476
+app/src/lib/piRuntime.ts
+  1c7dc1a8dfddf033 20,534
+app/src/lib/share.ts
+  1c7dc1a8dfddf033 6
+app/src/lib/skills.test.ts
+  1c7dc1a8dfddf033 45
+app/src/lib/skills.ts
+  1c7dc1a8dfddf033 1
+app/src/lib/store.test.ts
+  1c7dc1a8dfddf033 5
+app/src/lib/store.ts
+  1c7dc1a8dfddf033 4,1190,2748,2837,2965
+app/src/lib/sync/cloudIo.ts
+  1c7dc1a8dfddf033 7,42,55
+app/src/lib/sync/webdavIo.ts
+  1c7dc1a8dfddf033 7,28
+app/src/lib/telemetry.ts
+  1c7dc1a8dfddf033 1,36,53,239-240,265
+app/src/main.tsx
+  1c7dc1a8dfddf033 10,15
+app/src/plugins/official.automation/AutomationView.tsx
+  1c7dc1a8dfddf033 584
+app/src/plugins/official.projects/RunPanel.tsx
+  1c7dc1a8dfddf033 2
+app/tests/stale-editor.html
+  1c7dc1a8dfddf033 15,62,68
+app/vite.config.ts
+  1c7dc1a8dfddf033 14
+CLAUDE.md
+  1c7dc1a8dfddf033 7
+CONTRIBUTING.md
+  1c7dc1a8dfddf033 29
+desktop/electron-builder.yml
+  1c7dc1a8dfddf033 13
+desktop/README.md
+  1c7dc1a8dfddf033 16,29,33
+desktop/scripts/dev.mjs
+  1c7dc1a8dfddf033 27-28
+desktop/scripts/generate-icons.mjs
+  1c7dc1a8dfddf033 5
+desktop/scripts/vendor.mjs
+  1c7dc1a8dfddf033 24
+desktop/src/main/automationWebhook.ts
+  1c7dc1a8dfddf033 17
+desktop/src/main/crash.ts
+  1c7dc1a8dfddf033 6,8
+desktop/src/main/events.ts
+  1c7dc1a8dfddf033 3,19,64
+desktop/src/main/index.ts
+  1c7dc1a8dfddf033 18,184,284,292
+desktop/src/main/loopback.ts
+  1c7dc1a8dfddf033 12-13,122
+desktop/src/main/native.ts
+  1c7dc1a8dfddf033 10-12,18,132,149,157
+desktop/src/main/protocol.ts
+  1c7dc1a8dfddf033 3,54,60
+desktop/src/main/sidecar.test.ts
+  1c7dc1a8dfddf033 10,13
+desktop/src/main/sidecar.ts
+  1c7dc1a8dfddf033 8,50
+desktop/src/main/updater.ts
+  1c7dc1a8dfddf033 6,8,73,87
+desktop/src/preload/index.ts
+  1c7dc1a8dfddf033 4-5,41,63-64
+README.en.md
+  1c7dc1a8dfddf033 94,102,114,126
+README.md
+  1c7dc1a8dfddf033 90,98,105,119,162-163
+TASKS.md
+  1c7dc1a8dfddf033 27-29
+verify/archive/t174-check-driver.mjs
+  1c7dc1a8dfddf033 1-281
+verify/archive/t174-functest-1217/RESULT.md
+  1c7dc1a8dfddf033 1-65
+verify/archive/t174-resize-check.mjs
+  1c7dc1a8dfddf033 1-33
+verify/archive/t174-stale-dom.mjs
+  1c7dc1a8dfddf033 1-31
+verify/archive/t174-stale-probe.mjs
+  1c7dc1a8dfddf033 1-35
+verify/archive/t174-stale-trace.mjs
+  1c7dc1a8dfddf033 1-60
+verify/batch-check.mjs
+  1c7dc1a8dfddf033 64-65
+verify/debug-del-dialog.mjs
+  1c7dc1a8dfddf033 35-36
+verify/delete-matrix-check.mjs
+  1c7dc1a8dfddf033 57-58
+verify/desktop-echo-stub.mjs
+  1c7dc1a8dfddf033 2
+verify/desktop-smoke.mjs
+  1c7dc1a8dfddf033 19,111-112,115,121,124,130,140-141,164,168,173,190,197,221,226,249
+verify/e2e/functest-w123.spec.ts
+  1c7dc1a8dfddf033 40,173,476,539,558,632
+verify/e2e/functest-w5.spec.ts
+  1c7dc1a8dfddf033 37,72,171,218,220,222,241,256,289,328
+verify/e2e/functest-w6.spec.ts
+  1c7dc1a8dfddf033 139
+verify/e2e/functest-w7.spec.ts
+  1c7dc1a8dfddf033 567,631
+verify/e2e/functest-w8.spec.ts
+  1c7dc1a8dfddf033 193,195
+verify/e2e/functest-w8r.spec.ts
+  1c7dc1a8dfddf033 94
+verify/e2e/helpers.ts
+  1c7dc1a8dfddf033 15,79
+verify/e2e/probe-s13-viewswitch.spec.ts
+  1c7dc1a8dfddf033 71
+verify/e2e/probe-searchmerge.spec.ts
+  1c7dc1a8dfddf033 26
+verify/e2e/s1-first-launch.spec.ts
+  1c7dc1a8dfddf033 31
+verify/e2e/s10-orchestrator.spec.ts
+  1c7dc1a8dfddf033 89,97,101,103,134,139,192,202,206,211,222,241,245
+verify/e2e/s11-agent-gateway.spec.ts
+  1c7dc1a8dfddf033 19,88,93,126,137,142,159,164,191,234-235,243
+verify/e2e/s12-automation.spec.ts
+  1c7dc1a8dfddf033 20,104,119,140,147,157,189,196,214
+verify/e2e/s13-learning.spec.ts
+  1c7dc1a8dfddf033 12,98,122,141,171,189,212
+verify/e2e/s14-plugins.spec.ts
+  1c7dc1a8dfddf033 140,156,161
+verify/e2e/s15-chat-review.spec.ts
+  1c7dc1a8dfddf033 17,144,167,169,171-172,193,211,216,220,226,327
+verify/e2e/s20-chat-destination.spec.ts
+  1c7dc1a8dfddf033 79,82,169
+verify/e2e/s22-knowledge-columns.spec.ts
+  1c7dc1a8dfddf033 203
+verify/e2e/s23-work-modes.spec.ts
+  1c7dc1a8dfddf033 241-242,254
+verify/e2e/s24-link-routing.spec.ts
+  1c7dc1a8dfddf033 34
+verify/e2e/s28-trash-purge.spec.ts
+  1c7dc1a8dfddf033 103
+verify/e2e/s3-search-graph.spec.ts
+  1c7dc1a8dfddf033 22,39
+verify/e2e/s30-image-menu.spec.ts
+  1c7dc1a8dfddf033 14,56,79
+verify/e2e/s34-hub-shell.spec.ts
+  1c7dc1a8dfddf033 4,138-141
+verify/e2e/s37-msg-p1.spec.ts
+  1c7dc1a8dfddf033 20,246
+verify/e2e/s4-ai-gateway.spec.ts
+  1c7dc1a8dfddf033 63,68,70-71
+verify/e2e/s5-research.spec.ts
+  1c7dc1a8dfddf033 37
+verify/e2e/s8-restart-recovery.spec.ts
+  1c7dc1a8dfddf033 59,63,103,111,113-114
+verify/e2e/s9-projects.spec.ts
+  1c7dc1a8dfddf033 58,128,131,238,240-241,250
+verify/e2e/ui5.spec.ts
+  1c7dc1a8dfddf033 4
+verify/ent-check.mjs
+  1c7dc1a8dfddf033 11,171,194
+verify/final-verify.mjs
+  1c7dc1a8dfddf033 501,505,675
+verify/func-verify-check.mjs
+  1c7dc1a8dfddf033 61,132,216,362-363
+verify/n3b-check.mjs
+  1c7dc1a8dfddf033 15,46,189,191
+verify/n4-check.mjs
+  1c7dc1a8dfddf033 199
+verify/pi-check.mjs
+  1c7dc1a8dfddf033 198,251,291
+verify/screenshots.mjs
+  1c7dc1a8dfddf033 85-86,138-139
+verify/skills-slash-check.mjs
+  1c7dc1a8dfddf033 197,303,317,320-321,340
+verify/t33-embed-eval.mjs
+  1c7dc1a8dfddf033 23
+verify/t57b-check.mjs
+  1c7dc1a8dfddf033 4,86
+verify/t60-render-check.mjs
+  1c7dc1a8dfddf033 2
+verify/t98-check.mjs
+  1c7dc1a8dfddf033 76-77,88,92
+verify/w1-check.mjs
+  1c7dc1a8dfddf033 14,241,296,314,354,394,397,405,407,414-415,431,436,447,462
+verify/w2-check.mjs
+  1c7dc1a8dfddf033 12,219,275,290,293,299-300,314,316-317,319-320,327
+verify/w4-check.mjs
+  1c7dc1a8dfddf033 12,264,295,305,317,326,330,332,420,427,451,454,466,468,481,483,504,536,556
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "590fc241ec7fcae9d947fef7035bc29b2538cc5f",
+  "prompts": {
+    "1c7dc1a8dfddf033": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a28454-a21d-77ae-8ef1-c6d591e290a9",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1522,
+      "total_deletions": 0,
+      "accepted_lines": 1522,
+      "overriden_lines": 0
+    }
+  }
+}
