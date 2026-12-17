@@ -1,0 +1,27 @@
+verify/archive/projfinish-1217/probe-boot.mjs
+  d65b272f41d5d9a0 1-60
+verify/archive/projfinish-1217/probe-projboot.spec.ts
+  d65b272f41d5d9a0 1-49
+verify/archive/projfinish-1217/probe-projsettings.spec.ts
+  d65b272f41d5d9a0 1-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "1b079ba4af555cce0d9b9e50c877c50972cdd2b5",
+  "prompts": {
+    "d65b272f41d5d9a0": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 160,
+      "total_deletions": 0,
+      "accepted_lines": 160,
+      "overriden_lines": 0
+    }
+  }
+}
