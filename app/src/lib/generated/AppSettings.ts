@@ -25,6 +25,10 @@ mode: string,
  */
 theme: string, journal_folder: string, pages_folder: string, 
 /**
+ * 项目卡文件夹（T-162）：项目卡 md 的落点，识别与列表都扫这里
+ */
+projects_folder: string, 
+/**
  * 日志模板（T-118⑥，T-120 消费）：日志笔记（YYYY-MM-DD.md）创建时套用的库内 .md 模板，
  * 值为库内相对路径；默认 None，sanitize 空 / 非法值归 None（未配置）
  */
@@ -155,6 +159,11 @@ auto_update: boolean,
  * electron-updater feed（generic provider，latest.yml 与安装包同 tag 目录）；缺省/未知值回落 github
  */
 update_source: string, 
+/**
+ * 自动安装（T-169）：发现的更新自动后台下载，完成后退出/重启时静默安装并拉起新版。
+ * 默认开；关 = 只检查提示，下载安装走「关于」手动流程
+ */
+auto_update_install: boolean, 
 /**
  * 图谱缓存预热（容量门③遗留）：索引收口后后台预热 top 图缓存，首次打开图谱即命中。默认开
  */

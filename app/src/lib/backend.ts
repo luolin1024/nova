@@ -232,6 +232,8 @@ export interface AppSettings {
   editor_dialog_preview: boolean
   /** 自动更新（条 18）：默认开；检查失败（404/网络）按「已是最新」静默 */
   auto_update: boolean
+  /** 自动安装（T-169）：发现的更新自动后台下载，完成后退出时静默安装并拉起新版。默认开；缺省 = 旧设置文件（回 true） */
+  auto_update_install?: boolean
   /** 更新源（2026-12-11）：github（默认）/ gitee 国内镜像；Electron 壳按它动态切更新 feed，缺省 = 旧设置文件（回 github） */
   update_source?: 'github' | 'gitee'
   /** 系统 agent 扫描结果（T-114）：agent_scan 写入；缺省 = 旧设置文件（视为未扫描） */
@@ -1289,6 +1291,11 @@ export const backend = {
   async checkUpdate(): Promise<{ rid: number; version: string } | null> {
     if (!isTauri) return null
     return invoke('check_update')
+  },
+  /** 自动检查现状（T-169）：渲染进程挂载时拉一次，补挂载前错过的 nova:update-auto 广播 */
+  async updateAutoState(): Promise<{ found: { rid: number; version: string } | null; downloaded: string | null }> {
+    if (!isTauri) return { found: null, downloaded: null }
+    return invoke('update_auto_state')
   },
   /** 下载并安装检查到的更新（Windows NSIS 静默安装，完成后按安装器行为收尾）；进度经 Channel 上报 */
   downloadAndInstallUpdate(rid: number, onEvent?: (e: { event: string; data?: unknown }) => void): Promise<void> {
@@ -2556,6 +2563,20 @@ export function onMcpConfirm(handler: (payload: McpConfirmEvent) => void): Promi
 export function onMcpState(handler: (payload: { name: string; state: string; detail?: string }) => void): Promise<UnlistenFn> {
   if (!isTauri) return Promise.resolve(() => {})
   return listen<{ name: string; state: string; detail?: string }>('mcp-state', event => handler(event.payload))
+}
+
+/** 自动更新事件（T-169 `nova:update-auto`，main 每日检查/自动下载广播）：启动提示与设置页更新行消费 */
+export interface UpdateAutoEvent {
+  phase: 'found' | 'downloading' | 'progress' | 'downloaded' | 'failed'
+  version?: string
+  rid?: number
+  percent?: number
+}
+
+/** 订阅自动更新事件 */
+export function onUpdateAuto(handler: (payload: UpdateAutoEvent) => void): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {})
+  return listen<UpdateAutoEvent>('nova:update-auto', event => handler(event.payload))
 }
 
 /** 技能清单变化（`skills-changed`，装/停/卸后 Rust 广播）：AI 坞 `/` 补全面板即时重建 */

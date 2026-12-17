@@ -3,7 +3,7 @@
 //    仅 out/** 不够；布局保持 <vendor>/<pkg> 原样，browser.ts 改指向 vendor 即可）
 // 2) nova-core.exe + onnxruntime.dll → build/native/（extraResources/extraFiles 暂存位，
 //    build 产物不入库，见根 .gitignore；electron-builder yml 只引相对路径）
-import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -35,3 +35,10 @@ for (const [src, dst] of FILES) {
   copyFileSync(from, to)
   console.log(`[vendor] ${dst} ← ${path.relative(desktop, from)} (${Math.round(statSync(to).size / 1024)}KB)`)
 }
+
+// dev-app-update.yml：electron-updater 的 dev 态配置面（unpackaged 运行 check/download 都会读它解析
+// updaterCacheDirName，缺文件 = ENOENT 噪音；QA exe / E2E 的 unpackaged 运行同坑，T-169 实证）。
+// feed 实际来源 = 启动期 setFeedURL（NOVA_UPDATE_ENDPOINT 覆盖或 settings 更新源解析），此处只是占位。
+mkdirSync(path.join(desktop, 'out/main'), { recursive: true })
+writeFileSync(path.join(desktop, 'out/main/dev-app-update.yml'), 'provider: generic\nurl: https://github.com/luolin1024/nova/releases/latest/download/\nupdaterCacheDirName: nova-updater\n')
+console.log('[vendor] out/main/dev-app-update.yml ← 占位（dev 态 updater 配置面）')

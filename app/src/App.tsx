@@ -12,7 +12,7 @@ import {
   type ReactNode,
   type UIEvent as ReactUIEvent,
 } from 'react'
-import { aiRetrieveCancellable, backend, onVaultEvent, type NoteInfo, type NoteRef, type TagCount } from './lib/backend'
+import { aiRetrieveCancellable, backend, onUpdateAuto, onVaultEvent, type NoteInfo, type NoteRef, type TagCount } from './lib/backend'
 import { subscribeInbound } from './lib/messaging'
 import { diffPieces } from './lib/diff'
 import { escapeLayer } from './lib/escapeChain'
@@ -26,6 +26,7 @@ import {
   aiSessionOf,
   applyEditorPrefs,
   applyTheme,
+  applyUpdateAuto,
   boot,
   clamp,
   closeFind,
@@ -618,20 +619,40 @@ function Shell() {
     if (!s.booted) return
     window.__NOVA_SHELL__?.reportVaultRoot(s.root)
   }, [s.booted, s.root])
-  // ---------- 自动更新（条 17/18）：开关默认开；启动静默检查一次，发现新版只提示不打扰。
-  // 检查失败（无发布产物 404 / 网络不通）静默——「已是最新」语义，与设置「关于」手动检查同一容错口径
-  const updateChecked = useRef(false)
+  // ---------- 自动更新（T-169）：检查/下载/装全在 main（每日 08:00 定时 + 开机补跑），这里只呈现。
+  // 挂载先拉一次现状（补订阅前错过的 nova:update-auto 广播），再订阅增量；同版重复发现不重复打扰
+  const updateAutoStarted = useRef(false)
+  const lastFoundVersion = useRef<string | null>(null)
   useEffect(() => {
-    if (updateChecked.current || !s.settings.auto_update) return
-    updateChecked.current = true
+    if (updateAutoStarted.current) return
+    updateAutoStarted.current = true
+    const foundToast = (version: string): void => toast(`发现新版本 v${version}：右上角 ⬇ 或 设置 → 关于 可更新`)
+    const readyToast = (version: string): void => toast(`新版本 v${version} 已下载完成，重启 Nova 时自动安装`)
     void backend
-      .checkUpdate()
-      .then(u => {
-        setUpdateReady(u)
-        if (u) toast(`发现新版本 v${u.version}：右上角 ⬇ 或 设置 → 关于 可更新`)
+      .updateAutoState()
+      .then(st => {
+        if (st.found) {
+          setUpdateReady(st.found)
+          lastFoundVersion.current = st.found.version
+        }
+        if (st.downloaded) {
+          applyUpdateAuto({ phase: 'downloaded', version: st.downloaded })
+          readyToast(st.downloaded)
+        } else if (st.found) {
+          foundToast(st.found.version)
+        }
       })
       .catch(() => {})
-  }, [s.settings.auto_update])
+    void onUpdateAuto(e => {
+      applyUpdateAuto(e)
+      if (e.phase === 'found' && e.version && lastFoundVersion.current !== e.version) {
+        lastFoundVersion.current = e.version
+        foundToast(e.version)
+      } else if (e.phase === 'downloaded' && e.version) {
+        readyToast(e.version)
+      }
+    })
+  }, [])
 
   // ---------- 主题：设置是事实来源；跟随系统时监听系统切换 ----------
   const theme = s.settings.theme

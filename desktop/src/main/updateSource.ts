@@ -51,3 +51,14 @@ export function readSourceFrom(dir: string): UpdateSource {
     return 'github'
   }
 }
+
+/** 自动更新两档开关（T-169）：check = 每日检查/开机补跑，install = 自动下载+退出静默安装。
+ * 缺字段 = 默认开（遥测同口径）；坏 JSON/缺文件 = 全开。每次检查触发现读，开关改动即时生效 */
+export function readUpdateFlags(dir: string): { check: boolean; install: boolean } {
+  try {
+    const s = JSON.parse(readFileSync(path.join(dir, 'settings.json'), 'utf8')) as { auto_update?: unknown; auto_update_install?: unknown }
+    return { check: s.auto_update !== false, install: s.auto_update_install !== false }
+  } catch {
+    return { check: true, install: true }
+  }
+}

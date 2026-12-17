@@ -10,7 +10,7 @@ import { initCrashReporter, recordExit } from './crash'
 import { startLoopback } from './loopback'
 import { startAutomationWebhook } from './automationWebhook'
 import { handleSidecarEvent } from './workflow-sandbox'
-import { applyUpdateSource } from './updater'
+import { applyUpdateSource, installOnQuit, startAutoUpdate } from './updater'
 import { readSourceFrom } from './updateSource'
 import { isPathUnder, isNewWindowArgv, normalizeOsPath, openPathsFromArgv, parentDirOf, type OpenPaths } from './openPaths'
 import { resolveDistFile } from './appDist'
@@ -386,6 +386,8 @@ app.whenReady().then(async () => {
   }
   // 更新源随 settings.json 启动应用（github 默认 / gitee 镜像动态 feed；此后每次 check_update 前重放）
   void applyUpdateSource(readSourceFrom(novaHome))
+  // T-169 每日 08:00 自动检查（开机即查一次补跑）+ 自动下载；完成后退出时静默安装拉起新版
+  startAutoUpdate(novaHome, (e) => hub.broadcast('nova:update-auto', e))
   // sidecar 一次性装配：官方插件 / 内置技能补齐 + MCP autostart + 运行时 DLL 登记
   // （资源不存在时 sidecar 各自安全降级；sidecar 不在 = 显式错误面，invoke 时不炸壳）
   const resources = resourcesRoot()
@@ -402,6 +404,7 @@ ipcMain.on('nova:vault-root', (event, root: unknown) => {
 
 app.on('before-quit', () => {
   quitting = true
+  installOnQuit()
 })
 app.on('window-all-closed', () => {
   // macOS 惯例进程常驻（右键/文件关联随时唤起新窗口）；其余平台全窗关闭即退出

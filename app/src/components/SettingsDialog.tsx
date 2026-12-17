@@ -71,6 +71,7 @@ const templateError = (v: string, kind: 'file' | 'dir'): string | null => {
 export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, initialAiTab, root }: Props) {
   const [group, setGroup] = useState<GroupKey>('appearance')
   const account = useStore().account // 云同步目录项按登录态给引导（登录态经 store 动作实时更新）
+  const updateAuto = useStore().updateAuto // T-169 自动下载后台态（进度/就绪/失败行）
   const [draft, setDraft] = useState<Draft>(() => pick(settings))
   /** 连接与模型条目草稿（保存随 settings.ai_connections/ai_models 整对象落盘）；凭据/模型分离 T-109 */
   const [connections, setConnections] = useState<AiConnection[]>([])
@@ -784,7 +785,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
               <Row label="版本" labelledBy={`${base}-ver`} hint="Nova · 本地优先的双链 AI 知识库">
                 <span className="text-body text-ink tabular-nums">v{pkg.version}</span>
               </Row>
-              <Row label="自动更新" labelledBy={`${base}-update`} hint="开启后启动时静默检查新版本（端点 = GitHub Releases，latest.json）；检查不到发布或网络不通时按「已是最新」处理，零打扰。手动检查立即生效">
+              <Row label="自动更新" labelledBy={`${base}-update`} hint="开启后应用常驻期间每天 08:00 自动检查新版本（开机错过该时刻则启动时补查一次；端点 = GitHub Releases / Gitee 镜像，latest.yml）；检查不到发布或网络不通时按「已是最新」处理，零打扰。手动检查立即生效">
                 <div className="flex items-center gap-2">
                   <Segmented
                     labelledBy={`${base}-update`}
@@ -805,6 +806,17 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                     {update.phase === 'checking' ? '检查中…' : update.phase === 'installing' ? '下载安装中…' : '检查更新'}
                   </button>
                 </div>
+              </Row>
+              <Row label="自动安装" labelledBy={`${base}-updinst`} hint="开启后发现的更新自动后台下载，下载完成后退出 Nova 时静默安装并自动拉起新版本（不中断当前会话）；关闭则仅提示新版本，下载安装改走手动流程。下载失败会在下次检查时自动重试">
+                <Segmented
+                  labelledBy={`${base}-updinst`}
+                  options={[
+                    { key: 'off', text: '关闭' },
+                    { key: 'on', text: '开启' },
+                  ]}
+                  value={(settings.auto_update_install ?? true) ? 'on' : 'off'}
+                  onChange={key => void onSave({ auto_update_install: key === 'on' })}
+                />
               </Row>
               <Row label="更新源" labelledBy={`${base}-updsrc`} hint="更新检查与安装包下载源：GitHub Releases（默认官方源）/ 国内镜像 Gitee（与官方源同版本号同步发布），网络不畅时选它">
                 <Segmented
@@ -831,6 +843,14 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   </button>
                 </div>
               )}
+              {/* T-169 自动下载后台态（main 每日检查/下载广播的投影） */}
+              {updateAuto.phase === 'downloading' && (
+                <div className="py-1 text-small text-muted">新版本 v{updateAuto.version} 后台下载中 {updateAuto.percent}%</div>
+              )}
+              {updateAuto.phase === 'downloaded' && (
+                <div className="py-1 text-small text-muted">新版本 v{updateAuto.version} 已下载完成，退出 Nova 时自动安装</div>
+              )}
+              {updateAuto.phase === 'failed' && <div className="py-1 text-small text-muted">自动下载失败，将在下次检查时自动重试</div>}
               {update.note && <div className="py-1 text-small text-muted">{update.note}</div>}
             </>
           )}

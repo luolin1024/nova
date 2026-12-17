@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { logCrash } from './crash'
 import type { EventHub } from './events'
-import { applyUpdateSource, checkForUpdate, downloadAndInstall } from './updater'
+import { applyUpdateSource, checkForUpdate, downloadAndInstall, updateAutoState } from './updater'
 import { readSourceFrom } from './updateSource'
 
 /**
@@ -16,7 +16,7 @@ import { readSourceFrom } from './updateSource'
  */
 
 /** Tauri 命令面里的壳原生命令（其余 invoke 一律走 sidecar） */
-const SHELL_COMMANDS: string[] = ['pick_folder', 'check_update', 'log_crash', 'load_sample_library', 'skills_pick_folder', 'plugin_pick_folder', 'plugin_pick_zip', 'automation_webhook_info']
+const SHELL_COMMANDS: string[] = ['pick_folder', 'check_update', 'update_auto_state', 'log_crash', 'load_sample_library', 'skills_pick_folder', 'plugin_pick_folder', 'plugin_pick_zip', 'automation_webhook_info']
 
 
 export function isNativeCommand(cmd: string): boolean {
@@ -62,6 +62,9 @@ export async function handleNative(cmd: string, args: Record<string, unknown>, w
       // 每次检查前重放更新源（boot 已应用一次；设置落盘变更在此生效，切源后首次检查即用新 feed）
       await applyUpdateSource(readSourceFrom(deps.novaHome))
       return checkForUpdate()
+    case 'update_auto_state':
+      // T-169：渲染进程挂载时拉取自动检查现状（补订阅前错过的 nova:update-auto 广播）
+      return updateAutoState()
     case 'log_crash':
       // crash.rs log_crash 对等（crash.ts 同一 fail-closed 校验；无 root，不入 B4）
       logCrash(String(args.kind ?? ''), String(args.code ?? ''), String(args.message ?? ''), String(args.stack ?? ''))

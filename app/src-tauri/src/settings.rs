@@ -118,6 +118,9 @@ pub struct AppSettings {
     /// 更新源（2026-12-11）：`github`（默认）/ `gitee`（国内镜像）。Electron 壳按它动态切
     /// electron-updater feed（generic provider，latest.yml 与安装包同 tag 目录）；缺省/未知值回落 github
     pub update_source: String,
+    /// 自动安装（T-169）：发现的更新自动后台下载，完成后退出/重启时静默安装并拉起新版。
+    /// 默认开；关 = 只检查提示，下载安装走「关于」手动流程
+    pub auto_update_install: bool,
     /// 图谱缓存预热（容量门③遗留）：索引收口后后台预热 top 图缓存，首次打开图谱即命中。默认开
     pub graph_prewarm: bool,
     /// 系统 agent 扫描结果（T-114）：agent_scan 命令写入（并发探测 `--version`），重新扫描覆盖
@@ -326,6 +329,7 @@ impl Default for AppSettings {
             editor_dialog_preview: false,
             auto_update: true,
             update_source: "github".to_string(),
+            auto_update_install: true,
             graph_prewarm: true,
             agents_found: Vec::new(),
             agents_enabled: Vec::new(),
@@ -998,6 +1002,17 @@ mod tests {
         assert_eq!(parse(serde_json::json!({ "update_source": "gitee" })).update_source, "gitee");
         assert_eq!(parse(serde_json::json!({ "update_source": "oss" })).update_source, "github");
         assert_eq!(AppSettings::default().update_source, "github");
+    }
+
+    #[test]
+    fn auto_update_install_flags_fall_back() {
+        // T-169：缺字段 = 默认全开（存量 settings.json 无 auto_update_install 键也解析成功）
+        assert!(AppSettings::default().auto_update_install);
+        assert!(parse(serde_json::json!({})).auto_update_install);
+        assert!(parse(serde_json::json!({ "auto_update_install": true })).auto_update_install);
+        assert!(!parse(serde_json::json!({ "auto_update_install": false })).auto_update_install);
+        // 落盘 roundtrip：false 不被 sanitize 归一
+        assert!(!parse(serde_json::json!({ "auto_update_install": false })).sanitize().auto_update_install);
     }
 
     /// 编辑器偏好（条 12）：越界夹回默认区间；随整对象读写序列化（T-109 起含连接/条目字段）

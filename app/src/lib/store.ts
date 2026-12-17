@@ -11,6 +11,7 @@ import {
   type NoteMeta,
   type ReadResult,
   type SyncResult,
+  type UpdateAutoEvent,
   type VaultEventPayload,
 } from './backend'
 import type { AiStep } from './aiPanel'
@@ -216,6 +217,8 @@ export interface State {
   updateReady: { rid: number; version: string } | null
   /** 更新下载安装进行中（两处入口共用同一在途态，防双击重复触发） */
   updateInstalling: boolean
+  /** T-169 自动更新后台态（main 每日检查/自动下载广播的投影；设置页更新行显示下载进度与就绪态） */
+  updateAuto: { phase: 'idle' | 'downloading' | 'downloaded' | 'failed'; version: string | null; percent: number }
 }
 
 /** AI 会话流里的一条（AIPanel 的 Msg 提升进 store；steps 从 ai_messages.steps 解析） */
@@ -329,6 +332,7 @@ const initial: State = {
   todosViewMode: 'list',
   updateReady: null,
   updateInstalling: false,
+  updateAuto: { phase: 'idle', version: null, percent: 0 },
   webTabs: {},
 }
 
@@ -1888,6 +1892,15 @@ export async function saveSettings(patch: Partial<AppSettings>): Promise<void> {
 /** 记录可用更新（null = 清除）；只由两处检查入口写入 */
 export function setUpdateReady(u: { rid: number; version: string } | null): void {
   set({ updateReady: u })
+}
+
+/** 自动更新广播入 store（found 同步 updateReady 供 chrome 下载钮；同版不重复打扰提示由调用方判） */
+export function applyUpdateAuto(e: UpdateAutoEvent): void {
+  if (e.phase === 'found' && e.version && e.rid !== undefined) setUpdateReady({ rid: e.rid, version: e.version })
+  if (e.phase === 'progress') set({ updateAuto: { phase: 'downloading', version: e.version ?? null, percent: e.percent ?? 0 } })
+  else if (e.phase === 'downloading') set({ updateAuto: { phase: 'downloading', version: e.version ?? null, percent: 0 } })
+  else if (e.phase === 'downloaded') set({ updateAuto: { phase: 'downloaded', version: e.version ?? null, percent: 100 } })
+  else if (e.phase === 'failed') set({ updateAuto: { phase: 'failed', version: e.version ?? null, percent: 0 } })
 }
 
 /** 下载并安装在途更新：Electron 装完自启退出（NSIS 契约）；失败 toast 并保留可重试。返回是否成功 */
