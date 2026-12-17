@@ -1,0 +1,25 @@
+desktop/scripts/generate-icons.mjs
+  19bebcc5fd14a549 240-249
+TASKS.md
+  19bebcc5fd14a549 76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "133ec08c544245039bd3c28fd79ca2021f402edb",
+  "prompts": {
+    "19bebcc5fd14a549": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27df3-47cf-73bb-935e-16021bbe99c4",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 11,
+      "total_deletions": 0,
+      "accepted_lines": 11,
+      "overriden_lines": 0
+    }
+  }
+}
