@@ -1,0 +1,31 @@
+"b/verify/archive/sessionbg-171-functest-1218/probe-stage/vault/pages//347/264/242/345/274/225/345/216/237/347/220/206.md"
+  6545bc2122eedc5f 1-3
+TASKS.md
+  6545bc2122eedc5f 77
+verify/archive/sessionbg-171-functest-1218/probe-err.mjs
+  6545bc2122eedc5f 10,12,35-40,53
+verify/archive/sessionbg-171-functest-1218/probe-longbg.mjs
+  6545bc2122eedc5f 13,15,63-64,67
+verify/archive/sessionbg-171-functest-1218/probe-stage/home/settings.json
+  6545bc2122eedc5f 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "571d9ac06876b8d1602fdcbd64c22a701eaaebf9",
+  "prompts": {
+    "6545bc2122eedc5f": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a283be-6668-76c6-b545-fe88a10fd869",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 19,
+      "total_deletions": 0,
+      "accepted_lines": 19,
+      "overriden_lines": 0
+    }
+  }
+}
