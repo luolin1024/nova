@@ -194,6 +194,8 @@ export interface AppSettings {
   version_stars: Record<string, number[]>
   /** 收藏（打磨 4 A1）：库根 → 收藏的库内路径（.md 文件） */
   favorites: Record<string, string[]>
+  /** 会话已读时间（T-171）：`${root}|${会话id}` → 最近一次打开的 epoch 秒；会话列表绿点（完成后未读）据此判定 */
+  ai_read_at: Record<string, number>
   /** 账号域（W3a）：官方云 API 地址（配置常量，占位默认） */
   account: { api_base: string }
   /** AI 坞宽度（打磨六波）：280–600，右栏拖宽随设置落盘 */
@@ -962,6 +964,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   shortcuts: {},
   version_stars: {},
   favorites: {},
+  ai_read_at: {},
   account: { api_base: '' },
   ai_width: 344,
   delete_mode: 'trash',

@@ -31,6 +31,12 @@ g.window = g
 g.dispatchEvent = () => true
 g.document = { documentElement: { dataset: {} } }
 g.matchMedia = () => ({ matches: false })
+// T-171 会话已读标记走 localStorage（durable UI 态）：node 里给最小存根
+const lsStore: Record<string, string> = {}
+g.localStorage = {
+  getItem: (k: string) => lsStore[k] ?? null,
+  setItem: (k: string, v: string) => { lsStore[k] = String(v) },
+}
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -767,5 +773,55 @@ test('W4Fix5 新建建议信号：正文空 → 活跃文档签词干补 title�
   } finally {
     await store.saveSettings({ mode: cur.mode })
     for (const p of pads) demo.trash(p)
+  }
+})
+
+test('会话列表状态（T-171）：未落库活动会话进列表、运行中/未读/已读判定、点开与看完收尾即已读', async () => {
+  await store.openVault(demo.root)
+  const now = Math.floor(Date.now() / 1000)
+  const origAiConvs = backend.aiConversations
+  const conv = { id: 1711, title: '已落库会话', created_at: now - 7200, updated_at: now - 3600, runtime: null }
+  backend.aiConversations = async () => [conv]
+  try {
+    await store.refreshAiConversations(demo.root)
+    // ① 落库会话「完成后从未打开」→ 未读绿点
+    assert.equal(store.aiConvRows(demo.root).find(r => r.id === 1711)?.status, 'unread', '完成后未打开 = 未读')
+    // ② 点开 = 已读：绿点熄灭（openConversation 萂已读标记）
+    store.openConversation(demo.root, 1711)
+    await until(() => store.aiReadAtOf(demo.root, 1711) > 0)
+    assert.equal(store.aiConvRows(demo.root).find(r => r.id === 1711)?.status, null, '点开即已读')
+    // ③ 活跃句柄在跑 → running 压过未读；用户看着它收尾（活跃句柄翻 false）= 已读，不亮点
+    store.aiUpdate(store.getState().aiActiveId!, s => ({ ...s, streaming: true }))
+    assert.equal(store.aiConvRows(demo.root).find(r => r.id === 1711)?.status, 'running', '运行中优先呈现')
+    store.aiUpdate(store.getState().aiActiveId!, s => ({ ...s, streaming: false }))
+    await until(() => store.aiReadAtOf(demo.root, 1711) >= now, 50)
+    assert.equal(store.aiConvRows(demo.root).find(r => r.id === 1711)?.status, null, '看着收尾不亮点')
+    // ④ 后台完成（updated_at 越过已读时刻且句柄非活跃）→ 未读回归
+    store.openConversation(demo.root, null) // 用户切去别的会话，1711 的句柄沉到后台
+    const bgKey = Object.entries(store.getState().aiSessions).find(([, h]) => h.conversationId === 1711)![0]
+    store.aiUpdate(Number(bgKey), s => ({ ...s, streaming: true }))
+    backend.aiConversations = async () => [{ ...conv, updated_at: now + 5 }]
+    await store.refreshAiConversations(demo.root)
+    assert.equal(store.aiConvRows(demo.root).find(r => r.id === 1711)?.status, 'running', '后台续跑仍标运行中')
+    store.aiUpdate(Number(bgKey), s => ({ ...s, streaming: false })) // 非活跃收尾：不标已读
+    assert.equal(store.aiConvRows(demo.root).find(r => r.id === 1711)?.status, 'unread', '后台完成的新回复回归未读')
+    // ⑤ 未落库活动会话（首轮在跑）进列表并标运行中；点它按句柄呈现
+    store.openConversation(demo.root, null)
+    const liveKey = store.getState().aiActiveId!
+    store.aiUpdate(liveKey, s => ({ ...s, streaming: true, messages: [...s.messages, { role: 'user' as const, content: '首轮问题', cites: [] }] }))
+    const live = store.aiConvRows(demo.root).find(r => r.key === liveKey)
+    assert.ok(live, '未落库活动会话有行（「＋新对话」立即可见）')
+    assert.equal(live?.status, 'running', '首轮在跑标运行中')
+    assert.equal(live?.title, '首轮问题', '标题取首条用户消息')
+    // ⑥ 干净空句柄不进列表
+    store.openConversation(demo.root, null)
+    const blankKey = store.getState().aiActiveId!
+    assert.ok(!store.aiConvRows(demo.root).some(r => r.key === blankKey), '干净空句柄不占行')
+    // ⑦ presentAiSession 切回活动句柄
+    store.presentAiSession(liveKey)
+    assert.equal(store.getState().aiActiveId, liveKey, '点未落库行回到该句柄')
+    assert.ok(store.getState().aiSessions[blankKey], '句柄仍在（后台会话不被打扰）')
+  } finally {
+    backend.aiConversations = origAiConvs
   }
 })

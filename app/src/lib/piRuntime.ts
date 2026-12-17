@@ -116,7 +116,11 @@ function relayFetch(state: { error: string | null }, baseUrl: string, profile: s
             if (event.error) state.error = event.error
             resolveHead({ status: event.status, contentType: event.content_type })
           } else if (event.type === 'chunk') {
-            controller.enqueue(encoder.encode(event.data))
+            try {
+              controller.enqueue(encoder.encode(event.data))
+            } catch {
+              // 中继尾部数据晚于 abort/error 到达：流已终止，弃尾包防 pageerror 刷屏
+            }
           } else {
             try {
               controller.close()
@@ -146,7 +150,19 @@ function relayFetch(state: { error: string | null }, baseUrl: string, profile: s
       },
     )
     done.catch(() => {})
-    const onAbort = () => void invoke('ai_relay_cancel', { streamKey }).catch(() => {})
+    // 停止 = 官方 fetch 的 abort 形状：取消中继之外还要 error 掉响应体流——
+    // 否则 pi 的 SSE 读端在等一个永不到来的下一块，回合永久挂起（停止钮按了没反应，T-171 真机实证）
+    const onAbort = () => {
+      void invoke('ai_relay_cancel', { streamKey }).catch(() => {})
+      // 头未到也要放行：pi 对流错误可能带 aborted 信号重试，重试的 fetch 进门即 aborted——
+      // 不同时 reject 掉 arrived，await arrived 会等一个永不返回的头，回合挂死（T-171 真机实证）
+      rejectHead(new DOMException('已停止', 'AbortError'))
+      try {
+        streamController?.error(new DOMException('已停止', 'AbortError'))
+      } catch {
+        // 流已关闭/已 error：吞掉防二次异常
+      }
+    }
     init?.signal?.addEventListener('abort', onAbort)
     if (init?.signal?.aborted) onAbort()
     head = await arrived

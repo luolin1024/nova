@@ -23,6 +23,7 @@ import {
   SIDEBAR,
   activateRightTab,
   activateTab,
+  aiConvRows,
   aiSessionOf,
   applyEditorPrefs,
   applyTheme,
@@ -77,6 +78,7 @@ import {
   openFind,
   openJournalDate,
   openPath,
+  presentAiSession,
   openPathFromOs,
   openPluginPanel,
   onWebAdopt,
@@ -520,7 +522,10 @@ function Shell() {
    *  放 effect 不放 render：建句柄是写 store 的副作用 */
   useEffect(() => {
     if (s.aiActiveId === null && (tool === 'ai' || s.rightSlotOpen || s.focusAiOpen)) ensureActiveConversation()
-  }, [tool, s.aiActiveId, s.rightSlotOpen, s.focusAiOpen])
+    // root 必须在依赖里（T-171 报障根因）：开机时 rightSlotOpen 默认 true，本 effect 在 root 落位前
+    // 先跑一次 ensureActiveConversation → openConversation(null) 静默 no-op；root 落位后不重跑，
+    // 面板永久停在 sessionKey=-1——一切会话写入被静默丢弃（消息进库不进界面，「卡死」观感）
+  }, [tool, s.aiActiveId, s.rightSlotOpen, s.focusAiOpen, s.root])
 
   /** 列1 收起（布局七件 4）：左栏连宽度分隔条整列隐藏，组件不卸载（面板态保持）；
    *  窄窗强制收起走同一显隐通道（不落库，恢复窗宽即还原用户自己的收起偏好）。
@@ -1293,11 +1298,11 @@ function Shell() {
         {root && tool === 'ai' ? (
           <ConversationList
             className={col1Hide}
-            conversations={s.aiConvs}
+            rows={aiConvRows(root)}
             activeConversationId={activeSession.conversationId}
-            streaming={activeSession.streaming}
             style={{ width: s.settings.sidebar_width }}
             onOpen={id => openConversation(root, id)}
+            onOpenLive={presentAiSession}
             onNew={() => openConversation(root, null)}
             onDelete={id => void deleteAiConversation(root, id)}
           />
@@ -1426,7 +1431,6 @@ function Shell() {
               root={root}
               sessionKey={activeSessionKey ?? -1}
               session={activeSession}
-              conversations={s.aiConvs}
               active={!s.focus}
               onOpen={openCiteHandoff}
               citations={s.pendingCitations}
@@ -1771,8 +1775,7 @@ function Shell() {
                       root={root}
                       sessionKey={activeSessionKey ?? -1}
                       session={activeSession}
-                      conversations={s.aiConvs}
-                      active={s.rightSlotOpen && s.rightSlot === 'dock'}
+                              active={s.rightSlotOpen && s.rightSlot === 'dock'}
                       onOpen={openCite}
                       citations={s.pendingCitations}
                       onRemoveCitation={removeCitation}
@@ -1935,7 +1938,6 @@ function Shell() {
             root={root}
             sessionKey={activeSessionKey ?? -1}
             session={activeSession}
-            conversations={s.aiConvs}
             active
             onOpen={openCite}
             citations={s.pendingCitations}

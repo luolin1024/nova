@@ -46,6 +46,7 @@
   --nova-color-warning-default: #8a5a16;
   --nova-color-warning-subtle: rgba(183, 121, 31, 0.1);
   --nova-color-danger-default: #b3261e;
+  --nova-color-success-default: #2e7d5b;                          /* 会话列表「完成未读」绿点（T-171） */
   --nova-color-diff-add-bg: rgba(46, 125, 91, 0.12);
   --nova-color-diff-del-bg: rgba(179, 38, 30, 0.1);
 
@@ -196,6 +197,7 @@ html[data-theme="dark"] {
   --nova-color-warning-default: #d8a64a;
   --nova-color-warning-subtle: rgba(216, 166, 74, 0.15);
   --nova-color-danger-default: #f08a82;
+  --nova-color-success-default: #57c08a;
   --nova-color-diff-add-bg: rgba(87, 192, 140, 0.14);
   --nova-color-diff-del-bg: rgba(240, 138, 130, 0.14);
 

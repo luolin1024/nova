@@ -260,6 +260,7 @@ const NO_SETTINGS: AppSettings = {
   shortcuts: {},
   version_stars: {},
   favorites: {},
+  ai_read_at: {},
   account: { api_base: '' },
   ai_width: AI.def,
   delete_mode: 'trash',
@@ -2167,9 +2168,79 @@ export function aiSessionOf(key: number): AiSession {
   return state.aiSessions[key] ?? EMPTY_SESSION
 }
 
-/** 更新一个会话的会话流状态（AIPanel 的事件回调都汇到这里） */
+/** 更新一个会话的会话流状态（AIPanel 的事件回调都汇到这里）。
+ *  T-171：回合收尾（streaming 翻 false）时若用户正看着这个会话（活跃句柄），顺带标已读——
+ *  看完的回合不再亮绿点；切走后才完成的回合保持未读，交会话列表绿点提示 */
 export function aiUpdate(key: number, fn: (s: AiSession) => AiSession): void {
+  const prev = state.aiSessions[key] ?? EMPTY_SESSION
+  const next = fn(prev)
   set(s => ({ aiSessions: { ...s.aiSessions, [key]: fn(s.aiSessions[key] ?? EMPTY_SESSION) } }))
+  if (prev.streaming && !next.streaming && state.aiActiveId === key && next.conversationId !== null && state.root) {
+    markConversationRead(state.root, next.conversationId)
+  }
+}
+
+/** 会话已读标记（T-171）：settings.ai_read_at[`${root}|${会话id}`] = 最近打开时刻（epoch 秒）。
+ *  打开会话（点列表 / 坞历史 / fork 呈现）与「正看着的会话回合收尾」都走这里；随设置落盘，重启还在 */
+export function markConversationRead(root: string, convId: number): void {
+  const map = state.settings.ai_read_at ?? {}
+  const at = Math.floor(Date.now() / 1000)
+  const k = `${root}|${convId}`
+  if ((map[k] ?? 0) >= at) return
+  void saveSettings({ ai_read_at: { ...map, [k]: at } })
+}
+
+/** 读一个会话的已读时刻（epoch 秒；无记录 = 0） */
+export function aiReadAtOf(root: string, convId: number): number {
+  return state.settings.ai_read_at?.[`${root}|${convId}`] ?? 0
+}
+
+/** 会话列表的一行（T-171 两模式通用）：已落库会话（id 在册）+ 尚未落库的活动会话（首轮在跑 / 已有消息，
+ *  轮末 ai_chat_save 才建会话——期间列表也必须有行，「＋新对话」立即可见）。status 供行内状态图标 */
+export interface AiConvRow {
+  /** 会话 id；null = 还没落库的活动会话（点击走 handleKey） */
+  id: number | null
+  /** 会话句柄 id；null = 纯落库会话（无在跑句柄） */
+  key: number | null
+  title: string
+  /** 排序键：落库行 = updated_at；未落库行 = 当前时刻（恒排最前） */
+  updatedAt: number
+  /** running = 有句柄正在流式；unread = 完成后没打开过（绿点）；null = 无状态 */
+  status: 'running' | 'unread' | null
+}
+
+/** 两模式通用的会话列表数据（AI 标签左栏与坞历史下拉同源）：落库镜像 + 未落库活动会话合并，
+ *  近更新在前；运行中 / 完成未读状态按会话句柄与 ai_read_at 判定 */
+export function aiConvRows(root: string | null): AiConvRow[] {
+  if (!root) return []
+  const rows: AiConvRow[] = state.aiConvs.map(c => {
+    let running = false
+    let active = false
+    for (const [k, h] of Object.entries(state.aiSessions)) {
+      if (h.conversationId !== c.id) continue
+      running ||= h.streaming
+      active ||= Number(k) === state.aiActiveId
+    }
+    return {
+      id: c.id,
+      key: null,
+      title: c.title,
+      updatedAt: c.updated_at,
+      status: running ? 'running' : !active && c.updated_at > aiReadAtOf(root, c.id) ? 'unread' : null,
+    }
+  })
+  for (const [k, h] of Object.entries(state.aiSessions)) {
+    if (h.conversationId !== null) continue
+    const title = h.messages.find(m => m.role === 'user')?.content ?? ''
+    if (!title && !h.streaming) continue // 干净空句柄不进列表
+    rows.push({ id: null, key: Number(k), title: title.slice(0, 30) || '新对话', updatedAt: Math.floor(Date.now() / 1000), status: h.streaming ? 'running' : null })
+  }
+  return rows.sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+/** 呈现一个已在场的会话句柄（列表点开未落库的活动会话；不改会话流状态） */
+export function presentAiSession(key: number): void {
+  if (state.aiSessions[key]) set({ aiActiveId: key })
 }
 
 /** 会话滚动位（s23.1 断言补齐：PRD §4「会话滚动位跨模式保持」）：会话句柄 → transcript scrollTop。
@@ -2200,6 +2271,7 @@ function dropSession(id: number): void {
 export function openConversation(root: string | null, convId: number | null): void {
   if (!root) return
   if (convId !== null) {
+    markConversationRead(root, convId) // T-171：点开 = 已读，列表绿点熄灭
     const hit = Object.entries(state.aiSessions).find(([, s]) => s.conversationId === convId)
     if (hit) {
       const id = Number(hit[0])

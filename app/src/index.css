@@ -25,6 +25,7 @@
   --color-warning: var(--nova-color-warning-default);
   --color-warning-soft: var(--nova-color-warning-subtle);
   --color-danger: var(--nova-color-danger-default);
+  --color-success: var(--nova-color-success-default);
   --color-diff-add: var(--nova-color-diff-add-bg);
   --color-diff-del: var(--nova-color-diff-del-bg);
 
@@ -147,6 +148,17 @@ select:focus-visible,
 }
 .nova-fade-in {
   animation: nova-fade-in var(--nova-duration-base) var(--nova-ease-standard) both;
+}
+/* 会话列表运行态：三点呼吸（T-171）；减少动效下静止呈现 */
+@keyframes nova-dot-breathe {
+  0%, 60%, 100% { opacity: 0.25; }
+  30% { opacity: 1; }
+}
+.nova-dot-breathe {
+  animation: nova-dot-breathe 1.2s var(--nova-ease-standard) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nova-dot-breathe { animation: none; opacity: 0.6; }
 }
 /* 浏览器工具栏加载进度：不定长往返推进条（加载中可见） */
 @keyframes nova-web-progress {

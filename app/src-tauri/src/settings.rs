@@ -58,6 +58,8 @@ pub struct AppSettings {
     pub version_stars: HashMap<String, Vec<i64>>,
     /// 收藏（打磨 4 A1）：库根 → 收藏的库内路径（.md 文件）；改名/删除的清理在前端做
     pub favorites: HashMap<String, Vec<String>>,
+    /// 会话已读时刻（T-171）：`${root}|${会话id}` → 最近打开的 epoch 秒；前端会话列表「完成未读」绿点判定
+    pub ai_read_at: HashMap<String, i64>,
     /// 账号域（W3a / ADR-049）：官方云 API 地址
     pub account: AccountSettings,
     /// MCP 客户端（N3a）：只由 `mcp::*` 命令读写，`set_settings` 的整对象保存原样保留（见 set）
@@ -304,6 +306,7 @@ impl Default for AppSettings {
             shortcuts: HashMap::new(),
             version_stars: HashMap::new(),
             favorites: HashMap::new(),
+            ai_read_at: HashMap::new(),
             account: AccountSettings::default(),
             mcp: crate::mcp::McpSettings::default(),
             ai_width: 344.0,

@@ -3,7 +3,7 @@ import { backend, onAgentTask, onMcpConfirm, onSkillsChanged, onVaultEvent, type
 import { aiProviderOf, telemetry } from '../lib/telemetry'
 import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
-import { addCitation, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, focusComposer, getState, loadConversationMessages, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, useStore, type AiChatMsg, type AiConversationInfo, type AiSession } from '../lib/store'
+import { addCitation, aiConvRows, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, focusComposer, getState, loadConversationMessages, presentAiSession, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, useStore, type AiChatMsg, type AiSession } from '../lib/store'
 import { takeAiSend } from '../lib/annotations'
 import { agentTitleOf, beginAgentTurn, endAgentTurn, gatewayIdOf, PI_SDK, reduceAgentEvent, resolveRuntime, runtimeBadge, takeAgentFocus } from '../lib/agentTasks'
 import { buildCitationContext, errorAction, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
@@ -14,6 +14,7 @@ import { chainLabel, reportTitle, researchAbort, resumeFromStage, runBreakdown, 
 import type { AiTabKey } from '../lib/settingsGroups'
 import { assembleSkillParams, matchesTriggers, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SlashState } from '../lib/skills'
 import { btwPrompt, chatContextMessages, compactPrompt, historyContentOf, historyRoleOf, resolveSlashCommand, slashCommandsFor, type BuiltinCommandId, type SlashCommand } from '../lib/chatCommands'
+import { ConvRowStatus } from './ConversationList'
 import { AiMarkdown } from './AiMarkdown'
 import { DiffView } from './DiffView'
 import { FloatCard } from './FloatCard'
@@ -31,8 +32,6 @@ interface Props {
   sessionKey: number
   /** 该会话的会话流状态（aiSessionOf 的读数；store 单一事实） */
   session: AiSession
-  /** 该库的会话清单镜像（store.aiConvs）：坞历史下拉与标题共用 */
-  conversations: AiConversationInfo[]
   /** 点击引用：打开那篇笔记，并滚到被引用的那一节（落点由表面决定，App 绑定） */
   onOpen(path: string, heading: string | null): void
   /** 显式引用文档（右键「加入引用」或输入 @ 选择积累）；ask 时把内容附进上下文 */
@@ -86,7 +85,7 @@ const FORK_BLOCKED = '当前回合尚未完成，暂不能分叉。等待回复�
  * 会话流状态按会话隔离（store.aiSessions[sessionKey]，坞与各窗格同源呈现活跃会话）。
  * 坞宽度 = 右栏宽（settings.ai_width，280–600 拖宽橡皮筋在 App 的 Splitter）。
  */
-export function AIPanel({ root, surface, sessionKey, session, conversations, onOpen, citations, onRemoveCitation, metas, active, onOpenConversation, onOpenSettings }: Props) {
+export function AIPanel({ root, surface, sessionKey, session, onOpen, citations, onRemoveCitation, metas, active, onOpenConversation, onOpenSettings }: Props) {
   const [status, setStatus] = useState<AiStatus | null>(null)
 
   // 会话流的可变状态（消息 / 会话 id / 流式 / 命令反馈 / 报错 / 提示）全在 aiSessions[sessionKey]：
@@ -94,6 +93,9 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
   // 会话还不存在（坞无活跃会话的常驻挂载）时写入直接跳过——会话由 openConversation 创建，表面不凭空造
   const { messages, conversationId, streaming, cmd: aiCmd, error, notice } = session
   const aiConvsError = getState().aiConvsError
+  // 会话列表行（T-171 两模式通用）：落库镜像 + 未落库活动会话合并，带运行/未读状态。
+  // store 直读：本组件随 App 的 store 订阅逐次重渲染，读数恒新
+  const convRows = aiConvRows(root)
   const upd = (fn: (s: AiSession) => AiSession) => {
     if (getState().aiSessions[sessionKey]) aiUpdate(sessionKey, fn)
   }
@@ -1666,7 +1668,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                     onClick={() => setListOpen(v => !v)}
                     className="max-w-40 truncate rounded-sm px-2 py-1 text-small text-muted hover:bg-hover hover:text-ink"
                   >
-                    {conversations.find(c => c.id === conversationId)?.title ?? '历史对话'}
+                    {convRows.find(r => r.id === conversationId)?.title ?? '历史对话'}
                     <span className="ml-1 text-faint">{listOpen ? '▴' : '▾'}</span>
                   </button>
                 )}
@@ -1677,7 +1679,7 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                   aria-label="历史对话"
                   className="absolute inset-x-2 top-full z-10 max-h-64 overflow-y-auto rounded-lg border border-line bg-panel p-1 shadow-card"
                 >
-                  {conversations.length === 0 ? (
+                  {convRows.length === 0 ? (
                     aiConvsError ? (
                       /* T-145：清单装载失败可见可操作——原因 + 重试，不再恒空没说法 */
                       <div className="px-2 py-1.5">
@@ -1694,16 +1696,16 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                       <p className="px-2 py-1.5 text-small text-faint">还没有历史对话</p>
                     )
                   ) : null}
-                  {conversations.map(c => (
-                    <div key={c.id} className="group flex items-center rounded-md hover:bg-line-soft">
-                      {renaming?.id === c.id ? (
+                  {convRows.map(r => (
+                    <div key={r.id !== null ? `c${r.id}` : `k${r.key}`} className="group flex items-center rounded-md hover:bg-line-soft">
+                      {r.id !== null && renaming?.id === r.id ? (
                         <input
                           value={renaming.value}
                           aria-label="会话标题"
                           autoFocus
-                          onChange={e => setRenaming({ id: c.id, value: e.target.value })}
+                          onChange={e => setRenaming({ id: r.id!, value: e.target.value })}
                           onKeyDown={e => {
-                            if (e.key === 'Enter') renameConversation(c.id, renaming.value)
+                            if (e.key === 'Enter') renameConversation(r.id!, renaming.value)
                             if (e.key === 'Escape') setRenaming(null)
                           }}
                           className="min-w-0 flex-1 rounded-sm border border-accent bg-paper px-2 py-1 text-small text-ink outline-none"
@@ -1712,27 +1714,28 @@ export function AIPanel({ root, surface, sessionKey, session, conversations, onO
                         <button
                           type="button"
                           role="menuitem"
-                          onClick={() => presentConversation(c.id)}
-                          className={cls('min-w-0 flex-1 truncate px-2 py-1.5 text-left text-small', c.id === conversationId ? 'font-medium text-accent-ink' : 'text-ink')}
+                          onClick={() => (r.id !== null ? presentConversation(r.id) : presentAiSession(r.key!))}
+                          className={cls('min-w-0 flex-1 truncate px-2 py-1.5 text-left text-small', r.id === conversationId ? 'font-medium text-accent-ink' : 'text-ink')}
                         >
-                          {c.title}
+                          {r.title}
                         </button>
                       )}
-                      {renaming?.id !== c.id && (
+                      <span className="flex-none px-1"><ConvRowStatus status={r.status} /></span>
+                      {r.id !== null && renaming?.id !== r.id && (
                         <>
                           <button
                             type="button"
-                            aria-label={`重命名对话：${c.title}`}
+                            aria-label={`重命名对话：${r.title}`}
                             title="重命名"
-                            onClick={() => setRenaming({ id: c.id, value: c.title })}
+                            onClick={() => setRenaming({ id: r.id!, value: r.title })}
                             className="rounded-sm px-1.5 py-1 text-caption text-faint hover:bg-line hover:text-ink"
                           >
                             ✎
                           </button>
                           <button
                             type="button"
-                            aria-label={`删除对话：${c.title}`}
-                            onClick={() => void removeConversation(c.id)}
+                            aria-label={`删除对话：${r.title}`}
+                            onClick={() => void removeConversation(r.id!)}
                             className="mr-1 rounded-sm px-1.5 py-1 text-caption text-faint hover:bg-line hover:text-danger"
                           >
                             ✕
