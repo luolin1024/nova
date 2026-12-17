@@ -322,7 +322,12 @@ ipcMain.handle('nova:invoke', async (event, cmd: string, paramsJson: string) => 
   }
   const args = asRecord(params)
   try {
+    // 版本唯一事实源（负责人 2026-12-17 裁定）：UI 显示的版本 = 实际运行的 exe 版本
+    // （app.getVersion()，源自 desktop/package.json），不再经 sidecar——renderer 读自己的
+    // package.json 就是「装 0.1.4 显示 v0.1.0」那个 bug 的根
+    if (cmd === 'app_version') return { ok: true, value: app.getVersion() }
     const senderWin = BrowserWindow.fromWebContents(event.sender)
+
     if (cmd.startsWith('plugin:browser|')) {
       const tabs = senderWin ? webTabsByWin.get(senderWin.id) : undefined
       if (!senderWin || !tabs) throw new Error('窗口未就绪')

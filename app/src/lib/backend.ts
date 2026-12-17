@@ -18,6 +18,12 @@ import type { WebAnnoList, WebTabState } from './web'
 /** 桌面版（Tauri 运行时）为 true；浏览器预览时所有命令回退到内存演示库 */
 export const isTauri = '__TAURI_INTERNALS__' in window
 
+/** 运行中 exe 的版本（desktop/package.json，app.getVersion()；浏览器预览无运行时，返回空串 → UI 显省略号）。
+ * 版本唯一事实源：UI 一律显示这个，不 import 各自 package.json（装 0.1.4 显示 v0.1.0 的教训） */
+export const getAppVersion = (): Promise<string> => (isTauri ? invoke<string>('app_version') : Promise.resolve(''))
+
+
+
 // ---------- 类型（与 src-tauri 的 serde 结构一一对应，字段 snake_case） ----------
 
 /** 清单项（与 index.rs 的 NoteMeta 对应；ts-rs 生成，勿手改） */

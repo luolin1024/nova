@@ -14,8 +14,8 @@ import { AccountSection } from './settings/AccountSection'
 import { CloudSyncSection } from './settings/CloudSyncSection'
 import { EditorSection } from './settings/EditorSection'
 import { ShortcutsSection } from './settings/ShortcutsSection'
+import { getAppVersion } from '../lib/backend'
 import { GroupTitle, Later, Row, Segmented, folderError, inputClass } from './settings/shared'
-import pkg from '../../package.json'
 
 interface Props {
   open: boolean
@@ -100,6 +100,9 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
   const [aiTab, setAiTab] = useState<AiTabKey>('models')
   const [saving, setSaving] = useState(false)
   /** 自动更新（条 18）：手动检查的状态机。检查失败（无发布产物 404 / 网络不通）按「已是最新」静默容错 */
+  // 版本唯一事实源：运行中 exe 的版本（getAppVersion），不再读 app/package.json
+  const [appVer, setAppVer] = useState('')
+  useEffect(() => { void getAppVersion().then(setAppVer) }, [])
   const [update, setUpdate] = useState<{ phase: 'idle' | 'checking' | 'installing'; found: { rid: number; version: string } | null; note: string | null }>({
     phase: 'idle',
     found: null,
@@ -783,7 +786,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                 Nova 是本地优先的双链 AI 知识库：笔记就是纯 Markdown 文件夹，数据永远在你自己的库里。
               </div>
               <Row label="版本" labelledBy={`${base}-ver`} hint="Nova · 本地优先的双链 AI 知识库">
-                <span className="text-body text-ink tabular-nums">v{pkg.version}</span>
+                <span className="text-body text-ink tabular-nums">{appVer ? `v${appVer}` : '…'}</span>
               </Row>
               <Row label="自动更新" labelledBy={`${base}-update`} hint="开启后应用常驻期间每天 08:00 自动检查新版本（开机错过该时刻则启动时补查一次；端点 = GitHub Releases / Gitee 镜像，latest.yml）；检查不到发布或网络不通时按「已是最新」处理，零打扰。手动检查立即生效">
                 <div className="flex items-center gap-2">
@@ -835,7 +838,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
               {update.found && (
                 <div className="flex items-center gap-3 py-1.5 text-small text-ink">
                   <span>
-                    发现新版本 <span className="font-medium">v{update.found.version}</span>（当前 v{pkg.version}）
+                    发现新版本 <span className="font-medium">v{update.found.version}</span>{appVer ? `（当前 v${appVer}）` : ''}
                   </span>
                   <button
                     type="button"
