@@ -1,6 +1,11 @@
+.gitignore
+  8f7a50008f3cdb60 6
 app/package.json
   7c61a609ecdf8ebc 4
   cd6ae961f00c4542 9
+app/README.md
+  cd6ae961f00c4542 9-12,15-17,19,29,36,43
+  8f7a50008f3cdb60 1,3,13-14,18,32-35
 TASKS.md
   8f3bc84637e6e9b4 58-67
   b07d75434ee281ab 68-69
@@ -14,8 +19,7 @@ TASKS.md
   f2f61a7a426ba09c 76-77
   6545bc2122eedc5f 79
   cd6ae961f00c4542 27
-app/README.md
-  cd6ae961f00c4542 9-12,15-17,19,29,36,43
+  8f7a50008f3cdb60 28
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -33,6 +37,19 @@ app/README.md
       "total_additions": 23,
       "total_deletions": 0,
       "accepted_lines": 13,
+      "overriden_lines": 0
+    },
+    "8f7a50008f3cdb60": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 11,
+      "total_deletions": 0,
+      "accepted_lines": 11,
       "overriden_lines": 0
     }
   }
