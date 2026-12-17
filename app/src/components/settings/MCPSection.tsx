@@ -6,8 +6,7 @@ import { argsToText, commandError, emptyServer, envToText, grantLabel, parseArgL
 import { cls } from '../../lib/store'
 import { inputClass } from './shared'
 
-const smallButton =
-  'rounded-sm border border-line bg-paper px-2 py-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45'
+const smallButton = 'nova-btn nova-btn-secondary nova-btn-sm'
 
 interface Draft {
   name: string
@@ -85,7 +84,7 @@ function ImportCard({ servers, onImported }: { servers: McpServerView[]; onImpor
           onClick={() => void doImport(pending)}
           disabled={importing || pending.length === 0}
           title={pending.length === 0 ? '没有可导入的新服务器' : `导入 ${pending.length} 个未导入的服务器`}
-          className="ml-auto rounded-sm bg-accent-solid px-2 py-1 text-caption font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45"
+          className="nova-btn nova-btn-primary nova-btn-sm ml-auto"
         >
           {importing ? '导入中…' : `全部导入${pending.length > 0 ? `（${pending.length}）` : ''}`}
         </button>
@@ -115,7 +114,7 @@ function ImportCard({ servers, onImported }: { servers: McpServerView[]; onImpor
                     type="button"
                     onClick={() => void doImport([c])}
                     disabled={importing}
-                    className="flex-none rounded-sm border border-line bg-paper px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45"
+                    className="nova-btn nova-btn-secondary nova-btn-sm flex-none"
                   >
                     导入
                   </button>
@@ -191,10 +190,7 @@ function ServerForm({ base, initial, onSaved, onClose }: { base: string; initial
               role="radio"
               aria-checked={draft.transport === t}
               onClick={() => setDraft(d => ({ ...d, transport: t }))}
-              className={cls(
-                'rounded-xs px-3 py-1 text-label transition-colors duration-(--nova-duration-fast) ease-standard',
-                draft.transport === t ? 'bg-accent-soft font-medium text-accent-ink' : 'text-muted hover:text-ink',
-              )}
+              className={cls('nova-btn nova-btn-ghost nova-btn-sm', draft.transport === t && 'bg-accent-soft font-medium text-accent-ink')}
             >
               {t === 'stdio' ? '本地命令' : 'HTTP'}
             </button>
@@ -240,7 +236,7 @@ function ServerForm({ base, initial, onSaved, onClose }: { base: string; initial
               onChange={e => setDraft(d => ({ ...d, envText: e.target.value }))}
               placeholder={'每行一条：KEY=VALUE\n白名单传给子进程；本期明文存本地设置文件'}
               spellCheck={false}
-              className="w-full resize-y rounded-sm border border-line bg-panel px-2 py-1.5 text-body text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
+              className="nova-input"
             />
           </div>
         </>
@@ -272,14 +268,14 @@ function ServerForm({ base, initial, onSaved, onClose }: { base: string; initial
         </p>
       )}
       <div className="flex justify-end gap-2 pt-1">
-        <button type="button" onClick={onClose} className="rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-muted hover:text-ink">
+        <button type="button" onClick={onClose} className="nova-btn nova-btn-secondary">
           取消
         </button>
         <button
           type="button"
           disabled={!!err || busy}
           onClick={() => void save()}
-          className="rounded-sm bg-accent-solid px-2.5 py-1 text-small font-medium text-inverse hover:bg-accent-hover disabled:opacity-45"
+          className="nova-btn nova-btn-primary"
         >
           保存
         </button>
@@ -306,8 +302,8 @@ function GrantPicker({ tool, grant, onChange }: { tool: string; grant: McpGrant;
           title={o.key === 'write' ? '写授权：每次调用还要本地确认' : grantLabel(o.key)}
           onClick={() => onChange(o.key)}
           className={cls(
-            'rounded-xs px-2 py-0.5 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-            grant === o.key ? (o.key === 'write' ? 'bg-accent-soft font-medium text-warning' : o.key === 'read' ? 'bg-accent-soft font-medium text-accent-ink' : 'bg-line-soft font-medium text-muted') : 'text-muted hover:text-ink',
+            'nova-btn nova-btn-ghost nova-btn-sm',
+            grant === o.key && (o.key === 'write' ? 'bg-accent-soft font-medium text-warning' : o.key === 'read' ? 'bg-accent-soft font-medium text-accent-ink' : 'bg-line-soft font-medium text-muted'),
           )}
         >
           {o.text}
@@ -406,7 +402,7 @@ export function McpSection() {
             type="button"
             onClick={() => setImportOpen(v => !v)}
             aria-expanded={importOpen}
-            className={cls(smallButton, importOpen && 'border-accent font-medium text-accent-ink')}
+            className={cls(smallButton, importOpen && 'bg-accent-soft text-accent-ink')}
           >
             导入外部配置
           </button>
@@ -463,10 +459,7 @@ export function McpSection() {
                 <button
                   type="button"
                   onClick={() => void remove(v.name)}
-                  className={cls(
-                    'rounded-sm border px-2 py-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-                    confirmRemove === v.name ? 'border-danger font-medium text-danger' : 'border-line bg-paper text-muted hover:border-accent hover:text-accent-ink',
-                  )}
+                  className={cls('nova-btn nova-btn-secondary nova-btn-sm', confirmRemove === v.name && 'nova-btn-danger')}
                 >
                   {confirmRemove === v.name ? '再点一次确认删除' : '删除'}
                 </button>

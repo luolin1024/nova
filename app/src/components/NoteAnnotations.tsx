@@ -107,7 +107,7 @@ export function NoteAnnotations({
       {list.length > 0 && (
         <aside
           aria-label="批注架"
-          className="nova-fade-in fixed top-16 right-3 z-90 flex max-h-[70vh] w-72 flex-col overflow-hidden rounded-lg border border-line bg-panel shadow-card"
+          className="nova-fade-in fixed top-16 right-3 z-90 flex max-h-[70vh] w-72 flex-col overflow-hidden rounded-lg bg-panel shadow-card"
         >
           <div className="flex flex-none items-center justify-between border-b border-line-soft px-3 py-2">
             <span className="text-label font-medium text-muted">批注（{list.length}）</span>

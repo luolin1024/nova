@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { aiListModelsCoded, backend, isTauri, onAiModelEvent, type AiConnection, type AiModelEntry, type AiModelEvent, type AiStatus, type AppSettings, type DetectedLocal } from '../lib/backend'
+import { aiListModelsCoded, backend, isDesktop, onAiModelEvent, type AiConnection, type AiModelEntry, type AiModelEvent, type AiStatus, type AppSettings, type DetectedLocal } from '../lib/backend'
 import { aiConfigChanged, cls, installReadyUpdate, reindexAi, setUpdateReady, useStore } from '../lib/store'
 import { AI_TABS, SETTINGS_GROUPS, type AiTabKey, type GroupKey } from '../lib/settingsGroups'
 import { telemetry, type AiTestResult } from '../lib/telemetry'
@@ -242,7 +242,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
 
   /** 按连接直测（草稿端点/协议优先，模型 = 该连接首个 chat 条目的草稿；Key 只用于这一次请求，不落盘） */
   const testConnection = async (connectionId: string) => {
-    if (!isTauri) {
+    if (!isDesktop) {
       setAiMsg({ ok: false, text: 'AI 只在桌面版可用，浏览器预览连不到模型服务' })
       return
     }
@@ -403,13 +403,13 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
   return (
     <>
     {/* 有界弹窗：inset-0 + margin:auto + 定宽定高 = 两轴居中；前置兄弟层即遮罩 */}
-    <div aria-hidden="true" className="fixed inset-0 z-(--nova-z-modal) bg-overlay" />
+    <div aria-hidden="true" className="nova-backdrop fixed inset-0 z-(--nova-z-modal)" />
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby={`${base}-title`}
       onKeyDown={onKey}
-      className="nova-fade-in fixed inset-0 z-(--nova-z-modal) m-auto flex h-[min(88vh,760px)] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-line bg-paper shadow-overlay"
+      className="nova-modal fixed inset-0 z-(--nova-z-modal) m-auto flex h-[min(88vh,760px)] w-full max-w-5xl flex-col overflow-hidden bg-paper"
     >
       <div className="flex flex-none items-center justify-between border-b border-line-soft px-5 py-3">
         <h2 id={`${base}-title`} className="text-title font-semibold text-ink">
@@ -420,7 +420,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
           aria-label="关闭"
           title="关闭"
           onClick={onClose}
-          className="flex h-6 w-6 items-center justify-center rounded-xs text-muted hover:bg-line-soft hover:text-ink"
+          className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm"
         >
           <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M4 4l8 8M12 4l-8 8" />
@@ -437,8 +437,8 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
               aria-current={group === g.key ? 'true' : undefined}
               onClick={() => setGroup(g.key)}
               className={cls(
-                'flex h-8 w-full items-center rounded-md px-2.5 text-left text-body transition-colors duration-(--nova-duration-fast) ease-standard',
-                group === g.key ? 'bg-accent-soft font-medium text-accent-ink' : 'text-muted hover:bg-line-soft hover:text-ink',
+                'nova-row flex h-8 w-full items-center px-2.5 text-left text-body',
+                group === g.key ? 'bg-accent-soft font-medium text-accent-ink' : 'text-muted',
               )}
             >
               {g.label}
@@ -492,10 +492,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                     role="tab"
                     aria-selected={aiTab === t.key}
                     onClick={() => setAiTab(t.key)}
-                    className={cls(
-                      '-mb-px rounded-t-md border-b-2 px-3 py-1.5 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
-                      aiTab === t.key ? 'border-accent font-medium text-accent-ink' : 'border-transparent text-muted hover:text-ink',
-                    )}
+                    className={cls('nova-btn nova-btn-ghost -mb-px', aiTab === t.key && 'bg-accent-soft font-medium text-accent-ink')}
                   >
                     {t.label}
                   </button>
@@ -594,7 +591,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   spellCheck={false}
                   value={draft.journal_folder}
                   onChange={e => setDraft(d => ({ ...d, journal_folder: e.target.value }))}
-                  className={cls(inputClass, journalError && 'border-danger')}
+                  className={cls(inputClass, journalError && 'nova-input-danger')}
                 />
                 {journalError && (
                   <p id={`${base}-journal-error`} role="alert" className="mt-1 text-caption text-danger">
@@ -610,7 +607,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   spellCheck={false}
                   value={draft.pages_folder}
                   onChange={e => setDraft(d => ({ ...d, pages_folder: e.target.value }))}
-                  className={cls(inputClass, pagesError && 'border-danger')}
+                  className={cls(inputClass, pagesError && 'nova-input-danger')}
                 />
                 {pagesError && (
                   <p id={`${base}-pages-error`} role="alert" className="mt-1 text-caption text-danger">
@@ -628,7 +625,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   value={draft.journal_template ?? ''}
                   onChange={e => setDraft(d => ({ ...d, journal_template: e.target.value }))}
                   placeholder="templates/daily.md"
-                  className={cls(inputClass, journalTplError && 'border-danger')}
+                  className={cls(inputClass, journalTplError && 'nova-input-danger')}
                 />
                 {journalTplError && (
                   <p id={`${base}-journaltpl-error`} role="alert" className="mt-1 text-caption text-danger">
@@ -645,7 +642,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   value={draft.templates_folder}
                   onChange={e => setDraft(d => ({ ...d, templates_folder: e.target.value }))}
                   placeholder="templates"
-                  className={cls(inputClass, tplDirError && 'border-danger')}
+                  className={cls(inputClass, tplDirError && 'nova-input-danger')}
                 />
                 {tplDirError && (
                   <p id={`${base}-tpldir-error`} role="alert" className="mt-1 text-caption text-danger">
@@ -662,7 +659,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   value={draft.projects_folder}
                   onChange={e => setDraft(d => ({ ...d, projects_folder: e.target.value }))}
                   placeholder="projects"
-                  className={cls(inputClass, projectsError && 'border-danger')}
+                  className={cls(inputClass, projectsError && 'nova-input-danger')}
                 />
                 {projectsError && (
                   <p id={`${base}-projects-error`} role="alert" className="mt-1 text-caption text-danger">
@@ -718,7 +715,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   spellCheck={false}
                   value={draft.image_dir}
                   onChange={e => setDraft(d => ({ ...d, image_dir: e.target.value }))}
-                  className={cls(inputClass, imgDirError && 'border-danger')}
+                  className={cls(inputClass, imgDirError && 'nova-input-danger')}
                 />
                 {imgDirError && (
                   <p id={`${base}-imgdir-error`} role="alert" className="mt-1 text-caption text-danger">
@@ -804,7 +801,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                     onClick={() => void checkUpdateNow()}
                     disabled={update.phase !== 'idle'}
                     aria-busy={update.phase !== 'idle'}
-                    className="rounded-sm border border-line bg-panel px-2.5 py-1 text-caption text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45"
+                    className="nova-btn nova-btn-secondary nova-btn-sm"
                   >
                     {update.phase === 'checking' ? '检查中…' : update.phase === 'installing' ? '下载安装中…' : '检查更新'}
                   </button>
@@ -843,7 +840,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
                   <button
                     type="button"
                     onClick={() => void installUpdateNow()}
-                    className="rounded-sm bg-accent-solid px-2.5 py-1 text-caption font-medium text-inverse hover:bg-accent-hover"
+                    className="nova-btn nova-btn-primary nova-btn-sm"
                   >
                     下载并安装
                   </button>
@@ -867,7 +864,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
         <button
           type="button"
           onClick={onClose}
-          className="rounded-sm border border-line bg-panel px-3.5 py-1.5 text-body font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-secondary"
         >
           取消
         </button>
@@ -876,7 +873,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
           disabled={!!journalError || !!pagesError || !!journalTplError || !!tplDirError || !!imgDirError || saving}
           aria-busy={saving}
           onClick={() => void save()}
-          className="rounded-sm bg-accent-solid px-3.5 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45"
+          className="nova-btn nova-btn-primary"
         >
           保存
         </button>

@@ -68,7 +68,7 @@ export function CloudSyncSection({ base }: { base: string }) {
       setCloud(next)
       if (patch.enabled) void syncNow()
     } catch (e) {
-      setCloudMsg({ ok: false, text: classifyAccountError(e).message }) // NEED_LOGIN/NETWORK 等结构化 reject（与 Tauri 对齐）取 message
+      setCloudMsg({ ok: false, text: classifyAccountError(e).message }) // NEED_LOGIN/NETWORK 等结构化 reject（与壳语义对齐）取 message
     }
   }
 
@@ -213,7 +213,7 @@ export function CloudSyncSection({ base }: { base: string }) {
           disabled={!cloud || !cloud.enabled || cloudBusy}
           aria-busy={cloudBusy}
           onClick={() => void syncNow()}
-          className="h-8 w-full rounded-sm border border-line bg-paper text-label text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45"
+          className="nova-btn nova-btn-secondary w-full"
         >
           {cloudBusy ? '同步中…' : '立即同步'}
         </button>
@@ -247,7 +247,7 @@ export function CloudSyncSection({ base }: { base: string }) {
                           type="button"
                           disabled={restoring}
                           onClick={() => void restorePrevious(c)}
-                          className="text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink disabled:opacity-45"
+                          className="nova-btn nova-btn-text nova-btn-sm"
                         >
                           恢复上一版
                         </button>
@@ -257,14 +257,14 @@ export function CloudSyncSection({ base }: { base: string }) {
                         <button
                           type="button"
                           onClick={() => void openCompare(c)}
-                          className="text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink"
+                          className="nova-btn nova-btn-text nova-btn-sm"
                         >
                           对比取舍
                         </button>
                         <button
                           type="button"
                           onClick={() => void openPath(c.conflict_path, true)}
-                          className="text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink"
+                          className="nova-btn nova-btn-text nova-btn-sm"
                         >
                           打开冲突副本
                         </button>

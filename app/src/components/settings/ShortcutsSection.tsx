@@ -98,7 +98,7 @@ export function ShortcutsSection({ overrides, onSave }: Props) {
                       setMessage(null)
                       setRecording(def.id)
                     }}
-                    className="flex-none rounded-sm border border-line px-1.5 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                    className="nova-btn nova-btn-secondary nova-btn-sm flex-none"
                   >
                     修改
                   </button>
@@ -110,7 +110,7 @@ export function ShortcutsSection({ overrides, onSave }: Props) {
                         setMessage(`已恢复「${def.label}」默认键位`)
                         void onSave({ shortcuts: resetOverride(overrides, def.id) })
                       }}
-                      className="flex-none rounded-sm border border-line px-1.5 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                      className="nova-btn nova-btn-secondary nova-btn-sm flex-none"
                     >
                       重置
                     </button>
@@ -132,7 +132,7 @@ export function ShortcutsSection({ overrides, onSave }: Props) {
               setMessage('已全部恢复默认键位')
               void onSave({ shortcuts: resetOverride(overrides) })
             }}
-            className="flex-none rounded-sm border border-line px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+            className="nova-btn nova-btn-secondary nova-btn-sm flex-none"
           >
             全部恢复默认
           </button>

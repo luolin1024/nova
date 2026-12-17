@@ -9,7 +9,7 @@ interface Props {
   canForward: boolean
   onBack(): void
   onForward(): void
-  /** 「专注」钮（图标 = 全局放大.svg；冻结草样原型-右栏方案：路径行右端，与面包屑同行）；Ctrl+Shift+Enter 同通道 */
+  /** 「专注」钮（冻结草样原型-右栏方案：路径行右端，与面包屑同行）；Ctrl+Shift+Enter 同通道 */
   onFocus(): void
 }
 
@@ -35,7 +35,7 @@ export function DocBar({ vaultName, path, className, canBack, canForward, onBack
         title="后退（Ctrl+Alt+←）"
         disabled={!canBack}
         onClick={onBack}
-        className="flex-none rounded-sm p-0.5 text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted"
+        className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm text-muted"
       >
         <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M10 3.5L5.5 8l4.5 4.5" />
@@ -47,7 +47,7 @@ export function DocBar({ vaultName, path, className, canBack, canForward, onBack
         title="前进（Ctrl+Alt+→）"
         disabled={!canForward}
         onClick={onForward}
-        className="flex-none rounded-sm p-0.5 text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted"
+        className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm text-muted"
       >
         <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M6 3.5L10.5 8L6 12.5" />
@@ -77,11 +77,14 @@ export function DocBar({ vaultName, path, className, canBack, canForward, onBack
         title="专注（Ctrl+Shift+Enter）"
         aria-label="专注（Ctrl+Shift+Enter）"
         onClick={onFocus}
-        className="ml-auto flex-none rounded-sm p-0.5 text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink"
+        className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm ml-auto text-muted"
       >
-        {/* 专注图标 = 全局放大.svg（app/public，负责人供图）原样内联；fill 走 currentColor（原稿 #64686E 不入库） */}
-        <svg className="nova-icon" viewBox="0 0 1024 1024" style={{ fill: 'currentColor', stroke: 'none' }} aria-hidden="true">
-          <path d="M128 661.333333a42.666667 42.666667 0 0 1 42.666667 42.666667V853.333333h149.333333a42.666667 42.666667 0 1 1 0 85.333334H128a42.666667 42.666667 0 0 1-42.666667-42.666667v-192a42.666667 42.666667 0 0 1 42.666667-42.666667z m768 0a42.666667 42.666667 0 0 1 42.666667 42.666667V896a42.666667 42.666667 0 0 1-42.666667 42.666667h-192a42.666667 42.666667 0 1 1 0-85.333334H853.333333v-149.333333a42.666667 42.666667 0 0 1 42.666667-42.666667zM320 85.333333a42.666667 42.666667 0 0 1 0 85.333334H170.666667v149.333333a42.666667 42.666667 0 0 1-85.333334 0V128a42.666667 42.666667 0 0 1 42.666667-42.666667h192zM896 85.333333a42.666667 42.666667 0 0 1 42.666667 42.666667v192a42.666667 42.666667 0 1 1-85.333334 0V170.666667h-149.333333a42.666667 42.666667 0 1 1 0-85.333334H896z" />
+        {/* 专注 = 全屏放大四角括号（线性版，与 .nova-icon 体系一致） */}
+        <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2.75 6V3.5a.75.75 0 0 1 .75-.75H6" />
+          <path d="M10 2.75h2.5a.75.75 0 0 1 .75.75V6" />
+          <path d="M13.25 10v2.5a.75.75 0 0 1-.75.75H10" />
+          <path d="M6 13.25H3.5a.75.75 0 0 1-.75-.75V10" />
         </svg>
       </button>
     </div>

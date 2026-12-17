@@ -126,7 +126,7 @@ function MoveDialog({
             if (cands[idx] !== undefined) onPick(cands[idx])
           }
         }}
-        className="flex max-h-full w-full max-w-90 flex-col rounded-lg border border-line bg-panel shadow-overlay"
+        className="flex max-h-full w-full max-w-90 flex-col"
       >
         <div className="flex flex-none items-center justify-between border-b border-line-soft px-5 py-3">
           <h2 id="nova-move-title" className="text-title font-semibold text-ink">{title}</h2>
@@ -134,7 +134,7 @@ function MoveDialog({
             type="button"
             aria-label="关闭"
             onClick={onClose}
-            className="flex h-6 w-6 items-center justify-center rounded-xs text-muted hover:bg-line-soft hover:text-ink"
+            className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm"
           >
             <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />
@@ -149,7 +149,7 @@ function MoveDialog({
             placeholder="输入目录名筛选；清空 = 移到库根"
             spellCheck={false}
             onChange={e => setQ(e.target.value)}
-            className="mb-1.5 h-8 w-full rounded-xs border border-line bg-paper px-2 text-body text-ink outline-none placeholder:text-faint focus:border-accent"
+            className="nova-input nova-input-md mb-1.5"
           />
           {canAi &&
             (aiOpen ? (
@@ -164,7 +164,7 @@ function MoveDialog({
                 />
               </div>
             ) : (
-              <button type="button" onClick={() => setAiOpen(true)} className="mb-1.5 text-caption text-faint hover:text-ink">
+              <button type="button" onClick={() => setAiOpen(true)} className="nova-btn nova-btn-text nova-btn-sm mb-1.5 text-faint hover:text-ink">
                 AI 推荐位置
               </button>
             ))}
@@ -176,7 +176,7 @@ function MoveDialog({
               aria-selected={i === idx}
               onMouseEnter={() => setIdx(i)}
               onClick={() => onPick(d)}
-              className={cls('flex w-full items-center rounded-md px-2 py-1.5 text-left text-body text-ink', i === idx ? 'bg-accent-soft' : 'hover:bg-line-soft')}
+              className={cls('nova-row flex w-full items-center px-2 py-1.5 text-left text-body text-ink', i === idx && 'bg-accent-soft')}
             >
               <svg className="nova-icon nova-icon-sm mr-1.5 flex-none text-faint" viewBox="0 0 16 16" aria-hidden="true">
                 {d === '' ? <path d="M2.5 13.5v-9l1.5-2h5l1.5 2h5v9z" transform="scale(0.9)" /> : <path d="M1.5 12.5v-8a1 1 0 0 1 1-1h3.2l1.5 1.8h6.3a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1z" />}
@@ -187,14 +187,14 @@ function MoveDialog({
           {cands.length === 0 && <p className="px-2 py-2 text-small text-faint">没有匹配的目录。</p>}
         </div>
         <div className="flex flex-none justify-end gap-2 border-t border-line-soft px-5 py-3">
-          <button type="button" onClick={onClose} className="rounded-sm border border-line px-3 py-1 text-small text-muted hover:text-ink">
+          <button type="button" onClick={onClose} className="nova-btn nova-btn-secondary nova-btn-sm">
             取消
           </button>
           <button
             type="button"
             disabled={cands.length === 0}
             onClick={() => cands[idx] !== undefined && onPick(cands[idx])}
-            className="rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse disabled:opacity-45"
+            className="nova-btn nova-btn-primary nova-btn-sm"
           >
             移动
           </button>
@@ -240,7 +240,7 @@ function RowMenu({
         role="menu"
         aria-label="文件操作"
         style={{ left: x, top: y }}
-        className="nova-fade-in fixed z-95 w-45 rounded-lg border border-line bg-panel p-1 shadow-card"
+        className="nova-fade-in fixed z-95 w-45 rounded-lg bg-panel p-1 shadow-card"
         onKeyDown={e => {
           // 只消费菜单内的按键：不让 Esc 再冒泡进树的快捷键与全局 Esc 收起链
           e.stopPropagation()
@@ -265,7 +265,7 @@ function RowMenu({
               onClose(false)
               onPick(it.action)
             }}
-            className="block w-full truncate rounded-md px-2.5 py-1.5 text-left text-body text-ink hover:bg-line-soft focus:bg-accent-soft focus:text-accent-ink focus:outline-none"
+            className="nova-row block w-full truncate px-2.5 py-1.5 text-left text-body text-ink focus:bg-accent-soft focus:text-accent-ink focus:outline-none"
           >
             {it.label}
           </button>
@@ -343,7 +343,7 @@ function RenameInput({
             close()
           })()
         }}
-        className="h-6 w-full rounded-xs border border-line bg-panel px-1.5 text-label text-ink outline-none"
+        className="nova-input nova-input-sm h-6"
       />
       {error && (
         <p id={errorId} role="alert" className="py-0.5 text-caption text-danger">
@@ -810,7 +810,7 @@ export const FileTree = memo(function FileTree({
             type="button"
             aria-label="关闭提示"
             onClick={() => setError(null)}
-            className="flex h-4 w-4 flex-none items-center justify-center rounded-xs hover:bg-line"
+            className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm flex-none"
           >
             <svg className="nova-icon nova-icon-sm" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />
@@ -819,7 +819,7 @@ export const FileTree = memo(function FileTree({
         </div>
       )}
       {tree.length > 0 && (
-        <div className="flex justify-between px-3.5 py-1.5 text-caption text-faint tabular-nums">
+        <div className="flex justify-between px-3 py-1.5 text-caption text-faint tabular-nums">
           <span>{countKind(view, 'file')} 个文件</span>
           <span>{countKind(view, 'dir')} 个目录</span>
         </div>
@@ -848,6 +848,7 @@ export const FileTree = memo(function FileTree({
               data-kind={node.kind}
               data-path={node.path}
               data-open={node.kind === 'dir' && open.has(node.path) ? '1' : '0'}
+              data-active={on}
               draggable
               onContextMenu={e => {
                 e.preventDefault()
@@ -889,8 +890,7 @@ export const FileTree = memo(function FileTree({
                   }
                 : {})}
               className={cls(
-                'group relative flex min-h-7 items-center border-l-2 transition-colors duration-(--nova-duration-fast) ease-standard',
-                on ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-line-soft',
+                'nova-tree-row group relative mb-0.5 px-1.5 py-0',
                 !on && (sel || revealed === node.path) && 'bg-accent-soft',
                 blockTarget === node.path && 'ring-1 ring-accent ring-inset',
                 dropTarget === node.path && 'ring-1 ring-accent ring-inset bg-accent-soft',
@@ -929,7 +929,7 @@ export const FileTree = memo(function FileTree({
                     {/* 展开箭头（⑤）：向下 ▾，收起时 -90° 转向右 ▸；命中区域不变 */}
                     <svg
                       className={cls(
-                        'nova-icon nova-icon-sm transition-transform duration-(--nova-duration-fast) ease-standard',
+                        'nova-icon nova-icon-sm text-faint transition-transform duration-(--nova-duration-fast) ease-standard group-hover:text-muted',
                         dirArrowClass(!open.has(node.path)),
                       )}
                       viewBox="0 0 16 16"
@@ -970,7 +970,7 @@ export const FileTree = memo(function FileTree({
                     className={cls('flex h-7 min-w-0 flex-1 items-center gap-1.5 pr-1 text-left text-body', on ? 'font-medium text-accent-ink' : 'text-ink')}
                     style={{ paddingLeft: pad }}
                   >
-                    <svg className={cls('nova-icon nova-icon-sm', on ? 'text-accent' : 'text-faint')} viewBox="0 0 16 16" aria-hidden="true">
+                    <svg className={cls('nova-icon nova-icon-sm', on ? 'text-accent' : 'text-faint group-hover:text-muted')} viewBox="0 0 16 16" aria-hidden="true">
                       <path d="M4 1.8h5.2L13 5.6V14a.8.8 0 0 1-.8.8H4a.8.8 0 0 1-.8-.8V2.6a.8.8 0 0 1 .8-.8z" />
                       <path d="M9 1.8v4h4" />
                     </svg>

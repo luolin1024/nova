@@ -204,20 +204,11 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
       return next
     })
   const chipClass = (on: boolean) =>
-    cls(
-      'flex flex-none items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
-      on ? 'border-transparent bg-accent-soft font-medium text-accent-ink' : 'border-line text-muted hover:text-ink',
-    )
+    cls('nova-btn flex-none gap-1.5 rounded-full', on ? 'bg-accent-soft font-medium text-accent-ink' : 'nova-btn-ghost')
   const menuBtnClass = (on: boolean) =>
-    cls(
-      'flex items-center gap-1 rounded-sm border px-2.5 py-1 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
-      on ? 'border-transparent bg-accent-soft font-medium text-accent-ink' : 'border-line text-muted hover:text-ink',
-    )
+    cls('nova-btn gap-1', on ? 'bg-accent-soft font-medium text-accent-ink' : 'nova-btn-ghost')
   const rowClass = (on: boolean) =>
-    cls(
-      'flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-small transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover',
-      on ? 'bg-accent-soft font-medium text-accent-ink' : 'text-ink',
-    )
+    cls('nova-row flex w-full items-center gap-2 px-2 py-1.5 text-left text-small', on ? 'bg-accent-soft font-medium text-accent-ink' : 'text-ink')
   // T-98⑨：步长自适应 + 最右刻度 = min + n·step（axis.max 常落在步长之间，取不到就永远到不了「全部」）。
   // 全库同秒的塌缩窗（刚载入的示例库）按 8s 计——滑杆不再单档，最右仍 = 「全部」
   const spanMs = axis ? Math.max(0, axis.max - axis.min) : 0
@@ -304,7 +295,7 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
         <button
           type="button"
           onClick={onClose}
-          className="flex flex-none items-center gap-1 rounded-md px-2 py-1 text-body text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink"
+          className="nova-btn nova-btn-ghost flex-none gap-1 text-body"
         >
           <svg className="nova-icon nova-icon-sm" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M10 3L5 8l5 5" />
@@ -328,7 +319,7 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
             placeholder="搜索节点（/）"
             aria-label="搜索节点"
             spellCheck={false}
-            className="h-7 w-44 flex-none rounded-sm border border-line bg-panel px-2 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint"
+            className="nova-input nova-input-sm h-7 w-44 flex-none"
           />
           {/* 目录前缀 chip：top5 常驻（按节点数，graphFilter.ts）；窄窗图标化——点色即簇，悬停看目录名 */}
           <button type="button" aria-pressed={sel.size === 0} onClick={() => setSel(new Set())} className={chipClass(sel.size === 0)}>
@@ -367,7 +358,7 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
           value={minDeg}
           onChange={e => setMinDeg(Number(e.target.value))}
           title="只显示连接数 ≥ 阈值的节点（≥1 隐藏孤岛）"
-          className="h-7 flex-none rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
+          className="nova-input nova-input-sm h-7 w-auto flex-none"
         >
           {DEGREE_STEPS.map(d => (
             <option key={d} value={d}>
@@ -411,7 +402,7 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
               <div
                 role="group"
                 aria-label="标签筛选"
-                className="absolute right-0 top-full z-(--nova-z-popover) mt-1 max-h-72 w-56 overflow-y-auto rounded-md border border-line bg-panel p-1 shadow-overlay"
+                className="absolute right-0 top-full z-(--nova-z-popover) mt-1 max-h-72 w-56 overflow-y-auto rounded-md bg-panel p-1 shadow-overlay"
               >
                 {tags.map(t => (
                   <button
@@ -446,7 +437,7 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
               <div
                 role="group"
                 aria-label="其余目录筛选"
-                className="absolute right-0 top-full z-(--nova-z-popover) mt-1 max-h-72 w-64 overflow-y-auto rounded-md border border-line bg-panel p-1 shadow-overlay"
+                className="absolute right-0 top-full z-(--nova-z-popover) mt-1 max-h-72 w-64 overflow-y-auto rounded-md bg-panel p-1 shadow-overlay"
               >
                 {restChips.map(c => (
                   <button
@@ -471,10 +462,7 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
           type="button"
           aria-pressed={list}
           onClick={() => setList(v => !v)}
-          className={cls(
-            'flex flex-none items-center rounded-sm border px-2.5 py-1 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
-            list ? 'border-transparent bg-accent-soft font-medium text-accent-ink' : 'border-line text-muted hover:text-ink',
-          )}
+          className={cls('nova-btn flex-none', list ? 'bg-accent-soft font-medium text-accent-ink' : 'nova-btn-ghost')}
         >
           列表视图
         </button>
@@ -496,7 +484,7 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
                 <button
                   type="button"
                   onClick={reset}
-                  className="rounded-sm bg-accent-solid px-4 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+                  className="nova-btn nova-btn-primary text-body"
                 >
                   重置筛选
                 </button>
@@ -507,7 +495,7 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
                     onClose()
                     onNew()
                   }}
-                  className="rounded-sm bg-accent-solid px-4 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+                  className="nova-btn nova-btn-primary text-body"
                 >
                   新建笔记
                 </button>
@@ -530,7 +518,7 @@ export function GraphView({ root, indexing, onClose, onOpen, onRecreate, onNew }
                     if (n.dangling) onRecreate(n.path)
                     else onOpen(n.path)
                   }}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover"
+                  className="nova-row flex w-full items-center gap-2 px-3 py-1.5 text-left"
                 >
                   <span
                     aria-hidden="true"

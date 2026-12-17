@@ -14,6 +14,7 @@ import { chainLabel, reportTitle, researchAbort, resumeFromStage, runBreakdown, 
 import type { AiTabKey } from '../lib/settingsGroups'
 import { assembleSkillParams, matchesTriggers, RESEARCH_SKILL_ID, slashCandidates, slashQuery, triggerSuggestions, type SlashState } from '../lib/skills'
 import { btwPrompt, chatContextMessages, compactPrompt, historyContentOf, historyRoleOf, resolveSlashCommand, slashCommandsFor, type BuiltinCommandId, type SlashCommand } from '../lib/chatCommands'
+import { AgentIcon } from './AgentIcon'
 import { ConvRowStatus } from './ConversationList'
 import { AiMarkdown } from './AiMarkdown'
 import { DiffView } from './DiffView'
@@ -1308,7 +1309,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
       {/* N3a：写类 MCP 工具调用的本地确认（14 号 §5.4：确认永远在本地 UI；拒绝/超时都不写入） */}
       {confirm && (
         <div
-          className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5"
+          className="nova-backdrop fixed inset-0 z-(--nova-z-modal) flex items-center justify-center p-5"
           onClick={e => {
             // T-145：点遮罩 = 拒绝一次（不写入），确认门绝不吞死背景点击
             if (e.target === e.currentTarget) answerConfirm(false, false)
@@ -1318,7 +1319,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
             role="dialog"
             aria-modal="true"
             aria-labelledby="nova-mcp-confirm"
-            className="nova-fade-in w-full max-w-100 rounded-lg border border-line bg-panel p-5 shadow-overlay"
+            className="nova-modal w-full max-w-100 p-5"
           >
             <h2 id="nova-mcp-confirm" className="text-title font-semibold text-ink">
               允许调用写类工具？
@@ -1333,21 +1334,21 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
               <button
                 type="button"
                 onClick={() => answerConfirm(false, true)}
-                className="rounded-sm border border-line bg-panel px-3 py-1.5 text-body font-medium text-danger transition-colors duration-(--nova-duration-fast) ease-standard hover:border-danger"
+                className="nova-btn nova-btn-secondary text-danger"
               >
                 永远拒绝该工具
               </button>
               <button
                 type="button"
                 onClick={() => answerConfirm(false, false)}
-                className="rounded-sm border border-line bg-panel px-3 py-1.5 text-body font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                className="nova-btn nova-btn-secondary"
               >
                 拒绝
               </button>
               <button
                 type="button"
                 onClick={() => answerConfirm(true, false)}
-                className="rounded-sm bg-accent-solid px-3 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+                className="nova-btn nova-btn-primary"
               >
                 批准一次
               </button>
@@ -1358,7 +1359,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
       {/* S18：非本机向量端点首次建索引前的一次性确认（写明会发送什么，选择持久化、之后不再问） */}
       {indexAsk && root && (
         <div
-          className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5"
+          className="nova-backdrop fixed inset-0 z-(--nova-z-modal) flex items-center justify-center p-5"
           onClick={e => {
             if (e.target !== e.currentTarget) return
             setRemoteIndexConsent('denied') // T-145：点遮罩 = 暂不建立，同「暂不建立」按钮
@@ -1369,7 +1370,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
             role="dialog"
             aria-modal="true"
             aria-labelledby="nova-index-ask"
-            className="nova-fade-in w-full max-w-90 rounded-lg border border-line bg-panel p-5 shadow-overlay"
+            className="nova-modal w-full max-w-90 p-5"
           >
             <h2 id="nova-index-ask" className="text-title font-semibold text-ink">
               建立语义索引
@@ -1387,7 +1388,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                   setRemoteIndexConsent('denied')
                   setIndexAsk(null)
                 }}
-                className="rounded-sm border border-line bg-panel px-3 py-1.5 text-body font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                className="nova-btn nova-btn-secondary"
               >
                 暂不建立
               </button>
@@ -1399,7 +1400,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                   setIndexAsk(null)
                   void startIndex(vault)
                 }}
-                className="rounded-sm bg-accent-solid px-3 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+                className="nova-btn nova-btn-primary"
               >
                 建立索引
               </button>
@@ -1460,15 +1461,16 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
               placeholder="描述要交给 Agent 的任务…"
               value={agentForm.text}
               onChange={e => setAgentForm({ ...agentForm, text: e.target.value })}
-              className="w-full resize-none rounded-sm border border-line bg-paper p-2 text-small leading-relaxed text-ink outline-none focus:border-accent"
+              className="nova-input w-full resize-none"
             />
             <label className="flex items-center gap-2 text-caption text-muted">
               适配器
+              <AgentIcon id={agentForm.runtime} />
               <select
                 aria-label="适配器"
                 value={agentForm.runtime}
                 onChange={e => setAgentForm({ ...agentForm, runtime: e.target.value as 'claude' | 'codex' })}
-                className="rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
+                className="nova-input nova-input-sm w-auto"
               >
                 <option value="claude">claude</option>
                 <option value="codex" disabled={codexReady === false}>
@@ -1486,7 +1488,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                 inputMode="numeric"
                 value={agentForm.timeout}
                 onChange={e => setAgentForm({ ...agentForm, timeout: e.target.value.replace(/\D/g, '') })}
-                className="w-20 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
+                className="nova-input nova-input-sm w-20"
               />
             </label>
             <div className="flex justify-end gap-2">
@@ -1517,7 +1519,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                     aria-label={inp.label || inp.name}
                     value={skillForm.values[inp.name] ?? ''}
                     onChange={e => setSkillFormValue(inp.name, e.target.value)}
-                    className="w-full flex-1 resize-none rounded-sm border border-line bg-paper p-2 text-small leading-relaxed text-ink outline-none focus:border-accent"
+                    className="nova-input w-full flex-1 resize-none"
                   />
                 ) : inp.type === 'boolean' ? (
                   <input
@@ -1533,7 +1535,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                     aria-label={inp.label || inp.name}
                     value={skillForm.values[inp.name] ?? ''}
                     onChange={e => setSkillFormValue(inp.name, e.target.value)}
-                    className="w-full flex-1 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
+                    className="nova-input nova-input-sm w-full flex-1"
                   />
                 )}
               </label>
@@ -1561,7 +1563,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                 type="button"
                 onClick={newChat}
                 title="新对话"
-                className={cls(ghostButton, 'rounded-sm')}
+                className={ghostButton}
               >
                 ＋ 新对话
               </button>
@@ -1571,7 +1573,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                   type="button"
                   title="派活给 Agent：任务后台运行，产物经 Diff 确认后写入知识库"
                   onClick={() => setAgentForm({ text: '', timeout: '', runtime: 'claude' })}
-                  className={cls(ghostButton, 'rounded-sm')}
+                  className={ghostButton}
                 >
                   派活给 Agent
                 </button>
@@ -1580,6 +1582,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                   切换即存本会话（ai_conversations.runtime），对话历史不重置。外部运行时不显示任何模型/Key 要求 */}
               {root && (
                 <span className="ml-1 flex items-center gap-1">
+                  <AgentIcon id={resolvedRuntime} />
                   <select
                     aria-label="会话智能体"
                     value={resolvedRuntime}
@@ -1588,7 +1591,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                       setAiOverride(sessionKey, { runtimeOverride: rt })
                       if (conversationId) void backend.aiConversationRuntime(root, conversationId, rt).catch(() => {})
                     }}
-                    className="h-7 max-w-30 rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
+                    className="nova-input nova-input-sm w-auto max-w-30"
                     title="会话智能体（切换即存本会话，历史保留；nova-pi 的模型在 设置 → 智能体 → 智能体配置）"
                   >
                     <option value={PI_SDK}>nova-pi</option>
@@ -1618,7 +1621,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                     aria-label="对话模型"
                     value={session.modelOverride ?? status?.active_profile_id ?? ''}
                     onChange={e => setAiOverride(sessionKey, { modelOverride: e.target.value || null })}
-                    className="h-7 max-w-36 rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
+                    className="nova-input nova-input-sm w-auto max-w-36"
                     title="对话模型（会话级覆盖，不写回设置）"
                   >
                     {(status?.profiles ?? []).map(p => (
@@ -1631,7 +1634,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                     aria-label="思考深度"
                     value={session.thinkingOverride}
                     onChange={e => setAiOverride(sessionKey, { thinkingOverride: e.target.value as ThinkingKey })}
-                    className="h-7 rounded-sm border border-line bg-paper px-1 text-caption text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint"
+                    className="nova-input nova-input-sm w-auto"
                     title="思考深度（会话级覆盖，不写回设置）"
                   >
                     <option value="default">思考：跟随档案</option>
@@ -1666,7 +1669,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                     aria-haspopup="menu"
                     aria-expanded={listOpen}
                     onClick={() => setListOpen(v => !v)}
-                    className="max-w-40 truncate rounded-sm px-2 py-1 text-small text-muted hover:bg-hover hover:text-ink"
+                    className="nova-btn nova-btn-ghost max-w-40 truncate"
                   >
                     {convRows.find(r => r.id === conversationId)?.title ?? '历史对话'}
                     <span className="ml-1 text-faint">{listOpen ? '▴' : '▾'}</span>
@@ -1687,7 +1690,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                         <button
                           type="button"
                           onClick={() => void refreshAiConversations(root)}
-                          className="mt-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+                          className="nova-btn nova-btn-text nova-btn-sm mt-1"
                         >
                           重试
                         </button>
@@ -1708,14 +1711,14 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                             if (e.key === 'Enter') renameConversation(r.id!, renaming.value)
                             if (e.key === 'Escape') setRenaming(null)
                           }}
-                          className="min-w-0 flex-1 rounded-sm border border-accent bg-paper px-2 py-1 text-small text-ink outline-none"
+                          className="nova-input nova-input-sm min-w-0 flex-1"
                         />
                       ) : (
                         <button
                           type="button"
                           role="menuitem"
                           onClick={() => (r.id !== null ? presentConversation(r.id) : presentAiSession(r.key!))}
-                          className={cls('min-w-0 flex-1 truncate px-2 py-1.5 text-left text-small', r.id === conversationId ? 'font-medium text-accent-ink' : 'text-ink')}
+                          className={cls('nova-row min-w-0 flex-1 truncate px-2 py-1.5 text-left text-small', r.id === conversationId ? 'font-medium text-accent-ink' : 'text-ink')}
                         >
                           {r.title}
                         </button>
@@ -1728,7 +1731,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                             aria-label={`重命名对话：${r.title}`}
                             title="重命名"
                             onClick={() => setRenaming({ id: r.id!, value: r.title })}
-                            className="rounded-sm px-1.5 py-1 text-caption text-faint hover:bg-line hover:text-ink"
+                            className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm"
                           >
                             ✎
                           </button>
@@ -1736,7 +1739,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                             type="button"
                             aria-label={`删除对话：${r.title}`}
                             onClick={() => void removeConversation(r.id!)}
-                            className="mr-1 rounded-sm px-1.5 py-1 text-caption text-faint hover:bg-line hover:text-danger"
+                            className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm mr-1"
                           >
                             ✕
                           </button>
@@ -1754,7 +1757,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                 type="button"
                 onClick={() => onOpenSettings?.()}
                 title="打开 设置 → 智能体 → 智能体配置"
-                className="flex-none border-b border-line-soft bg-warning/10 px-3 py-1.5 text-left text-caption text-warning transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-warning/15"
+                className="nova-btn nova-btn-ghost mx-3 mt-2 w-auto justify-start rounded-md border-l-2 border-warning bg-warning/10 px-3 py-2 text-left text-small text-warning"
               >
                 还没连接模型服务，去 设置 → 智能体 → 智能体配置
               </button>
@@ -1779,7 +1782,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                 if (m.role === 'summary') {
                   // /compact 摘要卡（PRD §3）：插在压缩点，原消息就在上方可回看
                   return (
-                    <div key={i} className="mb-3">
+                    <div key={i} className="mb-5">
                       <div aria-label="压缩摘要" className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-small leading-relaxed text-accent-ink">
                         <p className="text-caption font-medium">上下文摘要（此前的消息不再进入后续上下文，原文保留在上方可回看）</p>
                         <div className="mt-1 whitespace-pre-wrap text-muted">{shown}</div>
@@ -1789,7 +1792,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                 }
                 const isAssistantSide = m.role === 'assistant' || isLegacyCli
                 return (
-                  <div key={i} className={cls('mb-3', m.role === 'user' && 'flex justify-end')}>
+                  <div key={i} className={cls('mb-5', m.role === 'user' && 'flex justify-end')}>
                     <div className="max-w-full">
                       {/* 旁注收进轮（裁定补充节 3）：带「旁注」徽标，可删；删除连库一起删 */}
                       {m.btw && (
@@ -1800,7 +1803,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                             type="button"
                             aria-label="删除旁注"
                             onClick={() => deleteMessage(m)}
-                            className="rounded-xs px-1 text-faint hover:text-danger"
+                            className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm"
                           >
                             ✕
                           </button>
@@ -1816,7 +1819,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                       {m.role === 'assistant' && open && steps.length > 0 && (
                         <ol aria-label="工具调用步骤" className="mb-1.5 space-y-1 border-t border-line-soft pt-1.5">
                           {stepRows(steps).map((r, j) => (
-                            <li key={j} className="rounded-md border border-line bg-paper-deep px-2 py-1.5 text-caption">
+                            <li key={j} className="nova-row border-l-2 border-line pl-2.5 py-1 text-caption">
                               <span className={cls('font-medium', r.ok ? 'text-accent-ink' : 'text-warning')}>
                                 {r.ok ? '工具' : '工具失败'} · {r.title}
                               </span>
@@ -1828,11 +1831,11 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                       {/* 用户消息保持原文（问题不做 Markdown 渲染）；AI 回答走白名单 Markdown 管线
                           （打磨七波 3/4）：标题/列表/代码块/表格 + 双链 pill 可点 + 外链系统浏览器 */}
                       {m.role === 'user' ? (
-                        <div className="whitespace-pre-wrap rounded-lg bg-accent-soft px-3 py-2 text-small leading-relaxed text-ink">
+                        <div className="whitespace-pre-wrap rounded-xl bg-accent-soft px-3.5 py-2.5 text-body leading-relaxed text-ink">
                           {shown}
                         </div>
                       ) : shown || (i === messages.length - 1 && streaming) ? (
-                        <div className="rounded-lg bg-panel px-3 py-2 text-small leading-relaxed text-ink">
+                        <div className="px-0.5 text-body leading-relaxed text-ink">
                           {shown ? (
                             <AiMarkdown
                               blocks={sanitizeMd(shown)}
@@ -1858,7 +1861,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                                     type="button"
                                     title={`打开「${p}」`}
                                     onClick={() => onOpen(p, null)}
-                                    className="max-w-full truncate rounded-md border border-line bg-panel px-2 py-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                                    className="nova-btn nova-btn-secondary nova-btn-sm max-w-full truncate"
                                   >
                                     {t}
                                   </button>
@@ -1892,7 +1895,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                               return next
                             })
                           }
-                          className="mt-1 rounded-sm text-caption text-faint transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+                          className="nova-btn nova-btn-text nova-btn-sm mt-1"
                         >
                           {open ? '▾ 收起推理' : '▸ 推理细节'}（{steps.length} 步）
                         </button>
@@ -1918,7 +1921,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
               {/* 失败卡（T-128 Q5-R）：模型调用失败等用户选择——[重试] 或 [去完善配置]（深链智能体配置子页签）；
                   研究搜索缺配置给 [去配置]（深链研究搜索子页签）；不自动继续；其余错误保持单行文本 */}
               {error && errorKind === 'model' && (
-                <div role="alert" aria-label="模型调用失败" className="mb-3 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2">
+                <div role="alert" aria-label="模型调用失败" className="mb-3 rounded-md border-l-2 border-danger bg-danger/5 px-3 py-2">
                   <p className="text-small leading-relaxed text-danger">{error}</p>
                   <div className="mt-2 flex items-center gap-2">
                     <button type="button" onClick={retryLastError} className={ghostButton}>重试</button>
@@ -1927,7 +1930,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                 </div>
               )}
               {error && errorKind === 'research' && (
-                <div role="alert" aria-label="研究搜索缺配置" className="mb-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
+                <div role="alert" aria-label="研究搜索缺配置" className="mb-3 rounded-md border-l-2 border-warning bg-warning/10 px-3 py-2">
                   <p className="text-small leading-relaxed text-warning">{error}</p>
                   <div className="mt-2">
                     <button type="button" onClick={() => onOpenSettings?.('research')} className={ghostButton}>去配置</button>
@@ -1936,7 +1939,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
               )}
               {error && errorKind === null && conversationId !== null && messages.length === 0 && !streaming ? (
                 /* T-145：装载失败（transcript 空 + 会话在库）给可操作错误卡——重试装载 */
-                <div role="alert" aria-label="会话装载失败" className="mb-3 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2">
+                <div role="alert" aria-label="会话装载失败" className="mb-3 rounded-md border-l-2 border-danger bg-danger/5 px-3 py-2">
                   <p className="text-small leading-relaxed text-danger">{error}</p>
                   <div className="mt-2">
                     <button type="button" onClick={retryLoad} className={ghostButton}>重试装载</button>
@@ -1999,7 +2002,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                     {t.steps.length > 0 && (
                       <ol aria-label="Agent 步骤" className="mt-2 max-h-40 space-y-1 overflow-y-auto">
                         {t.steps.map((s, i) => (
-                          <li key={i} className="rounded-md border border-line bg-paper-deep px-2 py-1.5 text-caption">
+                          <li key={i} className="nova-row border-l-2 border-line pl-2.5 py-1 text-caption">
                             <span className={cls('font-medium', s.ok ? 'text-accent-ink' : 'text-warning')}>{s.label}</span>
                             <div className="mt-0.5 whitespace-pre-wrap break-all leading-relaxed text-faint">{s.detail}</div>
                           </li>
@@ -2029,7 +2032,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                     type="button"
                     aria-label="关闭旁注"
                     onClick={() => setBtw(null)}
-                    className="ml-auto rounded-sm px-1.5 text-caption text-faint hover:bg-hover hover:text-danger"
+                    className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm ml-auto"
                   >
                     ✕
                   </button>
@@ -2043,7 +2046,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                       onKeyDown={e => {
                         if (e.key === 'Enter' && e.currentTarget.value.trim()) runBtw(e.currentTarget.value.trim())
                       }}
-                      className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+                      className="nova-input nova-input-sm min-w-0 flex-1"
                     />
                     <button
                       type="button"
@@ -2082,8 +2085,8 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
 
             {/* /compact 确认卡（PRD §3）：先确认再生成摘要 */}
             {compactPending !== null && (
-              <div role="dialog" aria-label="压缩确认" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/30 p-4">
-                <div className="w-full max-w-sm rounded-lg border border-line bg-panel p-4 shadow-card">
+              <div role="dialog" aria-label="压缩确认" className="nova-backdrop absolute inset-0 z-20 flex items-center justify-center bg-ink/30 p-4">
+                <div className="nova-modal w-full max-w-sm p-4">
                   <h3 className="text-small font-semibold text-ink">压缩上下文</h3>
                   <p className="mt-1 text-small leading-relaxed text-muted">
                     摘要将替换 {compactPending} 条消息的上下文；原消息全部保留可回看，只影响后续提问携带的历史。
@@ -2116,7 +2119,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                         type="button"
                         aria-label={`移除引用：${titleOf(p)}`}
                         onClick={() => onRemoveCitation(p)}
-                        className="rounded-xs px-1 text-faint hover:bg-line hover:text-danger"
+                        className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm"
                       >
                         ✕
                       </button>
@@ -2151,9 +2154,9 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                     }
                   }}
                   className={cls(
-                    'flex-none rounded-sm px-1.5 py-0.5 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-                    researchActive && researchReady ? 'bg-accent-soft font-medium text-accent-ink' : 'text-muted hover:bg-hover hover:text-ink',
-                    !researchReady && 'text-faint hover:text-faint',
+                    'nova-btn nova-btn-ghost nova-btn-sm flex-none',
+                    researchActive && researchReady && 'bg-accent-soft font-medium text-accent-ink',
+                    !researchReady && 'text-faint',
                   )}
                 >
                   研究
@@ -2198,7 +2201,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                           }}
                           onMouseEnter={() => setSlash({ ...slash, idx: i })}
                           className={cls(
-                            'flex w-full items-baseline gap-1.5 rounded-sm px-2 py-1.5 text-left text-small',
+                            'nova-row flex w-full items-baseline gap-1.5 px-2 py-1.5 text-left text-small',
                             i === slash.idx ? 'bg-accent-soft text-accent-ink' : 'text-ink hover:bg-hover',
                           )}
                         >
@@ -2222,7 +2225,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                           }}
                           onMouseEnter={() => setSlash({ ...slash, idx: i })}
                           className={cls(
-                            'flex w-full items-baseline gap-1.5 rounded-sm px-2 py-1.5 text-left text-small',
+                            'nova-row flex w-full items-baseline gap-1.5 px-2 py-1.5 text-left text-small',
                             i === slash.idx ? 'bg-accent-soft text-accent-ink' : 'text-ink hover:bg-hover',
                           )}
                         >
@@ -2248,7 +2251,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                           }}
                           onMouseEnter={() => setSlash({ ...slash, idx: i })}
                           className={cls(
-                            'flex w-full items-baseline gap-1.5 rounded-sm px-2 py-1.5 text-left text-small',
+                            'nova-row flex w-full items-baseline gap-1.5 px-2 py-1.5 text-left text-small',
                             i === slash.idx ? 'bg-accent-soft text-accent-ink' : 'text-ink hover:bg-hover',
                           )}
                         >
@@ -2279,7 +2282,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                         }}
                         onMouseEnter={() => setMention({ ...mention, idx: i })}
                         className={cls(
-                          'flex w-full items-baseline gap-1.5 rounded-sm px-2 py-1.5 text-left text-small',
+                          'nova-row flex w-full items-baseline gap-1.5 px-2 py-1.5 text-left text-small',
                           i === mention.idx ? 'bg-accent-soft text-accent-ink' : 'text-ink hover:bg-hover',
                         )}
                       >
@@ -2300,7 +2303,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
                     setMention(null)
                     setSlash(null)
                   }}
-                  className="w-full resize-none rounded-md border border-line bg-panel px-2.5 py-2 text-small leading-relaxed text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
+                  className="nova-input w-full resize-none"
                 />
               </div>
               <div className="mt-1.5 flex items-center gap-2">
@@ -2382,10 +2385,8 @@ function replaceLast(list: AiChatMsg[], change: (m: AiChatMsg) => AiChatMsg): Ai
   return [...list.slice(0, -1), change(list[list.length - 1])]
 }
 
-const primaryButton =
-  'rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45'
-const ghostButton =
-  'rounded-sm border border-line bg-panel px-3 py-1.5 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45'
+const primaryButton = 'nova-btn nova-btn-primary'
+const ghostButton = 'nova-btn nova-btn-secondary'
 
 /** 回答下面的引用卡片：这次回答检索到的资料（按回答里出现的编号），或历史消息里记下的引用 */
 function Citations({ message, onOpen }: { message: AiChatMsg; onOpen: Props['onOpen'] }) {
@@ -2407,10 +2408,7 @@ function Citations({ message, onOpen }: { message: AiChatMsg; onOpen: Props['onO
             type="button"
             title={c.stale ? '被引用的内容在回答之后改过了' : `打开「${c.path}」`}
             onClick={() => onOpen(c.path, c.heading)}
-            className={cls(
-              'max-w-full truncate rounded-md border border-line bg-panel px-2 py-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink',
-              c.stale ? 'text-warning' : 'text-muted',
-            )}
+            className={cls('nova-btn nova-btn-secondary nova-btn-sm max-w-full truncate', c.stale ? 'text-warning' : 'text-muted')}
           >
             [{c.n}] {c.title}
             {c.heading ? ` › ${c.heading.split(' > ').at(-1)}` : ''}

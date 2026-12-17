@@ -33,8 +33,7 @@ export interface ModelDl {
   message: string | null
 }
 
-const selectClass =
-  'h-8 w-full rounded-sm border border-line bg-paper px-1.5 text-label text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint focus:border-accent'
+const selectClass = 'nova-input nova-input-md'
 
 interface Props {
   base: string
@@ -114,7 +113,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
           <button
             type="button"
             onClick={() => onImportDetected(detectedLocal)}
-            className="flex-none rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+            className="nova-btn nova-btn-secondary nova-btn-sm flex-none"
           >
             一键导入
           </button>
@@ -130,7 +129,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
             <button
               type="button"
               onClick={onAddConnection}
-              className="mt-1.5 rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+              className="nova-btn nova-btn-secondary nova-btn-sm mt-1.5"
             >
               添加连接
             </button>
@@ -145,7 +144,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
             <div key={c.id} className={cls('rounded-sm border', open ? 'border-line' : 'border-line-soft')}>
               {/* 连接头：名字 + 地址；展开 = 其下模型条目清单 */}
               <div className="flex items-center gap-2 px-2 py-1.5 text-small">
-                <button type="button" aria-expanded={open} onClick={() => setOpenConn(open ? null : c.id)} className="min-w-0 flex-1 text-left" title={open ? '收起这条连接' : '展开模型条目'}>
+                <button type="button" aria-expanded={open} onClick={() => setOpenConn(open ? null : c.id)} className="nova-row min-w-0 flex-1 text-left" title={open ? '收起这条连接' : '展开模型条目'}>
                   <span className="font-medium text-ink">{c.name}</span>
                   <span className="ml-2 text-caption text-faint">{c.base_url || '未填地址'}</span>
                   {!open && connEntries.length > 0 && (
@@ -161,12 +160,12 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                     setCredConn(credOpen ? null : c.id)
                     setOpenConn(c.id)
                   }}
-                  className="text-caption text-muted hover:text-accent-ink"
+                  className="nova-btn nova-btn-text nova-btn-sm"
                 >
                   编辑凭据
                 </button>
                 {connections.length > 1 && (
-                  <button type="button" onClick={() => onDeleteConnection(c.id)} className="text-caption text-muted hover:text-danger" title="删除连接（其下模型条目与钥匙串里的 Key 一并删除）">
+                  <button type="button" onClick={() => onDeleteConnection(c.id)} className="nova-btn nova-btn-text nova-btn-sm" title="删除连接（其下模型条目与钥匙串里的 Key 一并删除）">
                     删除
                   </button>
                 )}
@@ -229,7 +228,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                             <button
                               type="button"
                               onClick={() => onClearKey(c.id)}
-                              className={cls('mt-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard', clearArm === c.id ? 'font-medium text-danger' : 'text-muted hover:text-ink')}
+                              className={cls('nova-btn nova-btn-text nova-btn-sm mt-1', clearArm === c.id && 'nova-btn-danger')}
                             >
                               {clearArm === c.id ? '再点一次确认清除' : '清除已保存的 Key'}
                             </button>
@@ -253,7 +252,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                               placeholder="qwen2.5:7b"
                               className={inputClass}
                             />
-                            <button type="button" onClick={() => setOpenModel(null)} className="flex-none text-caption text-muted hover:text-ink">
+                            <button type="button" onClick={() => setOpenModel(null)} className="nova-btn nova-btn-text nova-btn-sm flex-none">
                               收起
                             </button>
                           </div>
@@ -288,7 +287,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                               setOpenModel(e.id)
                               requestAnimationFrame(() => row?.scrollIntoView({ block: 'nearest' }))
                             }}
-                            className="min-w-0 flex-1 text-left"
+                            className="nova-row min-w-0 flex-1 text-left"
                             title="编辑这个模型条目"
                           >
                             <span className={cls('truncate', e.model ? 'text-ink' : 'text-faint')}>{e.model || '未命名模型'}</span>
@@ -301,14 +300,14 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                           {e.id === activeChatId ? (
                             <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink">默认</span>
                           ) : (
-                            <button type="button" onClick={() => onSetActiveChat(e.id)} className="text-caption text-muted hover:text-accent-ink" title="设为对话默认模型">
+                            <button type="button" onClick={() => onSetActiveChat(e.id)} className="nova-btn nova-btn-text nova-btn-sm" title="设为对话默认模型">
                               设默认
                             </button>
                           )}
-                          <button type="button" onClick={() => setOpenModel(e.id)} className="text-caption text-muted hover:text-accent-ink">
+                          <button type="button" onClick={() => setOpenModel(e.id)} className="nova-btn nova-btn-text nova-btn-sm">
                             编辑
                           </button>
-                          <button type="button" onClick={() => onDeleteEntry(e.id)} className="text-caption text-muted hover:text-danger" title="删除模型条目">
+                          <button type="button" onClick={() => onDeleteEntry(e.id)} className="nova-btn nova-btn-text nova-btn-sm" title="删除模型条目">
                             删除
                           </button>
                         </div>
@@ -316,10 +315,10 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                     </div>
                   ))}
                   <div className="flex items-center gap-3">
-                    <button type="button" onClick={() => onAddModel(c.id)} className="rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
+                    <button type="button" onClick={() => onAddModel(c.id)} className="nova-btn nova-btn-secondary nova-btn-sm">
                       ＋ 模型
                     </button>
-                    <button type="button" onClick={() => onTest(c.id)} className="rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
+                    <button type="button" onClick={() => onTest(c.id)} className="nova-btn nova-btn-secondary nova-btn-sm">
                       测试连接
                     </button>
                     {aiMsg && (
@@ -334,7 +333,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
           )
         })}
         {connections.length > 0 && (
-          <button type="button" onClick={onAddConnection} className="self-start rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
+          <button type="button" onClick={onAddConnection} className="nova-btn nova-btn-secondary nova-btn-sm self-start">
             ＋ 连接
           </button>
         )}
@@ -350,7 +349,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
             {activeEmbedId == null ? (
               <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink">默认</span>
             ) : (
-              <button type="button" onClick={() => onSetActiveEmbed(null)} className="text-caption text-muted hover:text-accent-ink" title="语义检索改用内置本地推理">
+              <button type="button" onClick={() => onSetActiveEmbed(null)} className="nova-btn nova-btn-text nova-btn-sm" title="语义检索改用内置本地推理">
                 设默认
               </button>
             )}
@@ -366,14 +365,14 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                 aria-label="内置模型更多操作"
                 aria-expanded={localMenu}
                 onClick={() => (localMenu ? closeLocalMenu() : setLocalMenu(true))}
-                className="flex-none rounded-sm px-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-line-soft hover:text-ink"
+                className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm flex-none"
               >
                 ⋯
               </button>
               {localMenu && (
                 <>
                   <button type="button" aria-label="关闭菜单" tabIndex={-1} onClick={closeLocalMenu} className="fixed inset-0 z-10 cursor-default" />
-                  <div className="absolute right-0 top-full z-20 mt-1 w-40 rounded-sm border border-line bg-paper py-1 shadow-overlay">
+                  <div className="absolute right-0 top-full z-20 mt-1 w-40 rounded-sm bg-paper py-1 shadow-overlay">
                     <button
                       type="button"
                       onClick={
@@ -384,10 +383,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                             }
                           : () => setDelArm(true)
                       }
-                      className={cls(
-                        'w-full px-2.5 py-1 text-left text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-                        delArm ? 'font-medium text-danger' : 'text-muted hover:bg-line-soft hover:text-ink',
-                      )}
+                      className={cls('nova-row w-full px-2.5 py-1 text-left text-caption', delArm && 'font-medium text-danger')}
                     >
                       {delArm ? '再点一次确认删除' : '删除模型文件'}
                     </button>
@@ -396,7 +392,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
               )}
             </div>
           ) : (
-            <button type="button" disabled={modelDl.phase === 'downloading'} onClick={onDownloadLocalModel} className="h-8 w-full rounded-sm border border-line bg-paper text-label text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45">
+            <button type="button" disabled={modelDl.phase === 'downloading'} onClick={onDownloadLocalModel} className="nova-btn nova-btn-secondary w-full">
               {modelDl.phase === 'downloading' ? '下载中…' : '下载（约 24 MB）'}
             </button>
           )}
@@ -425,7 +421,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                       placeholder="bge-m3"
                       className={inputClass}
                     />
-                    <button type="button" onClick={() => setOpenModel(null)} className="flex-none text-caption text-muted hover:text-ink">
+                    <button type="button" onClick={() => setOpenModel(null)} className="nova-btn nova-btn-text nova-btn-sm flex-none">
                       收起
                     </button>
                   </div>
@@ -444,26 +440,26 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => setOpenModel(e.id)} className="min-w-0 flex-1 text-left" title="编辑这个向量模型条目">
+                  <button type="button" onClick={() => setOpenModel(e.id)} className="nova-row min-w-0 flex-1 text-left" title="编辑这个向量模型条目">
                     <span className={cls('truncate', e.model ? 'text-ink' : 'text-faint')}>{e.model || '未命名向量模型'}</span>
                     <span className="ml-2 text-caption text-faint">@ {conn?.name ?? '未绑定连接'}</span>
                   </button>
                   {e.id === activeEmbedId ? (
                     <>
                       <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-caption text-accent-ink">默认</span>
-                      <button type="button" onClick={() => onSetActiveEmbed(null)} className="text-caption text-muted hover:text-accent-ink" title="改用内置本地模型">
+                      <button type="button" onClick={() => onSetActiveEmbed(null)} className="nova-btn nova-btn-text nova-btn-sm" title="改用内置本地模型">
                         取消默认
                       </button>
                     </>
                   ) : (
-                    <button type="button" onClick={() => onSetActiveEmbed(e.id)} className="text-caption text-muted hover:text-accent-ink" title="语义检索改用这个远端向量模型">
+                    <button type="button" onClick={() => onSetActiveEmbed(e.id)} className="nova-btn nova-btn-text nova-btn-sm" title="语义检索改用这个远端向量模型">
                       设默认
                     </button>
                   )}
-                  <button type="button" onClick={() => setOpenModel(e.id)} className="text-caption text-muted hover:text-accent-ink">
+                  <button type="button" onClick={() => setOpenModel(e.id)} className="nova-btn nova-btn-text nova-btn-sm">
                     编辑
                   </button>
-                  <button type="button" onClick={() => onDeleteEntry(e.id)} className="text-caption text-muted hover:text-danger" title="删除向量模型条目">
+                  <button type="button" onClick={() => onDeleteEntry(e.id)} className="nova-btn nova-btn-text nova-btn-sm" title="删除向量模型条目">
                     删除
                   </button>
                 </div>
@@ -473,7 +469,7 @@ export function AiSection({ base, connections, entries, activeChatId, activeEmbe
         })}
         {embedEntries.length === 0 && <p className="text-caption text-faint">未配远端向量模型：语义检索用内置本地模型。</p>}
         {connections.length > 0 && (
-          <button type="button" onClick={onAddEmbed} className="self-start rounded-sm border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink hover:border-accent hover:text-accent-ink">
+          <button type="button" onClick={onAddEmbed} className="nova-btn nova-btn-secondary nova-btn-sm self-start">
             ＋ 向量模型
           </button>
         )}
@@ -584,10 +580,7 @@ export function ResearchSearchSection({ base, draft, setDraft, status, msg, setM
           <button
             type="button"
             onClick={() => clearKey(which)}
-            className={cls(
-              'mt-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-              confirmClear === which ? 'font-medium text-danger' : 'text-muted hover:text-ink',
-            )}
+            className={cls('nova-btn nova-btn-text nova-btn-sm mt-1', confirmClear === which && 'nova-btn-danger')}
           >
             {confirmClear === which ? '再点一次确认清除' : '清除已保存的 Key'}
           </button>
@@ -608,10 +601,10 @@ export function ResearchSearchSection({ base, draft, setDraft, status, msg, setM
                 <li key={key} className="flex items-center gap-1.5 rounded-sm bg-hover px-1.5 py-0.5 text-caption text-ink">
                   <span className="flex-none tabular-nums text-faint">{i + 1}.</span>
                   <span className="min-w-0 flex-1 truncate">{ENGINE_OPTIONS.find(o => o.key === key)?.label ?? key}</span>
-                  <button type="button" aria-label={`上移 ${key}`} disabled={i === 0} onClick={() => moveEngine(key, -1)} className="flex-none px-1 text-muted hover:text-ink disabled:opacity-30">
+                  <button type="button" aria-label={`上移 ${key}`} disabled={i === 0} onClick={() => moveEngine(key, -1)} className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm flex-none">
                     ↑
                   </button>
-                  <button type="button" aria-label={`下移 ${key}`} disabled={i === draft.engines.length - 1} onClick={() => moveEngine(key, 1)} className="flex-none px-1 text-muted hover:text-ink disabled:opacity-30">
+                  <button type="button" aria-label={`下移 ${key}`} disabled={i === draft.engines.length - 1} onClick={() => moveEngine(key, 1)} className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm flex-none">
                     ↓
                   </button>
                 </li>
@@ -680,7 +673,7 @@ export function ResearchSearchSection({ base, draft, setDraft, status, msg, setM
           type="button"
           disabled={testing}
           onClick={testConnection}
-          className="rounded-sm border border-line bg-paper px-3 py-1.5 text-small font-medium text-ink hover:border-accent hover:text-accent-ink disabled:opacity-45"
+          className="nova-btn nova-btn-secondary"
         >
           测试连接
         </button>

@@ -97,7 +97,7 @@ export function DocFind({ findKey, focusSeq, onClose }: Props) {
       role="search"
       aria-label="文内查找"
       style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}
-      className="nova-fade-in fixed z-95 flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 shadow-card"
+      className="nova-fade-in fixed z-95 flex items-center gap-1.5 rounded-lg bg-panel px-2 py-1.5 shadow-card"
     >
       <input
         ref={inputRef}

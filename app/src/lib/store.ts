@@ -15,6 +15,7 @@ import {
   type VaultEventPayload,
 } from './backend'
 import type { AiStep } from './aiPanel'
+import { resolveRuntime } from './agentTasks'
 import { telemetry } from './telemetry'
 import { convertLinks, countLinks } from './linkConvert'
 import type { LinkFormat } from './links'
@@ -2207,6 +2208,8 @@ export interface AiConvRow {
   updatedAt: number
   /** running = 有句柄正在流式；unread = 完成后没打开过（绿点）；null = 无状态 */
   status: 'running' | 'unread' | 'error' | null
+  /** 会话运行时（已按 T-114 解析为具体 id：覆盖 > 设置默认 > pi-sdk）：行首智能体图标按此渲染 */
+  runtime: string
 }
 
 /** 两模式通用的会话列表数据（AI 标签左栏与坞历史下拉同源）：落库镜像 + 未落库活动会话合并，
@@ -2229,6 +2232,7 @@ export function aiConvRows(root: string | null): AiConvRow[] {
       title: c.title,
       updatedAt: c.updated_at,
       status: running ? 'running' : err ? 'error' : !active && c.updated_at > aiReadAtOf(root, c.id) ? 'unread' : null,
+      runtime: resolveRuntime(c.runtime, state.settings),
     }
   })
   for (const [k, h] of Object.entries(state.aiSessions)) {
@@ -2236,7 +2240,7 @@ export function aiConvRows(root: string | null): AiConvRow[] {
     const title = h.messages.find(m => m.role === 'user')?.content ?? ''
     // UiuxT171 P2：激活中的空句柄例外进列表（＋新对话后立现「新对话」行，不等首字符）
     if (!title && !h.streaming && Number(k) !== state.aiActiveId) continue
-    rows.push({ id: null, key: Number(k), title: title.slice(0, 30) || '新对话', updatedAt: Math.floor(Date.now() / 1000), status: h.streaming ? 'running' : h.error ? 'error' : null })
+    rows.push({ id: null, key: Number(k), title: title.slice(0, 30) || '新对话', updatedAt: Math.floor(Date.now() / 1000), status: h.streaming ? 'running' : h.error ? 'error' : null, runtime: resolveRuntime(h.runtimeOverride, state.settings) })
   }
   return rows.sort((a, b) => b.updatedAt - a.updatedAt)
 }

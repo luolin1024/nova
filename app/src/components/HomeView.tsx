@@ -50,10 +50,8 @@ const stateChip = (state: string) => (
 )
 
 const cardHead = 'mb-2 text-label font-semibold text-faint'
-const rowBtn =
-  'block w-full truncate rounded-sm border border-line px-2.5 py-1.5 text-left transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent'
-const ghostBtn =
-  'rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink'
+const rowBtn = 'nova-row block w-full truncate px-2.5 py-1.5 text-left'
+const ghostBtn = 'nova-btn nova-btn-secondary'
 
 function Card({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
   return (
@@ -191,7 +189,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, projectsOn = false, 
             onClick={onOpenProjects}
             disabled={!onOpenProjects}
             title={hint}
-            className="flex w-full items-center gap-2 rounded-sm border border-line px-2.5 py-2 text-left transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent disabled:cursor-default"
+            className="nova-row flex w-full items-center gap-2 px-2.5 py-2 text-left disabled:cursor-default"
           >
             <span className="min-w-0 flex-1 truncate text-body-lg font-medium text-ink">{r.goal}</span>
             {stateChip(r.state)}
@@ -287,7 +285,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, projectsOn = false, 
               <ul className="space-y-1">
                 {resumable.map(c => (
                   <li key={c.id}>
-                    <button type="button" onClick={() => onOpenConversation(c.id)} className={cls(rowBtn, 'flex items-center gap-2')}>
+                    <button type="button" onClick={() => onOpenConversation(c.id)} className="nova-row flex w-full items-center gap-2 px-2.5 py-1.5 text-left">
                       <span className="min-w-0 flex-1 truncate text-small text-ink">{c.title || '未命名会话'}</span>
                       <span className="flex-none text-caption text-faint tabular-nums">{localDateStr(new Date(c.updated_at * 1000))}</span>
                     </button>
@@ -363,7 +361,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, projectsOn = false, 
       case 'today':
         return (
           <Card key={id} title={titles.get(id) ?? id}>
-            <button type="button" onClick={onOpenToday} className="flex w-full items-center gap-2 rounded-sm border border-line px-2.5 py-2 text-left transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent">
+            <button type="button" onClick={onOpenToday} className="nova-row flex w-full items-center gap-2 px-2.5 py-2 text-left">
               <span className="text-body-lg font-medium text-ink">写今天的日志</span>
               <span className="ml-auto flex-none text-caption text-faint tabular-nums">{localDateStr(new Date())}</span>
             </button>
@@ -388,7 +386,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, projectsOn = false, 
               type="button"
               aria-expanded={editing}
               onClick={() => setEditing(v => !v)}
-              className="rounded-sm border border-line px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+              className="nova-btn nova-btn-secondary nova-btn-sm"
             >
               编辑卡片
             </button>
@@ -399,7 +397,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, projectsOn = false, 
                 <div
                   role="group"
                   aria-label="卡片显隐与排序"
-                  className="absolute right-0 top-full z-(--nova-z-popover) mt-1 w-64 rounded-md border border-line bg-panel p-2 shadow-overlay"
+                  className="absolute right-0 top-full z-(--nova-z-popover) mt-1 w-64 rounded-md bg-panel p-2 shadow-overlay"
                 >
                   {cfg.order.filter(id => projectsOn || id !== 'projects').map((id, i) => (
                     <div key={id} className="flex items-center gap-1 py-1">
@@ -418,7 +416,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, projectsOn = false, 
                         onClick={() => move(id, -1)}
                         aria-label={`上移${titles.get(id)}`}
                         title={`上移「${titles.get(id)}」`}
-                        className="flex h-7 w-7 flex-none items-center justify-center rounded-xs text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-line-soft hover:text-accent-ink disabled:pointer-events-none disabled:opacity-40"
+                        className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm h-7 w-7 flex-none disabled:pointer-events-none"
                       >
                         ↑
                       </button>
@@ -428,7 +426,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, projectsOn = false, 
                         onClick={() => move(id, 1)}
                         aria-label={`下移${titles.get(id)}`}
                         title={`下移「${titles.get(id)}」`}
-                        className="flex h-7 w-7 flex-none items-center justify-center rounded-xs text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-line-soft hover:text-accent-ink disabled:pointer-events-none disabled:opacity-40"
+                        className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm h-7 w-7 flex-none disabled:pointer-events-none"
                       >
                         ↓
                       </button>
@@ -446,7 +444,7 @@ export function HomeView({ root, onOpenDoc, onOpenProjects, projectsOn = false, 
         <div className="rounded-md border border-line bg-panel p-8 text-center" aria-label="空库引导">
           <p className="text-headline font-semibold text-ink">从第一篇笔记开始</p>
           <p className="mx-auto mt-1.5 max-w-measure text-small leading-relaxed text-faint">记想法、写日志、让 AI 帮你查与写——先建一篇试试。</p>
-          <button type="button" onClick={onNewNote} className="mt-4 rounded-sm border border-accent px-3 py-1.5 text-small font-medium text-accent-ink hover:bg-accent-soft">
+          <button type="button" onClick={onNewNote} className="nova-btn nova-btn-primary mt-4">
             新建第一篇笔记
           </button>
         </div>

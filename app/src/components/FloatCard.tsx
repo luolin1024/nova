@@ -50,7 +50,7 @@ export function FloatCard({
         aria-modal="false"
         aria-labelledby={labelledBy}
         tabIndex={-1}
-        className="nova-fade-in pointer-events-auto w-full max-w-90 rounded-lg border border-line bg-panel shadow-overlay outline-none"
+        className="nova-modal pointer-events-auto w-full max-w-90 outline-none"
       >
         {children}
       </div>

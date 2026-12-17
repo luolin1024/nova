@@ -271,7 +271,7 @@ export function AccountSection({ base }: { base: string }) {
                   type="button"
                   disabled={accBusy || !verifyToken.trim()}
                   onClick={() => void confirmVerify()}
-                  className="flex-none rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse disabled:opacity-45"
+                  className="nova-btn nova-btn-primary flex-none"
                 >
                   验证邮箱
                 </button>
@@ -355,7 +355,7 @@ export function AccountSection({ base }: { base: string }) {
                     setRecovering('form')
                     setAccMsg(null)
                   }}
-                  className="mr-auto text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink disabled:opacity-45"
+                  className="nova-btn nova-btn-text nova-btn-sm mr-auto"
                 >
                   忘记密码？
                 </button>
@@ -364,7 +364,7 @@ export function AccountSection({ base }: { base: string }) {
                   disabled={!canSubmit}
                   aria-busy={accBusy}
                   onClick={() => void register()}
-                  className="rounded-sm border border-line bg-paper px-3 py-1.5 text-small font-medium text-ink hover:border-accent hover:text-accent-ink disabled:opacity-45"
+                  className="nova-btn nova-btn-secondary"
                 >
                   注册
                 </button>
@@ -373,7 +373,7 @@ export function AccountSection({ base }: { base: string }) {
                   disabled={!canSubmit}
                   aria-busy={accBusy}
                   onClick={() => void accAction(() => accountLogin(accEmail, accPassword))}
-                  className="rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse hover:bg-accent-hover disabled:opacity-45"
+                  className="nova-btn nova-btn-primary"
                 >
                   登录
                 </button>
@@ -387,7 +387,7 @@ export function AccountSection({ base }: { base: string }) {
                     setRecovering('idle')
                     setAccMsg(null)
                   }}
-                  className="mr-auto text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink disabled:opacity-45"
+                  className="nova-btn nova-btn-text nova-btn-sm mr-auto"
                 >
                   返回登录
                 </button>
@@ -396,7 +396,7 @@ export function AccountSection({ base }: { base: string }) {
                   disabled={accBusy || !accEmail.includes('@')}
                   aria-busy={accBusy}
                   onClick={() => void requestRecover()}
-                  className="rounded-sm border border-line bg-paper px-3 py-1.5 text-small font-medium text-ink hover:border-accent hover:text-accent-ink disabled:opacity-45"
+                  className="nova-btn nova-btn-secondary"
                 >
                   发送找回邮件
                 </button>
@@ -406,7 +406,7 @@ export function AccountSection({ base }: { base: string }) {
                     disabled={accBusy || !recoverToken.trim() || recoverPassword.length === 0}
                     aria-busy={accBusy}
                     onClick={() => void confirmRecover()}
-                    className="rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse disabled:opacity-45"
+                    className="nova-btn nova-btn-primary"
                   >
                     重置密码
                   </button>
@@ -429,7 +429,7 @@ export function AccountSection({ base }: { base: string }) {
                       type="button"
                       disabled={accBusy}
                       onClick={() => void requestUnbind(d)}
-                      className="flex-none text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-danger disabled:opacity-45"
+                      className="nova-btn nova-btn-text nova-btn-sm flex-none"
                     >
                       解绑
                     </button>
@@ -461,7 +461,7 @@ export function AccountSection({ base }: { base: string }) {
                       type="button"
                       disabled={accBusy || !unbindCode.trim()}
                       onClick={() => void confirmUnbind()}
-                      className="flex-none rounded-sm bg-danger px-3 py-1.5 text-small font-medium text-inverse disabled:opacity-45"
+                      className="nova-btn nova-btn-danger flex-none"
                     >
                       确认解绑
                     </button>
@@ -469,7 +469,7 @@ export function AccountSection({ base }: { base: string }) {
                       type="button"
                       disabled={accBusy}
                       onClick={() => setUnbind(null)}
-                      className="flex-none text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink disabled:opacity-45"
+                      className="nova-btn nova-btn-text nova-btn-sm flex-none"
                     >
                       取消
                     </button>
@@ -488,7 +488,7 @@ export function AccountSection({ base }: { base: string }) {
                 type="button"
                 disabled={accBusy}
                 onClick={() => void accAction(() => accountCancelDelete(), '已撤销注销申请')}
-                className="ml-1 font-medium text-accent-ink hover:underline disabled:opacity-45"
+                className="nova-btn nova-btn-text nova-btn-sm ml-1"
               >
                 撤销注销
               </button>
@@ -521,7 +521,7 @@ export function AccountSection({ base }: { base: string }) {
                     type="button"
                     disabled={accBusy}
                     onClick={() => void unbindDevice(d.id)}
-                    className="flex-none text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-danger disabled:opacity-45"
+                    className="nova-btn nova-btn-text nova-btn-sm flex-none"
                   >
                     解绑
                   </button>
@@ -542,7 +542,7 @@ export function AccountSection({ base }: { base: string }) {
               type="button"
               disabled={accBusy}
               onClick={() => void accAction(() => accountLogout(), '已退出登录')}
-              className="rounded-sm border border-line bg-paper px-3 py-1.5 text-small font-medium text-ink hover:border-accent hover:text-accent-ink disabled:opacity-45"
+              className="nova-btn nova-btn-secondary"
             >
               退出登录
             </button>
@@ -558,10 +558,7 @@ export function AccountSection({ base }: { base: string }) {
                   }
                   void accAction(() => accountDelete(), '已申请注销：7 天冷静期内可撤销')
                 }}
-                className={cls(
-                  'rounded-sm px-3 py-1.5 text-small font-medium transition-colors duration-(--nova-duration-fast) ease-standard disabled:opacity-45',
-                  confirmDelete ? 'bg-danger text-inverse' : 'border border-line bg-paper text-muted hover:border-danger hover:text-danger',
-                )}
+                className={cls('nova-btn', confirmDelete ? 'nova-btn-danger' : 'nova-btn-secondary')}
               >
                 {confirmDelete ? '再点一次确认（7 天后删除云端数据，本地库不受影响）' : '注销账号'}
               </button>

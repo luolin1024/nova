@@ -80,7 +80,7 @@ export function VersionsDialog({ open, root, path, tick, stars, onToggleStar, on
 
   return (
     <div
-      className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5"
+      className="nova-backdrop fixed inset-0 z-(--nova-z-modal) flex items-center justify-center p-5"
       onMouseDown={e => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -90,7 +90,7 @@ export function VersionsDialog({ open, root, path, tick, stars, onToggleStar, on
         aria-modal="true"
         aria-label="版本历史"
         onKeyDown={onKey}
-        className="nova-fade-in flex max-h-full w-full max-w-120 flex-col rounded-lg border border-line bg-panel shadow-overlay"
+        className="nova-modal flex max-h-full w-full max-w-120 flex-col"
       >
         <div className="flex flex-none items-center justify-between border-b border-line-soft px-5 py-3">
           <h2 className="text-title font-semibold text-ink">版本历史</h2>
@@ -98,7 +98,7 @@ export function VersionsDialog({ open, root, path, tick, stars, onToggleStar, on
             type="button"
             aria-label="关闭"
             onClick={onClose}
-            className="flex h-6 w-6 items-center justify-center rounded-xs text-muted hover:bg-line-soft hover:text-ink"
+            className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm"
           >
             <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />
@@ -110,7 +110,7 @@ export function VersionsDialog({ open, root, path, tick, stars, onToggleStar, on
           <button
             onClick={() => run(() => backend.createVersion(root ?? '', path ?? '', '手动'))}
             disabled={busy || !path}
-            className="mb-3 w-full rounded-sm border border-line bg-paper py-1.5 text-small font-medium text-ink hover:border-accent disabled:opacity-45"
+            className="nova-btn nova-btn-secondary mb-3 w-full"
           >
             为当前内容创建版本
           </button>
@@ -129,7 +129,7 @@ export function VersionsDialog({ open, root, path, tick, stars, onToggleStar, on
                   title={starred.has(v.id) ? '取消星标' : '标记为重要版本'}
                   onClick={() => onToggleStar(v.id)}
                   className={cls(
-                    'flex-none text-body leading-none transition-colors duration-(--nova-duration-fast) ease-standard',
+                    'nova-btn nova-btn-icon flex-none',
                     starred.has(v.id) ? 'text-accent' : 'text-line hover:text-muted',
                   )}
                 >
@@ -146,7 +146,7 @@ export function VersionsDialog({ open, root, path, tick, stars, onToggleStar, on
                     onClose()
                   }}
                   title="与当前内容对比"
-                  className="flex-none rounded-sm border border-line px-1.5 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink"
+                  className="nova-btn nova-btn-secondary nova-btn-sm flex-none"
                 >
                   对比
                 </button>
@@ -163,7 +163,7 @@ export function VersionsDialog({ open, root, path, tick, stars, onToggleStar, on
                   })
                 }
                 disabled={busy}
-                className="flex-none rounded-sm border border-line px-1.5 py-0.5 text-caption text-accent-ink hover:border-accent disabled:opacity-45"
+                className="nova-btn nova-btn-secondary nova-btn-sm flex-none text-accent-ink"
               >
                 恢复
               </button>

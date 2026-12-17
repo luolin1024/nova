@@ -786,6 +786,7 @@ test('会话列表状态（T-171）：未落库活动会话进列表、运行中
     await store.refreshAiConversations(demo.root)
     // ① 落库会话「完成后从未打开」→ 未读绿点
     assert.equal(store.aiConvRows(demo.root).find(r => r.id === 1711)?.status, 'unread', '完成后未打开 = 未读')
+    assert.equal(store.aiConvRows(demo.root).find(r => r.id === 1711)?.runtime, 'pi-sdk', 'runtime null 解析为默认 pi-sdk（行首智能体图标用）')
     // ② 点开 = 已读：绿点熄灭（openConversation 萂已读标记）
     store.openConversation(demo.root, 1711)
     await until(() => store.aiReadAtOf(demo.root, 1711) > 0)
@@ -808,11 +809,12 @@ test('会话列表状态（T-171）：未落库活动会话进列表、运行中
     // ⑤ 未落库活动会话（首轮在跑）进列表并标运行中；点它按句柄呈现
     store.openConversation(demo.root, null)
     const liveKey = store.getState().aiActiveId!
-    store.aiUpdate(liveKey, s => ({ ...s, streaming: true, messages: [...s.messages, { role: 'user' as const, content: '首轮问题', cites: [] }] }))
+    store.aiUpdate(liveKey, s => ({ ...s, streaming: true, runtimeOverride: 'claude', messages: [...s.messages, { role: 'user' as const, content: '首轮问题', cites: [] }] }))
     const live = store.aiConvRows(demo.root).find(r => r.key === liveKey)
     assert.ok(live, '未落库活动会话有行（「＋新对话」立即可见）')
     assert.equal(live?.status, 'running', '首轮在跑标运行中')
     assert.equal(live?.title, '首轮问题', '标题取首条用户消息')
+    assert.equal(live?.runtime, 'claude', '活动会话行透出句柄的运行时覆盖')
     // ⑥ 干净空句柄：激活中的立现「新对话」行（UiuxT171 P2：＋新对话后列表零反馈的打回项）；沉后台后不占行
     store.openConversation(demo.root, null)
     const blankKey = store.getState().aiActiveId!

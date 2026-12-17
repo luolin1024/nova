@@ -112,7 +112,7 @@ function ChromeTab({
           onClose()
         }}
         className={cls(
-          'group/close flex h-4 w-4 flex-none items-center justify-center rounded-xs text-muted hover:bg-line hover:text-ink',
+          'group/close nova-btn nova-btn-ghost nova-btn-icon h-4 w-4 text-muted',
           on ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
         )}
       >
@@ -313,7 +313,7 @@ export function TabStrip({ variant, tabs, activeId, activePath, dirty, paneDirty
           aria-label="新建文档"
           title="新建文档"
           onClick={onNew}
-          className="mb-0.5 ml-1 h-7 w-7 flex-none self-center rounded-md border border-transparent text-body-lg leading-none text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-line hover:bg-panel hover:text-accent-ink"
+          className="nova-btn nova-btn-ghost nova-btn-icon mb-0.5 ml-1 h-7 w-7 self-center text-body-lg leading-none text-muted hover:text-accent-ink"
         >
           ＋
         </button>

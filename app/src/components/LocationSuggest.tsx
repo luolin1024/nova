@@ -73,10 +73,10 @@ export function AiSuggestBody({ st, onPick, onRetry }: { st: AiSuggest; onPick(d
         ))}
       </ul>
       <div className="mt-2 flex justify-end gap-2">
-        <button type="button" onClick={onRetry} className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:text-ink">
+        <button type="button" onClick={onRetry} className="nova-btn nova-btn-secondary nova-btn-sm">
           换个位置
         </button>
-        <button type="button" onClick={() => onPick(st.dir)} className="rounded-sm bg-accent-solid px-2.5 py-1 text-small font-medium text-inverse">
+        <button type="button" onClick={() => onPick(st.dir)} className="nova-btn nova-btn-primary nova-btn-sm">
           存这里
         </button>
       </div>
@@ -102,14 +102,14 @@ export function LocationPickCard({ pick }: { pick: LocationPick }) {
   }
   return (
     <FloatCard labelledBy="nova-loc-title" onClose={() => pick.resolve(null)}>
-      <div role="dialog" aria-label="AI 推荐位置" className="flex w-full max-w-90 flex-col rounded-lg border border-line bg-panel shadow-overlay">
+      <div role="dialog" aria-label="AI 推荐位置" className="flex w-full max-w-90 flex-col">
         <div className="flex flex-none items-center justify-between border-b border-line-soft px-5 py-3">
           <h2 id="nova-loc-title" className="text-title font-semibold text-ink">AI 推荐位置</h2>
           <button
             type="button"
             aria-label="关闭"
             onClick={() => pick.resolve(null)}
-            className="flex h-6 w-6 items-center justify-center rounded-xs text-muted hover:bg-line-soft hover:text-ink"
+            className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm"
           >
             <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />
@@ -124,7 +124,7 @@ export function LocationPickCard({ pick }: { pick: LocationPick }) {
             <button
               type="button"
               onClick={() => pick.resolve(null)}
-              className="rounded-sm border border-line px-3 py-1 text-small text-muted hover:text-ink"
+              className="nova-btn nova-btn-secondary nova-btn-sm"
             >
               在原位置继续
             </button>

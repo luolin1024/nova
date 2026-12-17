@@ -314,7 +314,7 @@ function LinksFooter({ info, onOpen, onRecreate }: { info: NoteInfo; onOpen(path
               title={r.dangling ? `${r.path}（悬空链接，点击重建）` : r.path}
               onClick={() => (r.dangling ? onRecreate(r.path) : onOpen(r.path))}
               className={cls(
-                'max-w-full truncate rounded-full border border-line bg-panel px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink',
+                'max-w-full truncate rounded-full border border-line bg-panel px-2.5 py-1 text-small text-muted transition-[color,border-color,transform] duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink active:scale-(--nova-press-scale)',
                 r.dangling && 'border-dashed text-faint',
               )}
             >
@@ -360,7 +360,7 @@ function TemplatePicker({ pick }: { pick: TemplatePick }) {
             pickIt(idx)
           }
         }}
-        className="flex max-h-full w-full max-w-90 flex-col rounded-lg border border-line bg-panel shadow-overlay"
+        className="flex max-h-full w-full max-w-90 flex-col"
       >
         <div className="flex flex-none items-center justify-between border-b border-line-soft px-5 py-3">
           <h2 id="nova-tpl-title" className="text-title font-semibold text-ink">
@@ -401,7 +401,7 @@ function Banner({ text, actions }: { text: ReactNode; actions: { label: string; 
           key={a.label}
           type="button"
           onClick={a.onClick}
-          className="flex-none rounded-sm border border-line bg-panel px-2.5 py-1 font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-secondary nova-btn-sm flex-none"
         >
           {a.label}
         </button>
@@ -432,7 +432,7 @@ function TagFilter({
           <button
             type="button"
             onClick={onClose}
-            className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+            className="nova-btn nova-btn-ghost nova-btn-sm ml-auto"
           >
             退出筛选
             <span className="ml-1 text-caption text-faint">Esc</span>
@@ -1001,8 +1001,8 @@ function Shell() {
       { id: 'mode', label: journal ? '切换到知识库模式' : '切换到日志流模式', hint: 'Ctrl+\\', run: () => setMode(journal ? 'vault' : 'journal') },
       { id: 'graph', label: '打开知识图谱', hint: 'Ctrl+G', run: () => openToolTab('graph') },
       // 工具标签（统一标签页架构 2026-12-10）：六钮全部开标签（单实例，已有即聚焦）
-      { id: 'ai', label: '打开 AI 助手', hint: 'Ctrl+J', run: () => (s.focus ? toggleFocusAi() : toggleAiDock()) },
-      { id: 'chat', label: '打开 AI助手', run: () => openToolTab('ai') },
+      { id: 'ai', label: '打开 AI 坞', hint: 'Ctrl+J', run: () => (s.focus ? toggleFocusAi() : toggleAiDock()) },
+      { id: 'chat', label: '打开 AI 助手', run: () => openToolTab('ai') },
       { id: 'timers', label: '打开自动化', run: () => openToolTab('timers') },
       { id: 'todos', label: '打开任务清单', run: () => openToolTab('todos') },
       // T-152：编辑器光标处插待办勾选行（快捷键同入口；没开笔记时编辑器不在场 → 提示）
@@ -2023,8 +2023,8 @@ function Shell() {
       {s.locationPick && <LocationPickCard pick={s.locationPick} />}
       {/* 上次运行崩溃待确认（国内口径 T-124）：发送=逐条上报错误类别；不发送=仅清队列 */}
       {crashAsk && (
-        <div className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-black/40" role="presentation">
-          <div role="dialog" aria-modal="true" aria-label="崩溃报告确认" className="w-[360px] rounded-sm border border-line bg-panel p-4 shadow-overlay">
+        <div className="nova-backdrop fixed inset-0 z-(--nova-z-modal) flex items-center justify-center" role="presentation">
+          <div role="dialog" aria-modal="true" aria-label="崩溃报告确认" className="nova-modal w-[360px] p-4">
             <h2 className="pb-1 text-body font-semibold text-ink">上次运行异常退出</h2>
             <p className="pb-3 text-small leading-relaxed text-muted">
               检测到 {crashAsk.length} 条崩溃记录。是否发送崩溃报告帮助我们改进？只上报错误类别与版本，不含笔记内容、文件名与路径。
@@ -2036,7 +2036,7 @@ function Shell() {
                   void backend.telemetryCrashResolve(false)
                   setCrashAsk(null)
                 }}
-                className="rounded-sm border border-line bg-panel px-3 py-1.5 text-body text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                className="nova-btn nova-btn-secondary"
               >
                 不发送
               </button>
@@ -2046,7 +2046,7 @@ function Shell() {
                   void backend.telemetryCrashResolve(true)
                   setCrashAsk(null)
                 }}
-                className="rounded-sm bg-accent-solid px-3 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+                className="nova-btn nova-btn-primary"
               >
                 发送报告
               </button>

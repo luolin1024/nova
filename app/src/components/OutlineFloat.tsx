@@ -73,7 +73,7 @@ export function OutlineFloat({ markdown, className }: { markdown: string; classN
         <div
           role="navigation"
           aria-label="大纲"
-          className="nova-fade-in max-h-96 w-60 overflow-y-auto rounded-lg border border-line bg-panel p-1 shadow-card"
+          className="nova-fade-in max-h-96 w-60 overflow-y-auto rounded-lg bg-panel p-1 shadow-card"
         >
           {outline.length === 0 ? (
             <Hint>本文暂无标题</Hint>

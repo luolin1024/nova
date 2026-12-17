@@ -221,7 +221,7 @@ export function RunPanel({ root, project, taskTexts, taskText, onTaskTextChange,
           value={effectiveTask ?? ''}
           aria-label="选择任务"
           onChange={e => onTaskTextChange(e.target.value)}
-          className="min-w-0 max-w-72 rounded-sm border border-line bg-panel px-2 py-1 text-small text-ink outline-none focus:border-accent"
+          className="nova-input nova-input-sm min-w-0 max-w-72"
         >
           {taskTexts.map(t => (
             <option key={t} value={t}>
@@ -234,7 +234,7 @@ export function RunPanel({ root, project, taskTexts, taskText, onTaskTextChange,
             value={runId ?? ''}
             aria-label="选择运行"
             onChange={e => setRunId(e.target.value)}
-            className="min-w-0 max-w-56 rounded-sm border border-line bg-panel px-2 py-1 text-small text-muted outline-none focus:border-accent"
+            className="nova-input nova-input-sm min-w-0 max-w-56 text-muted"
           >
             {runs.map(r => (
               <option key={r.id} value={r.id}>
@@ -329,14 +329,14 @@ function NewRun({
           onKeyDown={e => {
             if (e.key === 'Enter' && !busy) start()
           }}
-          className="min-w-0 flex-1 rounded-sm border border-line bg-paper px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+          className="nova-input nova-input-sm min-w-0 flex-1"
         />
         <select
           value={runtime}
           aria-label="运行时"
           onChange={e => setRuntime(e.target.value as 'pi' | 'claude')}
           title={runtime === 'claude' && !repoPath ? 'claude 运行时需要项目先关联代码仓库' : undefined}
-          className="flex-none rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
+          className="nova-input nova-input-sm w-auto flex-none"
         >
           <option value="pi">Pi 运行时</option>
           <option value="claude">Claude Code</option>
@@ -345,7 +345,7 @@ function NewRun({
           type="button"
           onClick={start}
           disabled={busy}
-          className="flex-none rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-40"
+          className="nova-btn nova-btn-primary nova-btn-sm flex-none"
         >
           发起运行
         </button>
@@ -404,10 +404,10 @@ function RunBody({
       <div className="rounded-md border border-line bg-panel p-3">
         <p className="text-small text-danger">{run.error || `运行${RUN_STATE_LABELS[run.state]}。`}</p>
         <div className="mt-2 flex gap-2">
-          <button type="button" onClick={onReplan} disabled={busy} className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink disabled:opacity-40">
+          <button type="button" onClick={onReplan} disabled={busy} className="nova-btn nova-btn-secondary nova-btn-sm text-muted">
             重新生成计划
           </button>
-          <button type="button" onClick={onCancel} disabled={busy} className="rounded-sm px-2.5 py-1 text-small text-faint hover:text-danger">
+          <button type="button" onClick={onCancel} disabled={busy} className="nova-btn nova-btn-text nova-btn-sm text-faint hover:text-danger">
             放弃这次运行
           </button>
         </div>
@@ -425,7 +425,7 @@ function RunBody({
     return (
       <div className="rounded-md border border-line bg-panel p-3">
         <p className="text-small text-muted">{run.state === 'planning' ? '正在构建上下文并生成计划…' : '运行已创建，正在生成计划…'}</p>
-        <button type="button" onClick={onReplan} disabled={busy} className="mt-2 rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink disabled:opacity-40">
+        <button type="button" onClick={onReplan} disabled={busy} className="nova-btn nova-btn-secondary nova-btn-sm mt-2 text-muted">
           生成计划
         </button>
       </div>
@@ -452,11 +452,11 @@ function RunBody({
             aria-label="计划编辑"
             onChange={e => setPlanEdit(e.target.value)}
             rows={6}
-            className="mt-2 w-full rounded-sm border border-line bg-paper px-2.5 py-1.5 font-mono text-caption text-ink outline-none focus:border-accent"
+            className="nova-input nova-input-sm mt-2 w-full font-mono text-caption"
           />
           <p className="mt-1 text-caption text-faint">可以直接改上面的 JSON；确认时会校验，改坏了会被拒收。</p>
           <div className="mt-2 flex justify-end gap-2">
-            <button type="button" onClick={onCancel} disabled={busy} className="rounded-sm px-2.5 py-1 text-small text-muted hover:text-ink disabled:opacity-40">
+            <button type="button" onClick={onCancel} disabled={busy} className="nova-btn nova-btn-ghost nova-btn-sm text-muted">
               放弃
             </button>
             <button
@@ -466,7 +466,7 @@ function RunBody({
                 onApproveExecute(edited && edited !== run.plan_raw.trim() ? edited : null)
               }}
               disabled={busy}
-              className="rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-40"
+              className="nova-btn nova-btn-primary nova-btn-sm"
             >
               确认并执行
             </button>
@@ -485,7 +485,7 @@ function RunBody({
                 type="button"
                 onClick={onCancel}
                 disabled={busy}
-                className="ml-auto rounded-sm border border-line px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-danger hover:text-danger disabled:opacity-40"
+                className="nova-btn nova-btn-secondary nova-btn-sm ml-auto text-muted hover:text-danger"
               >
                 停止运行
               </button>
@@ -518,7 +518,7 @@ function RunBody({
               <button
                 type="button"
                 onClick={onAnnotate}
-                className="ml-auto rounded-sm border border-line px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                className="nova-btn nova-btn-secondary nova-btn-sm ml-auto text-muted"
               >
                 对照批注
               </button>
@@ -530,7 +530,7 @@ function RunBody({
               return (
                 <li key={path} className="flex items-center gap-2">
                   {inVault ? (
-                    <button type="button" onClick={() => onOpenDoc(path)} className="min-w-0 flex-1 truncate text-left text-small text-ink hover:text-accent-ink" title={`${path}（点击打开）`}>
+                    <button type="button" onClick={() => onOpenDoc(path)} className="nova-row min-w-0 flex-1 truncate text-left text-small text-ink hover:text-accent-ink" title={`${path}（点击打开）`}>
                       {path}
                     </button>
                   ) : (
@@ -549,7 +549,7 @@ function RunBody({
           {run.state === 'waiting_review' && (
             <div className="mt-2 border-t border-line-soft pt-2">
               <div className="flex gap-2">
-                <select value={rating} aria-label="运行评价" onChange={e => setRating(e.target.value)} className="flex-none rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent">
+                <select value={rating} aria-label="运行评价" onChange={e => setRating(e.target.value)} className="nova-input nova-input-sm w-auto flex-none">
                   <option value="good">有帮助</option>
                   <option value="mid">一般</option>
                   <option value="bad">没帮助</option>
@@ -559,13 +559,13 @@ function RunBody({
                   aria-label="运行反馈"
                   placeholder="一句话反馈（可选）…"
                   onChange={e => setFeedback(e.target.value)}
-                  className="min-w-0 flex-1 rounded-sm border border-line bg-paper px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+                  className="nova-input nova-input-sm min-w-0 flex-1"
                 />
                 <button
                   type="button"
                   onClick={() => onSubmitReview({ rating, comment: feedback.trim() })}
                   disabled={busy}
-                  className="flex-none rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-40"
+                  className="nova-btn nova-btn-primary nova-btn-sm flex-none"
                 >
                   提交反馈
                 </button>
@@ -581,7 +581,7 @@ function RunBody({
         <div className="rounded-md border border-line bg-panel p-3" aria-label="经验确认">
           <div className="flex items-baseline gap-2">
             <h3 className="text-title font-semibold text-ink">经验沉淀</h3>
-            <button type="button" onClick={onLearn} disabled={busy} className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink disabled:opacity-40">
+            <button type="button" onClick={onLearn} disabled={busy} className="nova-btn nova-btn-secondary nova-btn-sm ml-auto text-muted">
               提炼经验
             </button>
           </div>
@@ -591,24 +591,24 @@ function RunBody({
                 value={draft.title}
                 aria-label="经验标题"
                 onChange={e => setDraft({ ...draft, title: e.target.value })}
-                className="w-full rounded-sm border border-line px-2 py-1 text-small text-ink outline-none focus:border-accent"
+                className="nova-input nova-input-sm w-full"
               />
               <textarea
                 value={draft.body}
                 aria-label="经验正文"
                 rows={8}
                 onChange={e => setDraft({ ...draft, body: e.target.value })}
-                className="mt-1.5 w-full rounded-sm border border-line px-2 py-1 font-mono text-caption text-ink outline-none focus:border-accent"
+                className="nova-input nova-input-sm mt-1.5 w-full font-mono text-caption"
               />
               <div className="mt-2 flex justify-end gap-2">
-                <button type="button" onClick={onDiscardDraft} className="rounded-sm px-2.5 py-1 text-small text-muted hover:text-ink">
+                <button type="button" onClick={onDiscardDraft} className="nova-btn nova-btn-ghost nova-btn-sm text-muted">
                   放弃
                 </button>
                 <button
                   type="button"
                   onClick={onConfirmMemory}
                   disabled={busy || !draft.title.trim() || !draft.body.trim()}
-                  className="rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-40"
+                  className="nova-btn nova-btn-primary nova-btn-sm"
                 >
                   确认入库
                 </button>
@@ -628,7 +628,7 @@ function RunBody({
           <ul className="mt-1 space-y-1">
             {memories.map(m => (
               <li key={m.id} className="flex items-center gap-2">
-                <button type="button" onClick={() => onOpenDoc(m.body_path)} className="min-w-0 flex-1 truncate text-left text-small text-ink hover:text-accent-ink">
+                <button type="button" onClick={() => onOpenDoc(m.body_path)} className="nova-row min-w-0 flex-1 truncate text-left text-small text-ink hover:text-accent-ink">
                   {m.title}
                 </button>
                 <span className="flex-none text-caption text-faint">置信度 {Math.round(m.confidence * 100)}%</span>

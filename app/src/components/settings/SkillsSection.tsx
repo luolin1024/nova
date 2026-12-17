@@ -6,11 +6,9 @@ import { enabledSkills } from '../../lib/skills'
 import { cls, toast } from '../../lib/store'
 import { inputClass } from './shared'
 
-const smallButton =
-  'rounded-sm border border-line bg-paper px-2 py-1 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45'
+const smallButton = 'nova-btn nova-btn-secondary nova-btn-sm'
 
-const primaryButton =
-  'rounded-sm bg-accent-solid px-2 py-1 text-caption font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45'
+const primaryButton = 'nova-btn nova-btn-primary nova-btn-sm'
 
 /** 文件页签 + textarea 的技能编辑器（T-110）：编辑对象 = <库>/.nova/skills/<id> 用户副本。
  *  保存失败（SKILL.md 缺 frontmatter/name、路径非法）toast 提示、内容不落盘 */
@@ -86,8 +84,7 @@ function SkillEditor({ root, skill, onClose, onChanged }: { root: string; skill:
             <div className="flex flex-wrap gap-1 border-b border-line px-4 py-2" role="tablist" aria-label="技能文件">
               {files.map(f => (
                 <button key={f} type="button" role="tab" aria-selected={cur === f} onClick={() => setCur(f)}
-                  className={cls('rounded-sm px-2 py-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-                    cur === f ? 'border border-accent font-medium text-accent-ink' : 'border border-transparent text-muted hover:text-accent-ink')}>
+                  className={cls('nova-btn nova-btn-ghost nova-btn-sm', cur === f && 'bg-accent-soft font-medium text-accent-ink')}>
                   {f}
                   {buffers[f] !== undefined && buffers[f] !== savedRef.current[f] && <span className="ml-1 text-warning">•</span>}
                 </button>
@@ -98,7 +95,7 @@ function SkillEditor({ root, skill, onClose, onChanged }: { root: string; skill:
               onChange={e => setBuffers(b => ({ ...b, [cur]: e.target.value }))}
               spellCheck={false}
               aria-label={`编辑 ${cur}`}
-              className="min-h-80 flex-1 resize-none border-0 bg-paper px-4 py-3 font-mono text-small leading-relaxed text-ink outline-none"
+              className="nova-input min-h-80 flex-1 resize-none font-mono"
             />
             <div className="flex items-center gap-2 border-t border-line px-4 py-3">
               <span className="text-caption text-faint">{dirty ? '有未保存的修改' : '已保存'}</span>
@@ -325,7 +322,7 @@ export function SkillsSection({ root }: { root: string | null }) {
             type="button"
             onClick={toggleStore}
             aria-expanded={storeOpen}
-            className={cls(smallButton, storeOpen && 'border-accent font-medium text-accent-ink')}
+            className={cls(smallButton, storeOpen && 'bg-accent-soft text-accent-ink')}
           >
             技能商店
           </button>
@@ -368,10 +365,7 @@ export function SkillsSection({ root }: { root: string | null }) {
                         role="option"
                         aria-selected={selected?.path === c.path}
                         onClick={() => setSelected(c)}
-                        className={cls(
-                          'block w-full px-3 py-1.5 text-left transition-colors duration-(--nova-duration-fast) ease-standard',
-                          selected?.path === c.path ? 'bg-accent-soft text-accent-ink' : 'text-ink hover:bg-paper',
-                        )}
+                        className={cls('nova-row block w-full px-3 py-1.5 text-left text-ink', selected?.path === c.path && 'bg-accent-soft text-accent-ink')}
                       >
                         <span className="block truncate text-small">{c.name}</span>
                         <span className="block truncate text-caption text-faint">
@@ -484,10 +478,7 @@ export function SkillsSection({ root }: { root: string | null }) {
                     type="button"
                     onClick={() => void discard(s.id)}
                     title={newer[s.id] ? '删除库级副本，回到内置新版' : '删除这个技能（不可恢复）'}
-                    className={cls(
-                      'rounded-sm border px-2 py-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-                      confirmDiscard === s.id ? 'border-danger font-medium text-danger' : 'border-line bg-paper text-muted hover:border-accent hover:text-accent-ink',
-                    )}
+                    className={cls('nova-btn nova-btn-secondary nova-btn-sm', confirmDiscard === s.id && 'nova-btn-danger')}
                   >
                     {newer[s.id] ? (confirmDiscard === s.id ? '再点一次确认弃用' : '弃用副本跟新版') : confirmDiscard === s.id ? '再点一次确认删除' : '删除'}
                   </button>
@@ -505,10 +496,7 @@ export function SkillsSection({ root }: { root: string | null }) {
                     type="button"
                     onClick={() => void remove(s.id)}
                     title={s.origin === 'builtin' ? '删除内置技能：升级与重启都不会自动恢复（商店重新导入可找回）' : undefined}
-                    className={cls(
-                      'rounded-sm border px-2 py-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-                      confirmRemove === s.id ? 'border-danger font-medium text-danger' : 'border-line bg-paper text-muted hover:border-accent hover:text-accent-ink',
-                    )}
+                    className={cls('nova-btn nova-btn-secondary nova-btn-sm', confirmRemove === s.id && 'nova-btn-danger')}
                   >
                     {confirmRemove === s.id ? (s.origin === 'builtin' ? '再点一次确认删除内置' : '再点一次确认删除') : '删除'}
                   </button>

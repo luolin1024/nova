@@ -237,7 +237,7 @@ function FoldedProjects({ items, onOpen }: { items: ProjectView[]; onOpen(path: 
         type="button"
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
-        className="flex items-center gap-1.5 text-caption text-faint transition-colors duration-(--nova-duration-fast) ease-standard hover:text-muted"
+        className="nova-btn nova-btn-text flex items-center gap-1.5 text-caption text-faint hover:text-muted"
       >
         <span aria-hidden>{open ? '▾' : '▸'}</span>
         已完成与归档（{items.length}）
@@ -262,7 +262,7 @@ function ProjectRow({ project: p, onOpen }: { project: ProjectView; onOpen(): vo
     <button
       type="button"
       onClick={onOpen}
-      className="block w-full rounded-md border border-line bg-panel px-3.5 py-2.5 text-left transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent"
+      className="nova-row block w-full rounded-md border border-line bg-panel px-3.5 py-2.5 text-left"
     >
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-body-lg font-medium text-ink">{p.name}</span>
@@ -310,13 +310,13 @@ function ProjectCreateBar({ root, onCreated }: { root: string; onCreated(path: s
           onKeyDown={e => {
             if (e.key === 'Enter') create()
           }}
-          className="min-w-0 max-w-64 flex-1 rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+          className="nova-input nova-input-sm min-w-0 max-w-64 flex-1"
         />
         <select
           value={tplId}
           aria-label="项目模板"
           onChange={e => setTplId(e.target.value)}
-          className="flex-none rounded-sm border border-line bg-panel px-2 py-1 text-small text-muted outline-none focus:border-accent"
+          className="nova-input nova-input-sm w-auto flex-none text-muted"
         >
           <option value="">空白项目</option>
           {PROJECT_TEMPLATES.map(t => (
@@ -328,7 +328,7 @@ function ProjectCreateBar({ root, onCreated }: { root: string; onCreated(path: s
         <button
           type="button"
           onClick={create}
-          className="flex-none rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-secondary nova-btn-sm flex-none text-muted"
         >
           创建
         </button>
@@ -387,7 +387,7 @@ function ProjectDetail({
         <button
           type="button"
           onClick={onBack}
-          className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink"
+          className="nova-btn nova-btn-ghost nova-btn-sm gap-1 text-small text-muted"
         >
           <svg className="nova-icon nova-icon-sm" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M10 3L5 8l5 5" />
@@ -400,7 +400,7 @@ function ProjectDetail({
               key={s}
               type="button"
               onClick={() => patch({ status: s })}
-              className="rounded-sm border border-line px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+              className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
             >
               → {PROJECT_STATUS_LABELS[s] ?? s}
             </button>
@@ -409,7 +409,7 @@ function ProjectDetail({
             type="button"
             onClick={removeProject}
             onBlur={() => setConfirmDelete(false)}
-            className={cls('rounded-sm px-1.5 py-0.5 text-caption', confirmDelete ? 'bg-danger font-medium text-inverse' : 'text-faint hover:text-danger')}
+            className={cls('nova-btn nova-btn-sm', confirmDelete ? 'nova-btn-danger' : 'nova-btn-ghost text-faint hover:text-danger')}
           >
             {confirmDelete ? '确认删除？卡片进回收站' : '删除项目'}
           </button>
@@ -468,12 +468,12 @@ function ProjectDetail({
             const dir = await backend.pickFolder('选择项目关联的代码仓库目录')
             if (dir) patch({ repo: dir })
           }}
-          className="flex-none rounded-sm border border-line px-2 py-0.5 text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-secondary nova-btn-sm flex-none text-muted"
         >
           {project.repo ? '更换' : '关联仓库'}
         </button>
         {project.repo && (
-          <button type="button" onClick={() => patch({ repo: '' })} className="flex-none rounded-sm px-1.5 py-0.5 text-faint hover:text-danger">
+          <button type="button" onClick={() => patch({ repo: '' })} className="nova-btn nova-btn-text nova-btn-sm flex-none text-faint hover:text-danger">
             解除
           </button>
         )}
@@ -487,10 +487,7 @@ function ProjectDetail({
             role="tab"
             aria-selected={tab === t}
             onClick={() => setTab(t)}
-            className={cls(
-              'rounded-t-md px-3 py-1.5 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
-              tab === t ? 'border-b-2 border-accent font-medium text-accent-ink' : 'text-muted hover:text-ink',
-            )}
+            className={cls('nova-btn nova-btn-ghost', tab === t ? 'border-b-2 border-accent font-medium text-accent-ink' : 'text-muted hover:text-ink')}
           >
             {t}
           </button>
@@ -529,7 +526,7 @@ function DueEdit({ label, value, overdue = false, onCommit }: { label: string; v
           if (e.target.value !== value) onCommit(e.target.value)
         }}
         onBlur={() => setEditing(false)}
-        className="flex-none rounded-sm border border-line bg-panel px-1 text-caption text-ink outline-none focus:border-accent"
+        className="nova-input nova-input-sm w-auto flex-none text-caption"
       />
     )
   }
@@ -539,10 +536,7 @@ function DueEdit({ label, value, overdue = false, onCommit }: { label: string; v
         type="button"
         onClick={() => setEditing(true)}
         title={`点击修改${label}`}
-        className={cls(
-          'flex-none text-caption transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink',
-          overdue ? 'font-medium text-danger' : 'text-faint',
-        )}
+        className={cls('nova-btn nova-btn-text nova-btn-sm flex-none hover:text-accent-ink', overdue ? 'font-medium text-danger' : 'text-faint')}
       >
         {label} {value}
       </button>
@@ -553,7 +547,7 @@ function DueEdit({ label, value, overdue = false, onCommit }: { label: string; v
       type="button"
       onClick={() => setEditing(true)}
       aria-label={`设置${label}`}
-      className="flex-none text-caption text-faint hidden group-hover:flex hover:text-accent-ink"
+      className="nova-btn nova-btn-text nova-btn-sm flex-none text-faint hidden group-hover:flex hover:text-accent-ink"
     >
       ＋{label}
     </button>
@@ -765,7 +759,7 @@ function TaskCard({
             type="button"
             aria-label={open ? '折叠子任务' : '展开子任务'}
             onClick={toggle}
-            className="flex-none text-caption text-faint tabular-nums hover:text-accent-ink"
+            className="nova-btn nova-btn-text nova-btn-sm flex-none tabular-nums text-faint hover:text-accent-ink"
           >
             {open ? '▾' : '▸'} {childCount}
           </button>
@@ -787,7 +781,7 @@ function TaskCard({
             type="button"
             disabled={spawning}
             onClick={dispatchAgent}
-            className="flex-none text-caption text-faint hidden group-hover:flex hover:text-accent-ink disabled:opacity-40"
+            className="nova-btn nova-btn-text nova-btn-sm flex-none text-faint hidden group-hover:flex hover:text-accent-ink disabled:opacity-40"
           >
             {spawning ? '派活中…' : '派给 Agent'}
           </button>
@@ -801,7 +795,7 @@ function TaskCard({
         <button
           type="button"
           onClick={() => onRun(task.text)}
-          className="flex-none text-caption text-faint hidden group-hover:flex hover:text-accent-ink"
+          className="nova-btn nova-btn-text nova-btn-sm flex-none text-faint hidden group-hover:flex hover:text-accent-ink"
         >
           运行
         </button>
@@ -809,7 +803,7 @@ function TaskCard({
           type="button"
           aria-label={`删除任务 ${task.text}`}
           onClick={() => void backend.projectTaskDelete(root, project.path, task.line, task.text).then(onChanged).catch(err)}
-          className="flex-none text-caption text-faint hidden group-hover:flex hover:text-danger"
+          className="nova-btn nova-btn-text nova-btn-sm flex-none text-faint hidden group-hover:flex hover:text-danger"
         >
           ×
         </button>
@@ -832,7 +826,7 @@ function TaskCard({
             key={s}
             type="button"
             onClick={() => void backend.projectTaskSetState(root, project.path, task.line, task.text, s).then(onChanged).catch(err)}
-            className="rounded-full border border-line px-1.5 py-0.5 text-caption text-faint hover:border-accent hover:text-accent-ink"
+            className="nova-btn nova-btn-secondary nova-btn-sm rounded-full text-faint hover:text-accent-ink"
           >
             → {TASK_STATUS_LABELS[s]}
           </button>
@@ -861,7 +855,7 @@ function NewTaskInput({ placeholder, onCommit }: { placeholder: string; onCommit
         if (e.key === 'Enter') commit()
       }}
       onBlur={commit}
-      className="mt-1 w-full rounded-sm border border-line bg-panel px-2 py-1 text-small text-ink outline-none placeholder:text-faint focus:border-accent"
+      className="nova-input nova-input-sm mt-1 w-full placeholder:text-faint"
     />
   )
 }
@@ -891,13 +885,13 @@ function AddChild({ root, project, task, onAdded }: { root: string; project: Pro
             if (e.key === 'Escape') setOpen(false)
           }}
           onBlur={commit}
-          className="w-full rounded-sm border border-line px-2 py-0.5 text-caption text-ink outline-none focus:border-accent"
+          className="nova-input nova-input-sm w-full text-caption"
         />
       ) : (
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="text-caption text-faint hidden group-hover:flex hover:text-accent-ink"
+          className="nova-btn nova-btn-text nova-btn-sm text-faint hidden group-hover:flex hover:text-accent-ink"
         >
           ＋子任务
         </button>
@@ -1015,7 +1009,7 @@ function Timeline({ root, project, onChanged }: { root: string; project: Project
         <button
           type="button"
           onClick={() => setDecideOpen(v => !v)}
-          className="ml-auto rounded-sm border border-line px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-secondary nova-btn-sm ml-auto text-muted"
         >
           记决策
         </button>
@@ -1031,9 +1025,9 @@ function Timeline({ root, project, onChanged }: { root: string; project: Project
             onKeyDown={e => {
               if (e.key === 'Enter') addDecision()
             }}
-            className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-ink outline-none focus:border-accent"
+            className="nova-input nova-input-sm min-w-0 flex-1"
           />
-          <button type="button" onClick={addDecision} className="flex-none rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink">
+          <button type="button" onClick={addDecision} className="nova-btn nova-btn-secondary nova-btn-sm flex-none text-muted">
             记录
           </button>
         </div>
@@ -1099,7 +1093,7 @@ function DocsArea({
           value={picked}
           aria-label="选择文档"
           onChange={e => setPicked(e.target.value)}
-          className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2 py-1 text-small text-ink outline-none focus:border-accent"
+          className="nova-input nova-input-sm min-w-0 flex-1"
         >
           <option value="">选择要关联的知识库文档…</option>
           {metas.map(m => (
@@ -1117,7 +1111,7 @@ function DocsArea({
             }
           }}
           disabled={!picked}
-          className="flex-none rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-40"
+          className="nova-btn nova-btn-secondary nova-btn-sm flex-none text-muted"
         >
           关联文档
         </button>
@@ -1127,7 +1121,7 @@ function DocsArea({
             onClick={() => link(activeDoc)}
             disabled={project.docs.includes(activeDoc)}
             title={activeDoc}
-            className="flex-none rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-40"
+            className="nova-btn nova-btn-secondary nova-btn-sm flex-none text-muted"
           >
             关联当前笔记
           </button>
@@ -1144,13 +1138,13 @@ function DocsArea({
                 <button
                   type="button"
                   onClick={() => onOpenDoc(path)}
-                  className="min-w-0 flex-1 truncate text-left text-small text-ink hover:text-accent-ink"
+                  className="nova-row min-w-0 flex-1 truncate text-left text-small text-ink hover:text-accent-ink"
                   title={`${path}（点击打开）`}
                 >
                   {meta?.title ?? path}
                 </button>
                 <span className="flex-none text-caption text-faint">{path}</span>
-                <button type="button" aria-label={`取消关联 ${path}`} onClick={() => unlink(path)} className="flex-none text-caption text-faint hover:text-danger">
+                <button type="button" aria-label={`取消关联 ${path}`} onClick={() => unlink(path)} className="nova-btn nova-btn-text nova-btn-sm flex-none text-faint hover:text-danger">
                   ×
                 </button>
               </li>
@@ -1254,7 +1248,7 @@ function AiAssistant({ root, project, onChanged }: { root: string; project: Proj
           <button
             type="button"
             onClick={breakDown}
-            className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+            className="nova-btn nova-btn-secondary nova-btn-sm ml-auto text-muted"
           >
             AI 拆解目标
           </button>
@@ -1284,14 +1278,14 @@ function AiAssistant({ root, project, onChanged }: { root: string; project: Proj
               ))}
             </ul>
             <div className="mt-3 flex justify-end gap-2">
-              <button type="button" onClick={() => setSugs(null)} className="rounded-sm px-2.5 py-1 text-small text-muted hover:text-ink">
+              <button type="button" onClick={() => setSugs(null)} className="nova-btn nova-btn-ghost nova-btn-sm text-muted">
                 放弃
               </button>
               <button
                 type="button"
                 onClick={() => adopt(checked)}
                 disabled={checked.size === 0}
-                className="rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-40"
+                className="nova-btn nova-btn-primary nova-btn-sm"
               >
                 预览写入（{checked.size}）
               </button>
@@ -1306,7 +1300,7 @@ function AiAssistant({ root, project, onChanged }: { root: string; project: Proj
           <button
             type="button"
             onClick={askAdvice}
-            className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+            className="nova-btn nova-btn-secondary nova-btn-sm ml-auto text-muted"
           >
             生成建议
           </button>
@@ -1323,7 +1317,7 @@ function AiAssistant({ root, project, onChanged }: { root: string; project: Proj
           <button
             type="button"
             onClick={askSummary}
-            className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+            className="nova-btn nova-btn-secondary nova-btn-sm ml-auto text-muted"
           >
             生成本周总结
           </button>

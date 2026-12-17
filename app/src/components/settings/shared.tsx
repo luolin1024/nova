@@ -49,9 +49,9 @@ export function Segmented({
           title={o.title}
           onClick={() => onChange(o.key)}
           className={cls(
-            'flex-1 rounded-xs px-2 py-1 text-label transition-colors duration-(--nova-duration-fast) ease-standard',
-            o.key === value ? 'bg-accent-soft font-medium text-accent-ink' : 'text-muted hover:text-ink',
-            o.disabled && 'cursor-not-allowed opacity-45 hover:text-muted',
+            'nova-btn nova-btn-ghost nova-btn-sm flex-1',
+            o.key === value && 'bg-accent-soft font-medium text-accent-ink',
+            o.disabled && 'cursor-not-allowed opacity-45',
           )}
         >
           {o.text}
@@ -83,5 +83,4 @@ export function fmtSyncTime(at: number | null): string {
   return fmtTime(new Date(at * 1000).toISOString())
 }
 
-export const inputClass =
-  'h-8 w-full max-w-md rounded-sm border border-line bg-panel px-2 text-body text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint'
+export const inputClass = 'nova-input nova-input-md'

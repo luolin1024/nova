@@ -1417,7 +1417,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           ref={paletteBoxRef}
           role="dialog"
           aria-label="文字颜色与高亮"
-          className="nova-fade-in fixed z-95 flex flex-col gap-1.5 rounded-lg border border-line bg-panel p-2 shadow-card"
+          className="nova-fade-in fixed z-95 flex flex-col gap-1.5 rounded-lg bg-panel p-2 shadow-card"
           style={{ left: palette.x, top: palette.y }}
         >
           <div role="group" aria-label="文字颜色" className="flex items-center gap-1.5">
@@ -1430,7 +1430,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
                   e.preventDefault()
                   applySpanFormat('color', c)
                 }}
-                className="h-6 w-6 rounded-full border border-line transition-transform duration-(--nova-duration-fast) ease-standard hover:scale-110"
+                className="nova-btn nova-btn-icon h-6 w-6 rounded-full border border-line transition-transform duration-(--nova-duration-fast) ease-standard hover:scale-110"
                 style={{ backgroundColor: c }}
               />
             ))}
@@ -1445,7 +1445,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
                   e.preventDefault()
                   applySpanFormat('highlight', c)
                 }}
-                className="h-6 w-6 rounded-full border border-line transition-transform duration-(--nova-duration-fast) ease-standard hover:scale-110"
+                className="nova-btn nova-btn-icon h-6 w-6 rounded-full border border-line transition-transform duration-(--nova-duration-fast) ease-standard hover:scale-110"
                 style={{ backgroundColor: c }}
               />
             ))}
@@ -1455,7 +1455,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       {aiBusy && (
         <div
           role="status"
-          className="nova-fade-in fixed z-95 flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1.5 text-caption text-muted shadow-card"
+          className="nova-fade-in fixed z-95 flex items-center gap-1.5 rounded-full bg-panel px-3 py-1.5 text-caption text-muted shadow-card"
           style={{ left: aiBusy.x, top: aiBusy.y }}
         >
           <BrandMark size={12} className="text-brand" />
@@ -1465,7 +1465,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       {aiInput && (
         <div
           data-nova-float-input
-          className="nova-fade-in fixed z-95 w-64 overflow-hidden rounded-lg border border-line bg-panel shadow-card"
+          className="nova-fade-in fixed z-95 w-64 overflow-hidden rounded-lg bg-panel shadow-card"
           style={{ left: aiInput.x, top: aiInput.y }}
         >
           <input
@@ -1483,14 +1483,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
                 setAiInput(null)
               }
             }}
-            className="h-8 w-full border-none bg-transparent px-2.5 text-small text-ink outline-none placeholder:text-faint"
+            className="nova-input nova-input-sm h-8 w-full px-2.5 text-small text-ink placeholder:text-faint"
           />
         </div>
       )}
       {pathEdit && (
         <div
           data-nova-float-input
-          className="nova-fade-in fixed z-95 w-64 overflow-hidden rounded-lg border border-line bg-panel shadow-card"
+          className="nova-fade-in fixed z-95 w-64 overflow-hidden rounded-lg bg-panel shadow-card"
           style={{ left: pathEdit.x, top: pathEdit.y }}
         >
           <input
@@ -1513,7 +1513,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
                 setPathEdit(null)
               }
             }}
-            className="h-8 w-full border-none bg-transparent px-2.5 text-small text-ink outline-none placeholder:text-faint"
+            className="nova-input nova-input-sm h-8 w-full px-2.5 text-small text-ink placeholder:text-faint"
           />
         </div>
       )}
@@ -1523,12 +1523,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           <div
             role="toolbar"
             aria-label="图片工具"
-            className="nova-fade-in fixed z-95 flex items-center gap-0.5 rounded-md border border-line bg-panel p-1 shadow-card"
+            className="nova-fade-in fixed z-95 flex items-center gap-0.5 rounded-md bg-panel p-1 shadow-card"
             style={{ left: Math.max(8, imgBar.x), top: Math.max(8, imgBar.y - 40) }}
           >
             <button
               type="button"
-              className="flex h-7 items-center rounded-xs px-2 text-caption text-ink hover:bg-line-soft"
+              className="nova-btn nova-btn-ghost nova-btn-sm h-7 px-2 text-caption text-ink"
               onClick={() => {
                 setPathEdit({ pos: imgBar.pos, value: imgBar.rel, x: Math.max(8, imgBar.x), y: Math.max(8, imgBar.y - 76) })
                 setImgBar(null)
@@ -1538,7 +1538,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
             </button>
             <button
               type="button"
-              className="flex h-7 items-center gap-1 rounded-xs px-2 text-caption text-ink hover:bg-line-soft"
+              className="nova-btn nova-btn-ghost nova-btn-sm h-7 gap-1 px-2 text-caption text-ink"
               onClick={() => {
                 replacePosRef.current = imgBar.pos
                 replaceInputRef.current?.click()
@@ -1548,7 +1548,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
             </button>
             <button
               type="button"
-              className="flex h-7 items-center rounded-xs px-2 text-caption text-ink hover:bg-line-soft"
+              className="nova-btn nova-btn-ghost nova-btn-sm h-7 px-2 text-caption text-ink"
               onClick={() => {
                 // 文件树定位该图（复用 nova:reveal-path 通道，带 detail path = 引用路径本身）
                 window.dispatchEvent(new CustomEvent('nova:reveal-path', { detail: { path: imgBar.rel } }))
@@ -1559,7 +1559,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
             </button>
             <button
               type="button"
-              className="flex h-7 items-center rounded-xs px-2 text-caption text-ink hover:bg-line-soft"
+              className="nova-btn nova-btn-ghost nova-btn-sm h-7 px-2 text-caption text-ink"
               onClick={() => {
                 void backend.revealInExplorer(vaultRootRef.current, imgBar.rel)
                 setImgBar(null)
@@ -1569,7 +1569,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
             </button>
             <button
               type="button"
-              className="flex h-7 items-center rounded-xs px-2 text-caption text-ink hover:bg-line-soft"
+              className="nova-btn nova-btn-ghost nova-btn-sm h-7 px-2 text-caption text-ink"
               onClick={() => {
                 void navigator.clipboard.writeText(imgBar.rel).then(
                   () => onToastRef.current?.('已复制相对路径'),
@@ -1582,7 +1582,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
             </button>
             <button
               type="button"
-              className="flex h-7 items-center rounded-xs px-2 text-caption text-danger hover:bg-line-soft"
+              className="nova-btn nova-btn-ghost nova-btn-sm h-7 px-2 text-caption text-danger"
               onClick={() => void removeImage()}
             >
               删除
@@ -1631,7 +1631,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
                 choose(t)
               }}
               onMouseEnter={() => setSug(p => (p ? { ...p, idx: i } : p))}
-              className={`block w-full px-3 py-1.5 text-left ${
+              className={`nova-row block w-full px-3 py-1.5 text-left ${
                 i === sug.idx ? 'bg-accent-soft text-accent-ink' : 'text-ink'
               }`}
             >
@@ -1645,7 +1645,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
                 e.preventDefault()
                 chooseCreate()
               }}
-              className="block w-full truncate px-3 py-1.5 text-left text-body text-accent-ink"
+              className="nova-row block w-full truncate px-3 py-1.5 text-left text-body text-accent-ink"
             >
               ＋ 新建「{sug.createTitle}」
             </button>
@@ -1662,7 +1662,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           title="批注（Ctrl+Shift+M）"
           onMouseDown={e => e.preventDefault()}
           onClick={() => setAnnoDraft({ quote: annoPin.quote })}
-          className="nova-fade-in fixed z-90 flex h-7 w-7 items-center justify-center rounded-full border border-line bg-panel text-muted shadow-card transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+          className="nova-fade-in nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm fixed z-90 h-7 w-7 rounded-full border border-line bg-panel text-muted shadow-card transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
           style={{ left: annoPin.x, top: annoPin.y }}
         >
           <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">

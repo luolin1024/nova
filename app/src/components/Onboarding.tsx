@@ -77,7 +77,7 @@ export function Onboarding() {
         <div className="pointer-events-none fixed inset-x-0 top-12 z-(--nova-z-modal) flex justify-center px-5">
           <section
             aria-labelledby="nova-onboard-title"
-            className="nova-fade-in pointer-events-auto w-full max-w-90 rounded-lg border border-line bg-panel p-4 shadow-overlay"
+            className="nova-modal pointer-events-auto w-full max-w-90 p-4"
           >
             <div className="flex items-baseline justify-between gap-4">
               <h2 id="nova-onboard-title" className="text-title font-semibold text-ink">
@@ -86,7 +86,7 @@ export function Onboarding() {
               <button
                 type="button"
                 onClick={() => setOb(v => ({ ...v, skipped: true }))}
-                className="text-small text-faint transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+                className="nova-btn nova-btn-text nova-btn-sm text-faint"
               >
                 跳过
               </button>
@@ -100,7 +100,7 @@ export function Onboarding() {
                     <span
                       aria-hidden
                       className={cls(
-                        'flex h-4 w-4 flex-none items-center justify-center rounded-sm border text-[11px] leading-none',
+                        'flex h-4 w-4 flex-none items-center justify-center rounded-sm border text-caption leading-none',
                         done ? 'border-transparent bg-accent-solid text-inverse' : 'border-line',
                       )}
                     >
@@ -118,7 +118,7 @@ export function Onboarding() {
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-(--nova-z-modal) flex justify-center px-5">
           <section
             aria-label={BUBBLES[bubble].title}
-            className="nova-fade-in pointer-events-auto flex max-w-90 items-center gap-3 rounded-lg border border-line bg-panel px-4 py-3 shadow-overlay"
+            className="nova-modal pointer-events-auto flex max-w-90 items-center gap-3 px-4 py-3"
           >
             <div className="min-w-0">
               <p className="text-small font-medium text-ink">{BUBBLES[bubble].title}</p>
@@ -127,7 +127,7 @@ export function Onboarding() {
             <button
               type="button"
               onClick={() => setBubble(null)}
-              className="flex-none rounded-sm border border-line px-3 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+              className="nova-btn nova-btn-secondary flex-none"
             >
               知道了
             </button>

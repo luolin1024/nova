@@ -74,9 +74,7 @@ export function StatusBar({ words, mode, index, saveState, onVersions, cloud, on
           type="button"
           title="版本历史"
           onClick={onVersions}
-          className={`rounded-sm px-1 transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink ${
-            needsAttention ? 'text-warning' : ''
-          }`}
+          className={cls('nova-btn nova-btn-ghost h-6 px-1', needsAttention && 'text-warning')}
         >
           {SAVE_TEXT[saveState]}
         </button>
@@ -91,7 +89,7 @@ export function StatusBar({ words, mode, index, saveState, onVersions, cloud, on
             title={cc.title}
             onClick={onCloudClick}
             className={cls(
-              'flex flex-none items-center gap-1 rounded-sm px-1 transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover',
+              'nova-btn nova-btn-ghost h-6 gap-1 px-1',
               cc.danger ? 'text-danger' : cc.warn ? 'text-warning' : 'text-muted hover:text-ink',
             )}
           >

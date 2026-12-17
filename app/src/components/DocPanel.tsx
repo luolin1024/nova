@@ -58,7 +58,7 @@ function NoteButton({ path, title, onClick }: { path: string; title: string; onC
     <button
       onClick={onClick}
       title={path}
-      className="block w-full rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-hover"
+      className="nova-row block w-full px-2 py-1.5 text-left"
     >
       <span className="block truncate text-body text-ink">{title}</span>
       <span className="mt-0.5 block truncate text-caption text-faint">{path}</span>
@@ -132,7 +132,7 @@ function TagsSection({
               key={t}
               onClick={() => onTagFilter(t)}
               title="按此标签筛选全库"
-              className="rounded-full border border-line bg-panel px-2 py-0.5 text-small text-accent-ink hover:border-accent"
+              className="nova-btn nova-btn-secondary nova-btn-sm rounded-full text-accent-ink"
             >
               #{t}
             </button>
@@ -149,7 +149,7 @@ function TagsSection({
               onClick={() => setOpenTag(openTag === tc.tag ? null : tc.tag)}
               onDoubleClick={() => onTagFilter(tc.tag)}
               aria-expanded={openTag === tc.tag}
-              className="flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left text-body hover:bg-hover"
+              className="nova-row flex h-7 w-full items-center gap-2 px-2 text-left text-body"
             >
               <span className="truncate text-accent-ink">#{tc.tag}</span>
               <span className="ml-auto text-caption text-faint tabular-nums">{tc.count}</span>
@@ -229,7 +229,7 @@ function PropsSection({
                 aria-label={`属性 ${i + 1} 名称`}
                 spellCheck={false}
                 onChange={e => setRows(rs => rs.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))}
-                className="h-7 w-24 flex-none rounded-sm border border-line bg-panel px-1.5 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint"
+                className="nova-input nova-input-sm h-7 w-24 flex-none"
               />
               <input
                 type={useDate ? 'date' : 'text'}
@@ -245,7 +245,7 @@ function PropsSection({
                     void apply()
                   }
                 }}
-                className="h-7 min-w-0 flex-1 rounded-sm border border-line bg-panel px-1.5 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint"
+                className="nova-input nova-input-sm h-7 min-w-0 flex-1"
               />
               {hint.list && (
                 <datalist id={`${listId}-prop-${i}`}>
@@ -258,7 +258,7 @@ function PropsSection({
                 type="button"
                 aria-label={`删除属性 ${r.key || i + 1}`}
                 onClick={() => setRows(rs => rs.filter((_, j) => j !== i))}
-                className="flex h-6 w-6 flex-none items-center justify-center rounded-sm text-faint hover:bg-hover hover:text-ink"
+                className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm flex-none"
               >
                 <svg viewBox="0 0 16 16" className="nova-icon" aria-hidden="true">
                   <path d="M4 4l8 8M12 4l-8 8" />
@@ -272,7 +272,7 @@ function PropsSection({
         <button
           type="button"
           onClick={() => setRows(rs => [...rs, { key: '', value: '' }])}
-          className="rounded-sm border border-line px-2 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+          className="nova-btn nova-btn-secondary nova-btn-sm"
         >
           ＋ 添加属性
         </button>
@@ -280,7 +280,7 @@ function PropsSection({
           type="button"
           disabled={busy}
           onClick={() => void apply()}
-          className="rounded-sm bg-accent-solid px-2.5 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45"
+          className="nova-btn nova-btn-primary nova-btn-sm"
         >
           应用
         </button>
@@ -344,7 +344,7 @@ function DateSection({ root, onOpen }: { root: string | null; onOpen(date: strin
               type="button"
               aria-label="上一月"
               onClick={() => setCursor(c => (c.m === 1 ? { y: c.y - 1, m: 12 } : { ...c, m: c.m - 1 }))}
-              className="rounded-sm px-1.5 py-0.5 text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink"
+              className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm"
             >
               ‹
             </button>
@@ -355,7 +355,7 @@ function DateSection({ root, onOpen }: { root: string | null; onOpen(date: strin
               type="button"
               aria-label="下一月"
               onClick={() => setCursor(c => (c.m === 12 ? { y: c.y + 1, m: 1 } : { ...c, m: c.m + 1 }))}
-              className="rounded-sm px-1.5 py-0.5 text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink"
+              className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm"
             >
               ›
             </button>
@@ -385,7 +385,7 @@ function DateSection({ root, onOpen }: { root: string | null; onOpen(date: strin
                       data-today={date === today || undefined}
                       onClick={() => onOpen(date)}
                       className={cls(
-                        'aspect-square rounded-sm text-caption tabular-nums transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover',
+                        'nova-btn nova-btn-ghost aspect-square h-auto px-0 text-caption tabular-nums',
                         mark ? 'bg-accent-soft font-medium text-accent-ink' : 'text-muted',
                         date === today && 'ring-1 ring-inset ring-accent',
                       )}
@@ -440,7 +440,7 @@ export function DocPanel({ root, path, info, tagCounts, demoTagNotes, onOpen, on
                   key={b.path}
                   onClick={() => onOpen(b.path)}
                   title={b.path}
-                  className="block w-full truncate rounded-sm px-2 py-1.5 text-left text-body text-ink transition-colors hover:bg-hover"
+                  className="nova-row block w-full truncate px-2 py-1.5 text-left text-body text-ink"
                 >
                   {b.title}
                   {b.dangling && <span className="ml-1 text-caption text-warning">悬空</span>}

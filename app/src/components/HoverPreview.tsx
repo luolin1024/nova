@@ -116,7 +116,7 @@ export function HoverPreview({ root, metas, onOpen }: Props) {
         setCard(null)
       }}
       style={{ left: card.x, top: card.y, width: CARD_W, maxHeight: CARD_MAX_H }}
-      className="nova-fade-in fixed z-(--nova-z-popover) overflow-y-auto rounded-lg border border-line bg-panel p-3.5 shadow-overlay"
+      className="nova-fade-in fixed z-(--nova-z-popover) overflow-y-auto rounded-lg bg-panel p-3.5 shadow-overlay"
     >
       <div className="mb-1.5 flex items-center gap-2 border-b border-line-soft pb-1.5">
         <span className="min-w-0 flex-1 truncate text-small font-semibold text-ink">{card.title}</span>

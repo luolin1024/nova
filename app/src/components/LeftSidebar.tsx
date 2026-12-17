@@ -48,7 +48,7 @@ function StarPane({ items, activePath, onOpen, onUnfavorite }: { items: string[]
   return (
     <div aria-label="星标收藏" className="pb-2">
       {items.map(p => (
-        <div key={p} className={cls('group flex items-center rounded-md', p === activePath ? 'bg-accent-soft' : 'hover:bg-hover')}>
+        <div key={p} className={cls('nova-row group flex items-center', p === activePath && 'bg-accent-soft')}>
           <button
             type="button"
             title={p}
@@ -65,7 +65,7 @@ function StarPane({ items, activePath, onOpen, onUnfavorite }: { items: string[]
             aria-label={`取消收藏 ${titleOf(p)}`}
             title="取消收藏"
             onClick={() => onUnfavorite(p)}
-            className="mr-1 flex h-6 w-6 flex-none items-center justify-center rounded-xs text-accent opacity-0 transition-opacity duration-(--nova-duration-fast) ease-standard hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
+            className="nova-btn nova-btn-ghost nova-btn-icon mr-1 h-6 w-6 text-accent opacity-0 transition-[background-color,color,box-shadow,transform,opacity] duration-(--nova-duration-fast) ease-standard group-hover:opacity-100 focus-visible:opacity-100"
           >
             <svg className="nova-icon nova-icon-sm" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />
@@ -85,7 +85,7 @@ function Tool({ label, onClick, children }: { label: string; onClick(): void; ch
       title={label}
       aria-label={label}
       onClick={onClick}
-      className="flex h-5.5 w-6 flex-none items-center justify-center rounded-xs text-faint transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover hover:text-ink"
+      className="nova-btn nova-btn-ghost nova-btn-icon h-5.5 w-6 text-faint hover:text-ink"
     >
       {children}
     </button>
@@ -166,11 +166,8 @@ export function LeftSidebar({
           </svg>
         </PaneButton>
         <PaneButton label="收起列1（Ctrl+B）" onClick={onCollapse}>
-          {/* 向左收起图标 = 向左收起.svg（向右收起.svg 水平镜像，app/public 负责人供图）原样内联；fill 走 currentColor */}
-          <svg className="nova-icon" viewBox="0 0 1024 1024" style={{ fill: 'currentColor', stroke: 'none' }} aria-hidden="true">
-            <g transform="matrix(-1 0 0 1 1024 0)">
-              <path d="M309.333333 917.333333h405.333334c110.933333 0 202.666667-91.733333 202.666666-202.666666v-405.333334C917.333333 198.4 825.6 106.666667 714.666667 106.666667h-405.333334C198.4 106.666667 106.666667 198.4 106.666667 309.333333v405.333334c0 110.933333 91.733333 202.666667 202.666666 202.666666z m405.333334-746.666666c76.8 0 138.666667 61.866667 138.666666 138.666666v405.333334c0 76.8-61.866667 138.666667-138.666666 138.666666H405.312V170.666667H714.666667zM341.312 170.666667v682.666666H309.333333C232.533333 853.333333 170.666667 791.466667 170.666667 714.666667v-405.333334C170.666667 232.533333 232.533333 170.666667 309.333333 170.666667h31.978667z m200.042667 178.026666a29.184 29.184 0 0 1 38.784 0l158.506666 145.493334 1.450667 1.450666a23.68 23.68 0 0 1-1.472 34.176l-158.464 145.493334-1.578667 1.322666a29.226667 29.226667 0 0 1-37.226666-1.344l-1.450667-1.429333a23.701333 23.701333 0 0 1 1.450667-34.176L680.448 512l-139.093333-127.68-1.450667-1.450667a23.701333 23.701333 0 0 1 1.450667-34.176z" />
-            </g>
+          <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M7 4.5L3.5 8L7 11.5M12.5 4.5L9 8l3.5 3.5" />
           </svg>
         </PaneButton>
         <PaneButton on={pane === 'files' || pane === 'log'} label="组织轴：知识库态 / 日志态" onClick={() => {
@@ -249,8 +246,8 @@ function PaneButton({ on, label, onClick, children }: { on?: boolean; label: str
       aria-pressed={on}
       onClick={onClick}
       className={cls(
-        'flex h-6.5 w-7 flex-none items-center justify-center rounded-md transition-colors duration-(--nova-duration-fast) ease-standard',
-        on ? 'bg-accent-soft text-accent-ink' : 'text-muted hover:bg-hover hover:text-ink',
+        'nova-btn nova-btn-ghost nova-btn-icon h-6.5 w-7',
+        on && 'bg-accent-soft text-accent-ink',
       )}
     >
       {children}

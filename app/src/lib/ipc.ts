@@ -55,8 +55,21 @@ export class Channel<T = unknown> {
 
   constructor(callback?: (response: T) => void, once = false) {
     this.#callback = callback ?? (() => {})
-    // 登记转发跳板：onmessage 后置赋值对已登记的 cbid 同样生效；once 语义在壳（首投递即摘除）
-    this.id = bridge().transformCallback(x => this.#callback(x), once)
+    // 登记转发跳板：onmessage 后置赋值对已登记的 cbid 同样生效；once 语义在壳（首投递即摘除）。
+    // 壳按 api Channel 的 index 合同投递流式帧：sidecar 泵发 {index, message}（sidecar.ts:192），
+    // 收尾帧 {index, end:true}（sidecar.ts:206）；原生命令（native.ts updater 等）直投裸 payload。
+    // Tauri 原版 Channel 在此层解包 + 按 index 重排——壳单流按序泵发，解包即可，无需缓冲。
+    // （漏解包 = piRuntime 收到 {index,message} 包裹，event.type 恒 undefined，首事件即关流——
+    //  多块流全部断在第一块，2026-12-18 T-176 FuncTest 定位，T-174 引入）
+    this.id = bridge().transformCallback(x => {
+      if (x !== null && typeof x === 'object' && 'index' in x && 'message' in x) {
+        // message 由壳包入的原始 payload，形状即 T（发送点 sidecar.ts 唯一，合同受 protocol.test 钉死）
+        const frame = x as { index: number; message: T }
+        this.#callback(frame.message)
+      } else {
+        this.#callback(x as T)
+      }
+    }, once)
   }
 
   get onmessage(): (response: T) => void {

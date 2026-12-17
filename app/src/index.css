@@ -28,6 +28,10 @@
   --color-success: var(--nova-color-success-default);
   --color-diff-add: var(--nova-color-diff-add-bg);
   --color-diff-del: var(--nova-color-diff-del-bg);
+  /* 控件（输入框 / 次按钮）底色：常态 / 悬停 / 聚焦 / 禁用 */
+  --color-control: var(--nova-color-control-bg);
+  --color-control-hover: var(--nova-color-control-bg-hover);
+  --color-control-focus: var(--nova-color-control-bg-focus);
 
   /* 字体与字阶：只用这八档，不写 text-[13px] */
   --font-ui: var(--nova-font-ui);
@@ -74,6 +78,7 @@
   --shadow-overlay: var(--nova-shadow-overlay);
   --shadow-focus: var(--nova-shadow-focus);
   --shadow-thumb: var(--nova-shadow-thumb);
+  --shadow-modal: var(--nova-shadow-modal);
 
   /* 动效：duration-(--nova-duration-base) 取时长 */
   --ease-standard: var(--nova-ease-standard);
@@ -139,6 +144,272 @@ select:focus-visible,
   stroke-width: var(--nova-stroke-icon);
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* ==========================================================================
+   组件原语（UIUX 规范 §3–§5）：全应用控件只走这些类，不在组件里散落长 className。
+   统一原则：常态无灰边框（靠底色区分），聚焦才给环；所有反馈 150–250ms。
+   【必须包在 @layer components 里】Tailwind v4 层序为 theme / base / components / utilities：
+   无层规则优先级高于一切层，会压掉组件上用工具类写的 flex-1 / w-28 / text-accent-ink 等条件类。
+   放进 components 层后 utilities 仍可正常覆盖，「原语基类 + 工具类微调」才成立。
+   ========================================================================== */
+
+@layer components {
+/* ---- 输入框：Notion 式无边框——下沉底色 + 悬停加深 + 聚焦翻白叠环 ---- */
+.nova-input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--nova-radius-sm);
+  background-color: var(--nova-color-control-bg);
+  padding: 0 var(--nova-space-3);
+  color: var(--nova-color-text-primary);
+  font-family: inherit;
+  font-size: var(--nova-text-body);
+  line-height: var(--nova-text-body-line-height);
+  outline: none;
+  box-shadow: 0 0 0 1px transparent;
+  transition:
+    background-color var(--nova-duration-fast) var(--nova-ease-standard),
+    box-shadow var(--nova-duration-fast) var(--nova-ease-standard);
+}
+.nova-input::placeholder {
+  color: var(--nova-color-text-tertiary);
+}
+.nova-input:hover:not(:disabled):not(:focus) {
+  background-color: var(--nova-color-control-bg-hover);
+}
+.nova-input:focus {
+  background-color: var(--nova-color-control-bg-focus);
+  box-shadow: 0 0 0 1px var(--nova-color-control-ring);
+}
+.nova-input:focus-visible {
+  box-shadow: 0 0 0 2px var(--nova-color-control-ring-strong);
+}
+.nova-input:disabled {
+  background-color: var(--nova-color-control-disabled-bg);
+  color: var(--nova-color-text-tertiary);
+  cursor: not-allowed;
+}
+/* 多行输入：与单行同底色同环，只是内边距改为上下留白 */
+textarea.nova-input {
+  padding: var(--nova-space-2) var(--nova-space-3);
+  line-height: var(--nova-text-body-line-height);
+  resize: vertical;
+}
+/* 下拉：与输入框同底色；箭头交给原生渲染但收紧内边距 */
+select.nova-input {
+  padding-right: var(--nova-space-2);
+  cursor: pointer;
+}
+.nova-input-sm {
+  height: var(--nova-control-sm);
+  font-size: var(--nova-text-small);
+  line-height: var(--nova-text-small-line-height);
+}
+.nova-input-md {
+  height: var(--nova-control-md);
+}
+.nova-input-lg {
+  height: var(--nova-control-lg);
+  font-size: var(--nova-text-body-lg);
+  line-height: var(--nova-text-body-lg-line-height);
+}
+.nova-input-danger:focus,
+.nova-input-danger:focus-visible {
+  box-shadow: 0 0 0 1px var(--nova-color-danger-default);
+}
+
+/* ---- 按钮：四层级（主 / 次 / 幽灵 / 文字），统一尺寸与按压回弹 ---- */
+.nova-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nova-space-2);
+  height: var(--nova-control-md);
+  padding: 0 var(--nova-space-3);
+  border: 0;
+  border-radius: var(--nova-radius-sm);
+  background-color: transparent;
+  color: var(--nova-color-text-primary);
+  font-family: inherit;
+  font-size: var(--nova-text-small);
+  font-weight: var(--nova-weight-medium);
+  line-height: var(--nova-text-small-line-height);
+  white-space: nowrap;
+  outline: none;
+  user-select: none;
+  transition:
+    background-color var(--nova-duration-fast) var(--nova-ease-standard),
+    color var(--nova-duration-fast) var(--nova-ease-standard),
+    box-shadow var(--nova-duration-fast) var(--nova-ease-standard),
+    transform var(--nova-duration-fast) var(--nova-ease-press);
+}
+/* 按压：瞬时下压 + 松手回弹（transform 走 GPU，不触发布局） */
+.nova-btn:not(:disabled):active {
+  transform: scale(var(--nova-press-scale));
+}
+.nova-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--nova-color-control-ring-strong);
+}
+.nova-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  transform: none;
+}
+.nova-btn-sm {
+  height: var(--nova-control-sm);
+  padding: 0 var(--nova-space-2);
+  font-size: var(--nova-text-caption);
+  line-height: var(--nova-text-caption-line-height);
+}
+.nova-btn-lg {
+  height: var(--nova-control-lg);
+  padding: 0 var(--nova-space-4);
+  font-size: var(--nova-text-body-lg);
+  line-height: var(--nova-text-body-lg-line-height);
+}
+/* 主按钮：实心墨色，悬停提亮一档 */
+.nova-btn-primary {
+  background-color: var(--nova-color-accent-solid);
+  color: var(--nova-color-text-inverse);
+}
+.nova-btn-primary:not(:disabled):hover {
+  background-color: var(--nova-color-accent-hover);
+}
+/* 次按钮：下沉底（无边框），悬停加深 */
+.nova-btn-secondary {
+  background-color: var(--nova-color-control-bg);
+  color: var(--nova-color-text-primary);
+}
+.nova-btn-secondary:not(:disabled):hover {
+  background-color: var(--nova-color-control-bg-hover);
+}
+/* 幽灵按钮：透明底，悬停才浮出浅底 */
+.nova-btn-ghost {
+  color: var(--nova-color-text-secondary);
+}
+.nova-btn-ghost:not(:disabled):hover {
+  background-color: var(--nova-color-interact-hover);
+  color: var(--nova-color-text-primary);
+}
+/* 文字按钮：无底无框，悬停只换字色 */
+.nova-btn-text {
+  padding: 0 var(--nova-space-1);
+  color: var(--nova-color-text-secondary);
+}
+.nova-btn-text:not(:disabled):hover {
+  color: var(--nova-color-text-primary);
+}
+.nova-btn-danger {
+  background-color: var(--nova-color-danger-default);
+  color: #ffffff;
+}
+.nova-btn-danger:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+/* 图标按钮：正方形热区，与文字按钮同高 */
+.nova-btn-icon {
+  width: var(--nova-control-md);
+  padding: 0;
+}
+.nova-btn-icon.nova-btn-sm {
+  width: var(--nova-control-sm);
+}
+
+/* ---- 弹窗：蒙层淡入淡出 + 面板缩放位移入场 / 收场 ---- */
+.nova-backdrop {
+  background-color: var(--nova-color-surface-overlay);
+  animation: nova-backdrop-in var(--nova-duration-moderate) var(--nova-ease-standard) both;
+}
+.nova-backdrop[data-state='closed'] {
+  animation: nova-backdrop-out var(--nova-duration-fast) var(--nova-ease-exit) both;
+}
+.nova-modal {
+  border-radius: var(--nova-radius-lg);
+  background-color: var(--nova-color-surface-raised);
+  box-shadow: var(--nova-shadow-modal);
+  animation: nova-modal-in var(--nova-duration-moderate) var(--nova-ease-enter) both;
+}
+.nova-modal[data-state='closed'] {
+  animation: nova-modal-out var(--nova-duration-fast) var(--nova-ease-exit) both;
+}
+
+/* ---- 文件树行：等高、圆角悬停块、状态色统一 ---- */
+.nova-tree-row {
+  display: flex;
+  align-items: center;
+  gap: var(--nova-space-2);
+  min-height: var(--nova-size-tree-row);
+  border-radius: var(--nova-radius-sm);
+  padding-block: 2px;
+  transition:
+    background-color var(--nova-duration-fast) var(--nova-ease-standard),
+    color var(--nova-duration-fast) var(--nova-ease-standard);
+}
+.nova-tree-row:hover {
+  background-color: var(--nova-color-interact-hover);
+}
+.nova-tree-row[data-active='true'] {
+  background-color: var(--nova-color-accent-subtle);
+}
+
+/* ---- 悬停 / 按下通用行反馈（列表项、菜单项、命令面板项） ---- */
+.nova-row {
+  border-radius: var(--nova-radius-sm);
+  transition:
+    background-color var(--nova-duration-fast) var(--nova-ease-standard),
+    color var(--nova-duration-fast) var(--nova-ease-standard);
+}
+.nova-row:hover {
+  background-color: var(--nova-color-interact-hover);
+}
+.nova-row:not(:disabled):active {
+  background-color: var(--nova-color-accent-subtle);
+}
+
+/* ---- 减少动效：所有原语动效降到 1ms（token 已降；这里兜住写死时长的场景） ---- */
+@media (prefers-reduced-motion: reduce) {
+  .nova-input,
+  .nova-btn,
+  .nova-tree-row,
+  .nova-row {
+    transition-duration: 1ms;
+  }
+  .nova-backdrop,
+  .nova-modal {
+    animation-duration: 1ms;
+  }
+  .nova-btn:not(:disabled):active {
+    transform: none;
+  }
+}
+
+}
+
+/* ---- 弹窗关键帧：@keyframes 不受层影响，留在层外 ---- */
+@keyframes nova-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes nova-backdrop-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes nova-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.975);
+  }
+}
+@keyframes nova-modal-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
 }
 /* 浮层入场：只动 opacity，减少动效下由 token 降到 1ms */
 @keyframes nova-fade-in {

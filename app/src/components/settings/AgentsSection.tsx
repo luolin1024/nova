@@ -80,7 +80,7 @@ export function AgentsSection({ base, settings, onSave }: Props) {
         </ul>
       )}
       <div className="mt-2 flex items-center gap-2">
-        <button type="button" onClick={rescan} disabled={scanning} className={cls('rounded-sm border border-line px-2 py-1 text-small text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint disabled:opacity-45')}>
+        <button type="button" onClick={rescan} disabled={scanning} className="nova-btn nova-btn-secondary">
           {scanning ? '扫描中…' : '重新扫描'}
         </button>
         <label htmlFor={`${base}-agent-default`} className="ml-2 text-small text-muted">
@@ -90,7 +90,7 @@ export function AgentsSection({ base, settings, onSave }: Props) {
           id={`${base}-agent-default`}
           value={settings.agent_default_runtime ?? ''}
           onChange={e => void onSave({ agent_default_runtime: e.target.value || null })}
-          className={cls(inputClass, 'h-7 max-w-44 text-caption')}
+          className={cls(inputClass, 'max-w-44')}
           title="新会话缺省的运行时（会话级可再切换）"
         >
           <option value="">nova-pi（本地模型 / BYOK）</option>

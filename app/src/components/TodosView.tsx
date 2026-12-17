@@ -56,10 +56,7 @@ function nextMonday(todayStr: string): string {
 
 /** 段选钮（视图 / 筛选 / 粒度共用同一形态） */
 function seg(active: boolean): string {
-  return cls(
-    'rounded-lg border px-3 py-1 text-small transition-colors duration-(--nova-duration-fast) ease-standard',
-    active ? 'bg-hover font-medium text-ink' : 'border-line text-muted hover:text-ink',
-  )
+  return cls('nova-btn', active ? 'bg-accent-soft font-medium text-accent-ink' : 'nova-btn-ghost')
 }
 
 type EditPatch = Pick<TodoItem, 'text' | 'due' | 'recurrence' | 'remind' | 'important' | 'urgent'>
@@ -157,7 +154,7 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
           if (e.key === 'Enter') submit()
           if (e.key === 'Escape') onCancel()
         }}
-        className="h-8.5 w-full rounded-md border border-line bg-paper px-2.5 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard focus:border-accent"
+        className="nova-input nova-input-sm h-8.5 w-full"
       />
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <input
@@ -165,7 +162,7 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
           value={due}
           onChange={e => setDue(e.target.value)}
           aria-label="截止日"
-          className="h-8 rounded-md border border-line bg-paper px-2 text-small text-muted outline-none focus:border-accent"
+          className="nova-input nova-input-sm h-8 w-auto text-muted"
         />
         {presets.map(p => (
           <button
@@ -175,8 +172,8 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
             title={`截止${p.label}`}
             onClick={() => setDue(p.v)}
             className={cls(
-              'h-8 rounded-md border px-2 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-              due === p.v ? 'border-accent bg-accent-soft font-medium text-accent-ink' : 'border-line text-muted hover:text-ink',
+              'nova-btn nova-btn-sm h-8',
+              due === p.v ? 'bg-accent-soft font-medium text-accent-ink' : 'nova-btn-ghost',
             )}
           >
             {p.label}
@@ -189,14 +186,14 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
             value={remind}
             onChange={e => setRemind(e.target.value)}
             aria-label="提醒时刻"
-            className="h-8 rounded-md border border-line bg-paper px-1.5 text-small text-muted outline-none focus:border-accent"
+            className="nova-input nova-input-sm h-8 w-auto text-muted"
           />
         </label>
         <select
           value={kind}
           onChange={e => setKind(e.target.value as RecurKind)}
           aria-label="重复规则"
-          className="h-8 rounded-md border border-line bg-paper px-1.5 text-small text-muted outline-none focus:border-accent"
+          className="nova-input nova-input-sm h-8 w-auto text-muted"
         >
           {RECUR_KINDS.map(k => (
             <option key={k.key} value={k.key}>
@@ -213,8 +210,8 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
                 aria-pressed={days[i]}
                 onClick={() => setDays(days.map((d, j) => (j === i ? !d : d)))}
                 className={cls(
-                  'h-7 w-7 rounded-md border text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-                  days[i] ? 'border-accent bg-accent-soft font-medium text-accent-ink' : 'border-line text-muted hover:text-ink',
+                  'nova-btn nova-btn-sm h-7 w-7',
+                  days[i] ? 'bg-accent-soft font-medium text-accent-ink' : 'nova-btn-ghost',
                 )}
               >
                 {w}
@@ -231,7 +228,7 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
               value={every}
               onChange={e => setEvery(Math.floor(Number(e.target.value) || 0))}
               aria-label="重复间隔天数"
-              className="h-8 w-14 rounded-md border border-line bg-paper px-1.5 text-small text-ink outline-none focus:border-accent"
+              className="nova-input nova-input-sm h-8 w-14"
             />
             天
           </label>
@@ -249,7 +246,7 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-md border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+            className="nova-btn nova-btn-secondary"
           >
             取消
           </button>
@@ -257,7 +254,7 @@ function EditCard({ t, onSave, onCancel }: { t: TodoItem; onSave(patch: EditPatc
             type="button"
             disabled={!canSave}
             onClick={submit}
-            className="rounded-md bg-accent-solid px-3 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-50"
+            className="nova-btn nova-btn-primary"
           >
             保存
           </button>
@@ -457,7 +454,7 @@ export function TodosView({ root, metas, onJump }: Props) {
                 type="button"
                 title={`打开「${t.note_path}」`}
                 onClick={() => onJump(t.note_path)}
-                className="max-w-50 truncate rounded-full border border-line bg-paper px-2 py-0.5 text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                className="nova-btn nova-btn-secondary nova-btn-sm max-w-50 truncate rounded-full hover:text-accent-ink"
               >
                 {titleOf(metas, t.note_path)}
               </button>
@@ -493,7 +490,7 @@ export function TodosView({ root, metas, onJump }: Props) {
           type="button"
           onClick={() => setEditingId(editingId === t.id ? null : t.id)}
           aria-label={`编辑 ${t.text}`}
-          className="mt-0.5 flex-none rounded-md border border-line px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-secondary nova-btn-sm mt-0.5 flex-none"
         >
           编辑
         </button>
@@ -536,19 +533,19 @@ export function TodosView({ root, metas, onJump }: Props) {
           onKeyDown={e => {
             if (e.key === 'Enter') void create()
           }}
-          className="h-8.5 min-w-0 flex-1 rounded-md border border-line bg-panel px-2.5 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
+          className="nova-input nova-input-sm h-8.5 min-w-0 flex-1"
         />
         <input
           type="date"
           value={due}
           onChange={e => setDue(e.target.value)}
           aria-label="截止日"
-          className="h-8.5 flex-none rounded-md border border-line bg-panel px-2 text-small text-muted outline-none focus:border-accent"
+          className="nova-input nova-input-sm h-8.5 w-auto flex-none text-muted"
         />
         <button
           type="button"
           onClick={() => void create()}
-          className="flex-none rounded-md bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+          className="nova-btn nova-btn-primary flex-none"
         >
           新建任务
         </button>
@@ -610,13 +607,13 @@ export function TodosView({ root, metas, onJump }: Props) {
                 日
               </button>
             </div>
-            <button type="button" aria-label="上一段" onClick={() => setAnchor(a => addDays(a, -step))} className="rounded-lg border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink">
+            <button type="button" aria-label="上一段" onClick={() => setAnchor(a => addDays(a, -step))} className="nova-btn nova-btn-secondary">
               ←
             </button>
             <button type="button" onClick={() => setAnchor(t0)} className={seg(anchor === t0)}>
               今天
             </button>
-            <button type="button" aria-label="下一段" onClick={() => setAnchor(a => addDays(a, step))} className="rounded-lg border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink">
+            <button type="button" aria-label="下一段" onClick={() => setAnchor(a => addDays(a, step))} className="nova-btn nova-btn-secondary">
               →
             </button>
             <span className="text-caption text-muted">{timeMode === 'week' ? `${days[0]} ~ ${days[6]}` : `${anchor} ${weekdayCn(anchor)}`}</span>
@@ -638,7 +635,7 @@ export function TodosView({ root, metas, onJump }: Props) {
                         setAnchor(d)
                         setTimeMode('day')
                       }}
-                      className="text-caption text-faint transition-colors duration-(--nova-duration-fast) ease-standard hover:text-accent-ink"
+                      className="nova-btn nova-btn-text nova-btn-sm text-faint hover:text-accent-ink"
                     >
                       聚焦
                     </button>

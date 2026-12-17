@@ -73,6 +73,17 @@
     0 9px 24px rgba(0, 0, 0, 0.16);
   --nova-shadow-focus: 0 0 0 2px var(--nova-color-accent-muted);
   --nova-shadow-thumb: 0 1px 2px rgba(15, 15, 15, 0.14), 0 0 0 0.5px rgba(15, 15, 15, 0.04);
+  /* 弹窗专属：三层投影（贴边细环 + 近处柔影 + 远处大范围柔影），比浮层更「浮」 */
+  --nova-shadow-modal: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 2px 4px rgba(0, 0, 0, 0.04),
+    0 8px 16px rgba(0, 0, 0, 0.06), 0 24px 48px rgba(0, 0, 0, 0.12);
+
+  /* ---- 控件（输入框 / 按钮）配色：Notion 式无边框——靠底色区分，聚焦才给环 ---- */
+  --nova-color-control-bg: #f4f4f4;                             /* 常态底：下沉面，无灰边框 */
+  --nova-color-control-bg-hover: #eeeeee;                       /* 悬停：底色略深一档 */
+  --nova-color-control-bg-focus: #ffffff;                       /* 聚焦：翻成浮层白，底上叠环 */
+  --nova-color-control-ring: rgba(13, 13, 13, 0.14);            /* 聚焦环（中性墨色淡环） */
+  --nova-color-control-ring-strong: rgba(13, 13, 13, 0.24);     /* 键盘聚焦（:focus-visible） */
+  --nova-color-control-disabled-bg: #f7f7f7;
 
   /* ---- 字体：只用系统字体栈，不引入 Web 字体 ---- */
   --nova-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, "PingFang SC",
@@ -140,15 +151,38 @@
   --nova-size-palette-max: 60vh;
   --nova-offset-palette-top: 13vh;
 
-  /* ---- 动效：只动 transform / opacity / 颜色 ---- */
+  /* ---- 动效：只动 transform / opacity / 颜色 ----
+     时长口径（UIUX 规范 §5）：交互反馈一律落在 150–250ms；fast=150 是下限，base=180 为默认，
+     moderate=240 为浮层/弹窗入场，slow=320 只留给大面板位移（列宽变化等），不做控件反馈。 */
   --nova-duration-instant: 0ms;
-  --nova-duration-fast: 120ms;
+  --nova-duration-fast: 150ms;
   --nova-duration-base: 180ms;
   --nova-duration-moderate: 240ms;
   --nova-duration-slow: 320ms;
   --nova-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --nova-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --nova-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* 按压回弹：压下即时响应、松开带轻微过冲回弹（Notion 式「软」触感） */
+  --nova-ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --nova-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --nova-press-scale: 0.97;
+
+  /* ---- 字重：只允许四档，避免随意 font-semibold / font-bold 混用 ---- */
+  --nova-weight-regular: 400;
+  --nova-weight-medium: 500;
+  --nova-weight-semibold: 600;
+  --nova-weight-bold: 700;
+
+  /* ---- 字距：标题收紧、辅助文字放开，全应用一致 ---- */
+  --nova-tracking-tight: -0.012em;
+  --nova-tracking-normal: 0;
+  --nova-tracking-wide: 0.01em;
+
+  /* ---- 控件尺寸：按钮 / 输入框 / 行的三档高度，统一交互热区 ---- */
+  --nova-control-sm: 26px;
+  --nova-control-md: 30px;
+  --nova-control-lg: 36px;
+  --nova-size-tree-row: 28px;
 
   /* ---- 层级 ---- */
   --nova-z-drawer: 30;      /* 覆盖式抽屉：低于全屏图谱（40） */
@@ -205,6 +239,16 @@ html[data-theme="dark"] {
   --nova-shadow-overlay: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 3px 6px rgba(0, 0, 0, 0.4),
     0 12px 32px rgba(0, 0, 0, 0.5);
   --nova-shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --nova-shadow-modal: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 2px 4px rgba(0, 0, 0, 0.3),
+    0 8px 16px rgba(0, 0, 0, 0.34), 0 24px 48px rgba(0, 0, 0, 0.44);
+
+  /* 暗色控件：底比面板深一档而非浅一档（反色会显脏），聚焦翻成浮层灰 + 亮环 */
+  --nova-color-control-bg: #2f2f2f;
+  --nova-color-control-bg-hover: #383838;
+  --nova-color-control-bg-focus: #2f2f2f;
+  --nova-color-control-ring: rgba(255, 255, 255, 0.2);
+  --nova-color-control-ring-strong: rgba(255, 255, 255, 0.32);
+  --nova-color-control-disabled-bg: #262626;
 
   --nova-color-graph-cluster-1: #8fa6f5;
   --nova-color-graph-cluster-2: #57c0ac;

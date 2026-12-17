@@ -94,7 +94,7 @@ const newDraft = (): WorkflowDraft => ({
   ],
 })
 
-const inputCls = 'rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent'
+const inputCls = 'nova-input nova-input-sm'
 
 /** script 节点的域名白名单 chips：逐域添加/移除；空 = 默认全禁 */
 function DomainChips({ value, onChange }: { value: string; onChange(v: string): void }) {
@@ -117,7 +117,7 @@ function DomainChips({ value, onChange }: { value: string; onChange(v: string): 
             title={`移除 ${d}`}
             aria-label={`移除白名单域名-${d}`}
             onClick={() => onChange(domains.filter(x => x !== d).join(', '))}
-            className="text-faint hover:text-danger"
+            className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm h-4 w-4 text-faint hover:text-danger"
           >
             ✕
           </button>
@@ -134,9 +134,9 @@ function DomainChips({ value, onChange }: { value: string; onChange(v: string): 
             add()
           }
         }}
-        className="w-48 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-caption text-ink outline-none focus:border-accent"
+        className={cls('w-48 text-caption', inputCls)}
       />
-      <button type="button" onClick={add} disabled={!draft.trim()} className="rounded-sm border border-line px-1.5 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink disabled:opacity-45">
+      <button type="button" onClick={add} disabled={!draft.trim()} className="nova-btn nova-btn-secondary nova-btn-sm text-muted">
         添加
       </button>
     </div>
@@ -205,7 +205,7 @@ function TaskCardForm({
     <div className="mb-4 rounded-md border border-line bg-panel p-3" aria-label={initial ? '编辑任务' : '新建任务'}>
       <div className="mb-2 flex gap-2">
         <h3 className="self-center text-label font-semibold text-faint">{initial ? '编辑任务' : '新建任务'}</h3>
-        <button type="button" onClick={onDone} className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink">
+        <button type="button" onClick={onDone} className="nova-btn nova-btn-secondary nova-btn-sm ml-auto text-muted">
           取消
         </button>
       </div>
@@ -217,7 +217,7 @@ function TaskCardForm({
           onChange={e => patch({ name: e.target.value })}
           className={cls('min-w-0 flex-1', inputCls)}
         />
-        <select value={draft.runtime} aria-label="执行智能体" onChange={e => patch({ runtime: e.target.value })} className={inputCls}>
+        <select value={draft.runtime} aria-label="执行智能体" onChange={e => patch({ runtime: e.target.value })} className={cls('w-auto', inputCls)}>
           {agentOptions(agents, enabled).map(a => (
             <option key={a.id} value={a.id} disabled={a.disabled}>
               {a.name}
@@ -237,7 +237,7 @@ function TaskCardForm({
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
         <label className="flex items-center gap-1 text-small text-muted">
           重复
-          <select value={draft.repeat} aria-label="重复规则" onChange={e => patch({ repeat: e.target.value as TaskCardDraft['repeat'] })} className={inputCls}>
+          <select value={draft.repeat} aria-label="重复规则" onChange={e => patch({ repeat: e.target.value as TaskCardDraft['repeat'] })} className={cls('w-auto', inputCls)}>
             <option value="daily">每天</option>
             <option value="weekly">每周</option>
             <option value="interval">自定义间隔</option>
@@ -252,8 +252,8 @@ function TaskCardForm({
                 aria-pressed={draft.weekdays.includes(d)}
                 onClick={() => patch({ weekdays: draft.weekdays.includes(d) ? draft.weekdays.filter(x => x !== d) : [...draft.weekdays, d] })}
                 className={cls(
-                  'rounded-sm border px-1.5 py-0.5 text-caption',
-                  draft.weekdays.includes(d) ? 'border-accent bg-accent-soft text-accent-ink' : 'border-line text-muted hover:border-accent hover:text-accent-ink',
+                  'nova-btn nova-btn-sm',
+                  draft.weekdays.includes(d) ? 'bg-accent-soft font-medium text-accent-ink' : 'nova-btn-ghost',
                 )}
               >
                 {label}
@@ -270,9 +270,9 @@ function TaskCardForm({
               value={draft.intervalValue}
               aria-label="间隔数值"
               onChange={e => patch({ intervalValue: Math.max(1, Number(e.target.value) || 1) })}
-              className="w-14 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
+              className={cls('w-14', inputCls)}
             />
-            <select value={draft.intervalUnit} aria-label="间隔单位" onChange={e => patch({ intervalUnit: e.target.value as TaskCardDraft['intervalUnit'] })} className={inputCls}>
+            <select value={draft.intervalUnit} aria-label="间隔单位" onChange={e => patch({ intervalUnit: e.target.value as TaskCardDraft['intervalUnit'] })} className={cls('w-auto', inputCls)}>
               <option value="m">分钟</option>
               <option value="h">小时</option>
               <option value="d">天</option>
@@ -282,13 +282,13 @@ function TaskCardForm({
         {draft.repeat !== 'interval' && (
           <label className="flex items-center gap-1 text-small text-muted">
             执行时间
-            <input type="time" value={draft.time} aria-label="执行时间" onChange={e => patch({ time: e.target.value })} className={inputCls} />
+            <input type="time" value={draft.time} aria-label="执行时间" onChange={e => patch({ time: e.target.value })} className={cls('w-auto', inputCls)} />
           </label>
         )}
         {isPi && (
           <label className="flex items-center gap-1 text-small text-muted">
             思考强度
-            <select value={draft.thinking} aria-label="思考强度" onChange={e => patch({ thinking: e.target.value as TaskCardDraft['thinking'] })} className={inputCls}>
+            <select value={draft.thinking} aria-label="思考强度" onChange={e => patch({ thinking: e.target.value as TaskCardDraft['thinking'] })} className={cls('w-auto', inputCls)}>
               {THINKING_LEVELS.map(t => (
                 <option key={t.value} value={t.value}>
                   {t.label}
@@ -303,7 +303,7 @@ function TaskCardForm({
         </label>
       </div>
       <div className="flex items-center gap-2">
-        <button type="button" onClick={save} className="rounded-sm border border-accent px-2.5 py-1 text-small font-medium text-accent-ink hover:bg-accent-soft">
+        <button type="button" onClick={save} className="nova-btn nova-btn-primary nova-btn-sm">
           {initial ? '保存任务' : '创建任务'}
         </button>
         <span className="text-caption text-faint">
@@ -367,7 +367,7 @@ function CreateForm({ root, initial, onDone }: { root: string; initial?: Workflo
     <div className="mb-4 rounded-md border border-line bg-panel p-3" aria-label={initial ? '编辑工作流' : '新建工作流'}>
       <div className="mb-2 flex gap-2">
         <h3 className="self-center text-label font-semibold text-faint">{initial ? '编辑工作流' : '新建工作流'}</h3>
-        <button type="button" onClick={onDone} className="ml-auto rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink">
+        <button type="button" onClick={onDone} className="nova-btn nova-btn-secondary nova-btn-sm ml-auto text-muted">
           取消
         </button>
       </div>
@@ -391,7 +391,7 @@ function CreateForm({ root, initial, onDone }: { root: string; initial?: Workflo
               nodes: d.nodes.map((n, i) => (i === 0 ? { ...n, type: `${trigger}_trigger` } : n)),
             }))
           }}
-          className={inputCls}
+          className={cls('w-auto', inputCls)}
         >
           <option value="manual">手动触发</option>
           <option value="event">事件触发</option>
@@ -438,7 +438,7 @@ function CreateForm({ root, initial, onDone }: { root: string; initial?: Workflo
                 aria-label={`节点类型-${i}`}
                 disabled={i === 0}
                 onChange={e => patchNode(i, { type: e.target.value, params: {}, outputKey: undefined })}
-                className={cls('rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent disabled:opacity-60')}
+                className={cls('w-auto disabled:opacity-60', inputCls)}
               >
                 {NODE_TYPES.filter(t => i === 0 === (t.value in TRIGGER_NODE_TYPES)).map(t => (
                   <option key={t.value} value={t.value}>
@@ -512,15 +512,15 @@ function CreateForm({ root, initial, onDone }: { root: string; initial?: Workflo
                   value={n.attempts}
                   aria-label={`节点重试-${i}`}
                   onChange={e => patchNode(i, { attempts: Math.max(1, Number(e.target.value) || 1) })}
-                  className="ml-1 w-12 rounded-sm border border-line bg-paper px-1.5 py-0.5 text-small text-ink outline-none focus:border-accent"
+                  className={cls('ml-1 w-12', inputCls)}
                 />
               </label>
               {i > 0 && (
                 <span className="flex gap-1">
-                  <button type="button" title="上移" aria-label={`节点上移-${i}`} onClick={() => move(i, -1)} className="text-caption text-muted hover:text-accent-ink">
+                  <button type="button" title="上移" aria-label={`节点上移-${i}`} onClick={() => move(i, -1)} className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm text-muted">
                     ↑
                   </button>
-                  <button type="button" title="下移" aria-label={`节点下移-${i}`} onClick={() => move(i, 1)} className="text-caption text-muted hover:text-accent-ink">
+                  <button type="button" title="下移" aria-label={`节点下移-${i}`} onClick={() => move(i, 1)} className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm text-muted">
                     ↓
                   </button>
                   <button
@@ -528,7 +528,7 @@ function CreateForm({ root, initial, onDone }: { root: string; initial?: Workflo
                     title="删除节点"
                     aria-label={`节点删除-${i}`}
                     onClick={() => setDraft(d => (d.nodes.length > 2 ? { ...d, nodes: d.nodes.filter((_, j) => j !== i) } : d))}
-                    className="text-caption text-muted hover:text-danger"
+                    className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm text-muted hover:text-danger"
                   >
                     ✕
                   </button>
@@ -547,11 +547,11 @@ function CreateForm({ root, initial, onDone }: { root: string; initial?: Workflo
               nodes: [...d.nodes, { id: `n${d.nodes.length + 1}-${Date.now() % 10000}`, type: 'create_task', params: { title: '' }, attempts: 1 }],
             }))
           }
-          className="rounded-sm border border-line px-2.5 py-1 text-small text-muted hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
         >
           添加节点
         </button>
-        <button type="button" onClick={save} className="rounded-sm border border-accent px-2.5 py-1 text-small font-medium text-accent-ink hover:bg-accent-soft">
+        <button type="button" onClick={save} className="nova-btn nova-btn-primary nova-btn-sm">
           保存工作流
         </button>
         <span className="self-center text-caption text-faint">{nodeChain(buildDefinition(draft))}</span>
@@ -699,7 +699,7 @@ export function AutomationView({ root }: Props) {
             setCardEditing(null)
             setTaskCreating(v => !v)
           }}
-          className="ml-auto rounded-sm border border-line bg-panel px-2.5 py-1 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-primary nova-btn-sm ml-auto"
         >
           新建任务
         </button>
@@ -707,7 +707,7 @@ export function AutomationView({ root }: Props) {
           type="button"
           aria-expanded={advanced}
           onClick={() => setAdvanced(v => !v)}
-          className="rounded-sm border border-line px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
         >
           {advanced ? '收起高级' : '高级'}
         </button>
@@ -718,7 +718,7 @@ export function AutomationView({ root }: Props) {
           {listError.map(msg => (
             <p key={msg} className="text-small text-warning">{msg}</p>
           ))}
-          <button type="button" onClick={refresh} className="mt-1 rounded-sm border border-line px-2 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink">
+          <button type="button" onClick={refresh} className="nova-btn nova-btn-secondary nova-btn-sm mt-1 text-muted">
             重试
           </button>
         </div>
@@ -740,7 +740,7 @@ export function AutomationView({ root }: Props) {
                         .then(() => setCatchups(cur => cur.filter(x => x.workflow_id !== c.workflow_id))),
                     )
                   }
-                  className="rounded-sm border border-accent px-2.5 py-0.5 text-small font-medium text-accent-ink hover:bg-accent-soft"
+                  className="nova-btn nova-btn-primary nova-btn-sm"
                 >
                   补跑一次
                 </button>
@@ -753,7 +753,7 @@ export function AutomationView({ root }: Props) {
                         .then(() => setCatchups(cur => cur.filter(x => x.workflow_id !== c.workflow_id))),
                     )
                   }
-                  className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-danger hover:text-danger"
+                  className="nova-btn nova-btn-secondary nova-btn-sm text-muted hover:text-danger"
                 >
                   跳过
                 </button>
@@ -816,7 +816,7 @@ export function AutomationView({ root }: Props) {
                     <button
                       type="button"
                       onClick={() => act(backend.workflowPatch(root, w.id, { enabled: !w.enabled }))}
-                      className={cls('rounded-sm border px-2.5 py-0.5 text-small', w.enabled ? 'border-line text-muted hover:border-danger hover:text-danger' : 'border-accent text-accent-ink hover:bg-accent-soft')}
+                      className={cls('nova-btn nova-btn-sm', w.enabled ? 'nova-btn-secondary text-muted hover:text-danger' : 'nova-btn-primary')}
                     >
                       {w.enabled ? '停用' : '启用'}
                     </button>
@@ -826,21 +826,21 @@ export function AutomationView({ root }: Props) {
                         setTaskCreating(false)
                         setCardEditing(w)
                       }}
-                      className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+                      className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
                     >
                       编辑
                     </button>
                     <button
                       type="button"
                       onClick={() => removeWorkflow(w)}
-                      className={cls('rounded-sm border px-2.5 py-0.5 text-small', confirmRemove === w.id ? 'border-danger font-medium text-danger' : 'border-line text-muted hover:border-danger hover:text-danger')}
+                      className={cls('nova-btn nova-btn-sm', confirmRemove === w.id ? 'nova-btn-danger' : 'nova-btn-secondary text-muted hover:text-danger')}
                     >
                       {confirmRemove === w.id ? '再点一次确认删除' : '删除'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setOpenCardRuns(cur => (cur === w.id ? null : w.id))}
-                      className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+                      className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
                     >
                       运行历史
                     </button>
@@ -910,14 +910,14 @@ export function AutomationView({ root }: Props) {
                 <button
                   type="button"
                   onClick={() => act(backend.workflowRunApprove(root, r.id, true))}
-                  className="rounded-sm border border-accent px-2.5 py-0.5 text-small font-medium text-accent-ink hover:bg-accent-soft"
+                  className="nova-btn nova-btn-primary nova-btn-sm"
                 >
                   批准
                 </button>
                 <button
                   type="button"
                   onClick={() => act(backend.workflowRunApprove(root, r.id, false))}
-                  className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-danger hover:text-danger"
+                  className="nova-btn nova-btn-secondary nova-btn-sm text-muted hover:text-danger"
                 >
                   驳回
                 </button>
@@ -936,7 +936,7 @@ export function AutomationView({ root }: Props) {
               setCardEditing(null)
               setCreating(v => !v)
             }}
-            className="rounded-sm border border-line bg-panel px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+            className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
           >
             新建工作流
           </button>
@@ -961,7 +961,7 @@ export function AutomationView({ root }: Props) {
                         .then(() => toast('已复制 Webhook 调用命令'))
                         .catch(() => toast('复制失败，请重试'))
                     }}
-                    className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+                    className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
                   >
                     复制 Webhook 调用
                   </button>
@@ -972,7 +972,7 @@ export function AutomationView({ root }: Props) {
                 <button
                   type="button"
                   onClick={() => act(backend.workflowRun(root, w.id))}
-                  className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+                  className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
                 >
                   运行
                 </button>
@@ -983,7 +983,7 @@ export function AutomationView({ root }: Props) {
                       setCreating(false)
                       setEditing(w)
                     }}
-                    className="rounded-sm border border-line px-2.5 py-0.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+                    className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
                   >
                     编辑
                   </button>
@@ -991,14 +991,14 @@ export function AutomationView({ root }: Props) {
                 <button
                   type="button"
                   onClick={() => removeWorkflow(w)}
-                  className={cls('rounded-sm border px-2.5 py-0.5 text-small', confirmRemove === w.id ? 'border-danger font-medium text-danger' : 'border-line text-muted hover:border-danger hover:text-danger')}
+                  className={cls('nova-btn nova-btn-sm', confirmRemove === w.id ? 'nova-btn-danger' : 'nova-btn-secondary text-muted hover:text-danger')}
                 >
                   {confirmRemove === w.id ? '再点一次确认删除' : '删除'}
                 </button>
                 <button
                   type="button"
                   onClick={() => act(backend.workflowPatch(root, w.id, { enabled: !w.enabled }))}
-                  className={cls('rounded-sm border px-2.5 py-0.5 text-small', w.enabled ? 'border-line text-muted hover:border-danger hover:text-danger' : 'border-accent text-accent-ink hover:bg-accent-soft')}
+                  className={cls('nova-btn nova-btn-sm', w.enabled ? 'nova-btn-secondary text-muted hover:text-danger' : 'nova-btn-primary')}
                 >
                   {w.enabled ? '停用' : '启用'}
                 </button>
@@ -1020,7 +1020,7 @@ export function AutomationView({ root }: Props) {
               <li key={r.id} className="rounded-sm border border-line bg-panel px-3 py-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <StateChip state={r.state} />
-                  <button type="button" onClick={() => openLogs(r.id)} className="min-w-0 flex-1 truncate text-left text-small text-ink hover:text-accent-ink">
+                  <button type="button" onClick={() => openLogs(r.id)} className="nova-btn nova-btn-ghost min-w-0 flex-1 justify-start truncate text-left text-small text-ink hover:text-accent-ink">
                     {r.workflow_name}
                     <span className="ml-1.5 text-caption text-faint">{TRIGGER_LABELS[r.trigger_kind] ?? r.trigger_kind}触发</span>
                   </button>
@@ -1029,7 +1029,7 @@ export function AutomationView({ root }: Props) {
                     <button
                       type="button"
                       onClick={() => act(backend.workflowRunResume(root, r.id))}
-                      className="rounded-sm border border-line px-2 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink"
+                      className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
                     >
                       续跑
                     </button>
@@ -1038,7 +1038,7 @@ export function AutomationView({ root }: Props) {
                     <button
                       type="button"
                       onClick={() => act(backend.workflowRunCancel(root, r.id))}
-                      className="rounded-sm border border-line px-2 py-0.5 text-caption text-muted hover:border-danger hover:text-danger"
+                      className="nova-btn nova-btn-secondary nova-btn-sm text-muted hover:text-danger"
                     >
                       取消
                     </button>
@@ -1094,7 +1094,7 @@ export function AutomationView({ root }: Props) {
                       ),
                     )
                   }
-                  className="rounded-sm border border-line px-2 py-0.5 text-caption text-muted hover:border-accent hover:text-accent-ink"
+                  className="nova-btn nova-btn-secondary nova-btn-sm text-muted"
                 >
                   重放
                 </button>

@@ -185,7 +185,7 @@ export function MessagingView({ root }: { root: string }) {
                 type="button"
                 aria-label={`健康条 ${row.label}`}
                 onClick={() => setExpanded(open ? null : row.kind)}
-                className={cls('flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-paper-deep', row.stopped && 'opacity-60')}
+                className={cls('nova-row flex w-full items-center gap-2 px-3 py-2.5 text-left', row.stopped && 'opacity-60')}
               >
                 <span className={cls('h-2 w-2 flex-none rounded-full', row.stopped ? 'bg-faint' : statusDot(row.status, row.channel?.enabled ?? false, row.channel?.configured ?? false))} title={row.status} />
                 <span className={cls('text-small font-medium', row.stopped ? 'text-faint' : 'text-ink')}>{row.label}</span>
@@ -211,9 +211,9 @@ export function MessagingView({ root }: { root: string }) {
                           <span className="rounded-sm bg-paper-deep px-1.5 py-0.5 text-caption text-faint">{c.kind}</span>
                           <span className="flex-1" />
                           {confirmDelete === c.id ? (
-                            <button type="button" onClick={() => void remove(c.id)} className="rounded-sm border border-danger px-2 py-1 text-caption text-danger-ink hover:bg-danger-soft">确认删除？</button>
+                            <button type="button" onClick={() => void remove(c.id)} className="nova-btn nova-btn-danger nova-btn-sm">确认删除？</button>
                           ) : (
-                            <button type="button" onClick={() => setConfirmDelete(c.id)} className="rounded-sm border border-line px-2 py-1 text-caption text-muted hover:bg-paper-deep">删除</button>
+                            <button type="button" onClick={() => setConfirmDelete(c.id)} className="nova-btn nova-btn-secondary nova-btn-sm text-muted">删除</button>
                           )}
                         </div>
                       ))}
@@ -237,8 +237,8 @@ export function MessagingView({ root }: { root: string }) {
                               <span className="text-small font-medium text-ink">{c.name}</span>
                               <span className="text-caption text-muted">{c.status}</span>
                               <span className="flex-1" />
-                              <button type="button" onClick={() => void toggle(c)} className="rounded-sm border border-line px-2 py-1 text-caption text-ink hover:bg-paper-deep">{c.enabled ? '停用' : '启用'}</button>
-                              <button type="button" onClick={() => void test(c)} disabled={testingId === c.id} className="rounded-sm border border-line px-2 py-1 text-caption text-ink hover:bg-paper-deep disabled:opacity-50">{testingId === c.id ? '测试中…' : '测试连接'}</button>
+                              <button type="button" onClick={() => void toggle(c)} className="nova-btn nova-btn-secondary nova-btn-sm">{c.enabled ? '停用' : '启用'}</button>
+                              <button type="button" onClick={() => void test(c)} disabled={testingId === c.id} className="nova-btn nova-btn-secondary nova-btn-sm">{testingId === c.id ? '测试中…' : '测试连接'}</button>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -248,14 +248,14 @@ export function MessagingView({ root }: { root: string }) {
                                     return rest
                                   })
                                 }
-                                className="rounded-sm border border-line px-2 py-1 text-caption text-ink hover:bg-paper-deep"
+                                className="nova-btn nova-btn-secondary nova-btn-sm"
                               >
                                 {editForm[c.id] ? '收起' : '更换凭据'}
                               </button>
                               {confirmDelete === c.id ? (
-                                <button type="button" onClick={() => void remove(c.id)} className="rounded-sm border border-danger px-2 py-1 text-caption text-danger-ink hover:bg-danger-soft">确认删除？</button>
+                                <button type="button" onClick={() => void remove(c.id)} className="nova-btn nova-btn-danger nova-btn-sm">确认删除？</button>
                               ) : (
-                                <button type="button" onClick={() => setConfirmDelete(c.id)} className="rounded-sm border border-line px-2 py-1 text-caption text-muted hover:bg-paper-deep">删除</button>
+                                <button type="button" onClick={() => setConfirmDelete(c.id)} className="nova-btn nova-btn-secondary nova-btn-sm text-muted">删除</button>
                               )}
                             </div>
                             {editForm[c.id] && (
@@ -269,10 +269,10 @@ export function MessagingView({ root }: { root: string }) {
                                     autoComplete={f.secret ? 'new-password' : 'off'}
                                     placeholder={`${f.label}（新值）`}
                                     onChange={e => setEditForm(m => ({ ...m, [c.id]: { ...(m[c.id] ?? EMPTY_CRED_DRAFT), [f.key]: e.target.value } }))}
-                                    className="w-52 rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
+                                    className="nova-input nova-input-sm w-52"
                                   />
                                 ))}
-                                <button type="button" onClick={() => void saveCreds(c.id)} disabled={busy} className="rounded-sm border border-accent px-2.5 py-1 text-small font-medium text-accent-ink hover:bg-accent-soft disabled:opacity-50">保存</button>
+                                <button type="button" onClick={() => void saveCreds(c.id)} disabled={busy} className="nova-btn nova-btn-primary nova-btn-sm">保存</button>
                                 <span className="text-caption text-faint">已存凭据不回显；必填项都填新值才会覆盖。</span>
                               </div>
                             )}
@@ -288,7 +288,7 @@ export function MessagingView({ root }: { root: string }) {
                               aria-label="通道名称"
                               placeholder="名字（可选，默认用渠道名）"
                               onChange={e => setNewForm(f => ({ ...f, name: e.target.value }))}
-                              className="w-40 rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
+                              className="nova-input nova-input-sm w-40"
                             />
                             {(kindSpec.fields ?? []).map(f => (
                               <input
@@ -299,10 +299,10 @@ export function MessagingView({ root }: { root: string }) {
                                 autoComplete={f.secret ? 'new-password' : 'off'}
                                 placeholder={f.placeholder}
                                 onChange={e => setNewForm(form => ({ ...form, [f.key]: e.target.value }))}
-                                className="w-52 rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
+                                className="nova-input nova-input-sm w-52"
                               />
                             ))}
-                            <button type="button" onClick={() => void saveNew(row.kind)} disabled={busy} className="rounded-sm border border-accent px-2.5 py-1 text-small font-medium text-accent-ink hover:bg-accent-soft disabled:opacity-50">保存并连接</button>
+                            <button type="button" onClick={() => void saveNew(row.kind)} disabled={busy} className="nova-btn nova-btn-primary nova-btn-sm">保存并连接</button>
                           </div>
                         </div>
                       )}
@@ -348,7 +348,7 @@ export function MessagingView({ root }: { root: string }) {
                 key={`${p.channel_id}:${p.peer}`}
                 type="button"
                 onClick={() => openSession(p)}
-                className="flex w-full items-center gap-2 border-b border-line p-3 text-left last:border-b-0 hover:bg-paper-deep"
+                className="nova-row flex w-full items-center gap-2 border-b border-line p-3 text-left last:border-b-0"
               >
                 <span className="flex-none rounded-sm bg-paper-deep px-1.5 py-0.5 text-caption text-faint">{ch?.name ?? p.channel_id}</span>
                 <span className="min-w-0 flex-1 truncate text-small text-ink">{p.title || '（会话不存在）'}</span>

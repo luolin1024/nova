@@ -62,7 +62,7 @@ export function DeleteDialog({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-sm border border-line px-3 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:text-ink"
+            className="nova-btn nova-btn-secondary"
           >
             取消
           </button>
@@ -70,7 +70,7 @@ export function DeleteDialog({
             type="button"
             autoFocus
             onClick={onConfirm}
-            className="rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+            className={`nova-btn ${permanent ? 'nova-btn-danger' : 'nova-btn-primary'}`}
           >
             {permanent ? (multi ? `永久删除 ${names.length} 项` : '永久删除') : multi ? `移入回收站 ${names.length} 项` : '移入回收站'}
           </button>

@@ -107,7 +107,7 @@ export function SharePanel({ root, path, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5"
+      className="nova-backdrop fixed inset-0 z-(--nova-z-modal) flex items-center justify-center p-5"
       onMouseDown={e => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -117,7 +117,7 @@ export function SharePanel({ root, path, onClose }: Props) {
         aria-modal="true"
         aria-labelledby="nova-share-title"
         onKeyDown={onKey}
-        className="nova-fade-in w-full max-w-90 rounded-lg border border-line bg-panel p-5 shadow-overlay"
+        className="nova-modal w-full max-w-90 p-5"
       >
         <h2 id="nova-share-title" className="text-title font-semibold text-ink">
           分享
@@ -143,7 +143,7 @@ export function SharePanel({ root, path, onClose }: Props) {
                 <button
                   type="button"
                   onClick={() => void copy()}
-                  className="flex-none rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse hover:bg-accent-hover"
+                  className="nova-btn nova-btn-primary flex-none"
                 >
                   {copied ? '已复制' : '复制'}
                 </button>
@@ -166,7 +166,7 @@ export function SharePanel({ root, path, onClose }: Props) {
                     setConfirmRevoke(false)
                     void revoke()
                   }}
-                  className={confirmRevoke ? 'ml-auto rounded-sm bg-danger px-3 py-1.5 text-small font-medium text-inverse' : 'rounded-sm border border-line bg-paper px-3 py-1.5 text-small text-muted hover:border-danger hover:text-danger'}
+                  className={confirmRevoke ? 'nova-btn nova-btn-danger ml-auto' : 'nova-btn nova-btn-secondary'}
                 >
                   {confirmRevoke ? '再点一次确认撤销' : '撤销分享'}
                 </button>
@@ -195,7 +195,7 @@ export function SharePanel({ root, path, onClose }: Props) {
                   type="button"
                   disabled={busy}
                   onClick={() => void create()}
-                  className="rounded-sm bg-accent-solid px-3.5 py-1.5 text-small font-medium text-inverse hover:bg-accent-hover disabled:opacity-45"
+                  className="nova-btn nova-btn-primary"
                 >
                   创建分享链接
                 </button>
@@ -209,7 +209,7 @@ export function SharePanel({ root, path, onClose }: Props) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-sm border border-line bg-paper px-3 py-1.5 text-small text-muted hover:border-accent hover:text-accent-ink"
+            className="nova-btn nova-btn-secondary"
           >
             关闭
             <span className="ml-1 text-caption text-faint">Esc</span>

@@ -3,6 +3,7 @@
 // 行内状态图标两模式通用（T-171）：running = 三点呼吸动画；unread = 完成后未读绿点，点开即熄。
 import type { CSSProperties } from 'react'
 import { cls, getState, refreshAiConversations, useStore, type AiConvRow } from '../lib/store'
+import { AgentIcon } from './AgentIcon'
 import { BrandMark } from './BrandMark'
 
 interface Props {
@@ -77,7 +78,7 @@ export function ConversationList({ rows, activeConversationId, style, className,
               <button
                 type="button"
                 onClick={() => void refreshAiConversations(getState().root)}
-                className="rounded-sm border border-line bg-panel px-2.5 py-1 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                className="nova-btn nova-btn-secondary nova-btn-sm"
               >
                 重试
               </button>
@@ -89,7 +90,7 @@ export function ConversationList({ rows, activeConversationId, style, className,
               <button
                 type="button"
                 onClick={onNew}
-                className="rounded-sm border border-line bg-panel px-2.5 py-1 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                className="nova-btn nova-btn-secondary nova-btn-sm"
               >
                 新建会话
               </button>
@@ -106,9 +107,7 @@ export function ConversationList({ rows, activeConversationId, style, className,
                   onClick={() => (r.id !== null ? onOpen(r.id) : onOpenLive(r.key!))}
                   className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left text-body text-ink"
                 >
-                  <svg className={cls('nova-icon nova-icon-sm flex-none', on ? 'text-accent' : 'text-faint')} viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-3.2 2.4A.5.5 0 0 1 4 13V4.5z" />
-                  </svg>
+                  <AgentIcon id={r.runtime} className={cls('nova-icon-sm flex-none', on ? 'text-accent' : 'text-faint')} />
                   <span className="min-w-0 flex-1 truncate">{r.title}</span>
                   <ConvRowStatus status={r.status} />
                 </button>

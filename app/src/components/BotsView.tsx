@@ -30,14 +30,10 @@ type Card =
   | { kind: 'edit'; name: string; soul: string; origin: string; hash: string }
   | { kind: 'delete'; name: string }
 
-const primaryButton =
-  'rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45'
-const ghostButton =
-  'rounded-sm border border-line bg-panel px-3 py-1.5 text-small font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45'
-const fieldClass =
-  'w-full rounded-sm border border-line bg-paper-deep px-2 py-1.5 text-body text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard placeholder:text-faint focus:border-accent disabled:opacity-50'
-const rowAction =
-  'flex-none rounded-xs px-1.5 py-1 text-caption text-faint transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover'
+const primaryButton = 'nova-btn nova-btn-primary'
+const ghostButton = 'nova-btn nova-btn-secondary'
+const fieldClass = 'nova-input w-full'
+const rowAction = 'nova-btn nova-btn-ghost nova-btn-sm flex-none text-faint'
 
 /** Bots 切换器（头部钮 + 管理卡）：选 Bot / 唤醒 / 新建、编辑（SOUL.md）、删除（两步确认） */
 export function BotsView({ root, bot, streaming, onSelect, onWake, onError }: Props) {
@@ -161,8 +157,8 @@ export function BotsView({ root, bot, streaming, onSelect, onWake, onError }: Pr
         }}
         title={bot ? `Bot：${bot}（点击切换 / 唤醒 / 新建）` : 'Bots：选一个 Bot 开始常驻会话，或新建'}
         className={cls(
-          'max-w-36 truncate rounded-sm border px-2 py-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-          bot ? 'border-accent/40 bg-accent-soft text-accent-ink' : 'border-line bg-paper text-muted hover:border-faint hover:text-ink',
+          'nova-btn nova-btn-sm max-w-36 truncate',
+          bot ? 'bg-accent-soft text-accent-ink' : 'nova-btn-secondary',
         )}
       >
         🤖 {bot ?? 'Bot'}
@@ -189,14 +185,14 @@ export function BotsView({ root, bot, streaming, onSelect, onWake, onError }: Pr
                     closeAll()
                   }}
                   className={cls(
-                    'w-full truncate rounded-md px-2.5 py-1.5 text-left text-small',
-                    bot === null ? 'bg-accent-soft font-medium text-accent-ink' : 'text-ink hover:bg-hover',
+                    'nova-row w-full truncate px-2.5 py-1.5 text-left text-small',
+                    bot === null ? 'bg-accent-soft font-medium text-accent-ink' : 'text-ink',
                   )}
                 >
                   普通对话
                 </button>
                 {bots.map(b => (
-                  <div key={b.name} className={cls('group flex items-center rounded-md', b.name === bot ? 'bg-accent-soft' : 'hover:bg-hover')}>
+                  <div key={b.name} className={cls('nova-row group flex items-center', b.name === bot ? 'bg-accent-soft' : undefined)}>
                     <button
                       type="button"
                       role="menuitemradio"
@@ -206,7 +202,7 @@ export function BotsView({ root, bot, streaming, onSelect, onWake, onError }: Pr
                         closeAll()
                       }}
                       className={cls(
-                        'min-w-0 flex-1 truncate rounded-md px-2.5 py-1.5 text-left text-small',
+                        'nova-row min-w-0 flex-1 truncate px-2.5 py-1.5 text-left text-small',
                         b.name === bot ? 'font-medium text-accent-ink' : 'text-ink',
                       )}
                     >

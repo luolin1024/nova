@@ -333,9 +333,9 @@ export function CommandPalette({ root, open, recent, metas, titleOf, tags, comma
       onMouseDown={e => {
         if (e.target === e.currentTarget) onClose()
       }}
-      className="nova-fade-in fixed inset-0 z-(--nova-z-palette) flex items-start justify-center bg-overlay px-5 pt-(--nova-offset-palette-top)"
+      className="nova-backdrop fixed inset-0 z-(--nova-z-palette) flex items-start justify-center px-5 pt-(--nova-offset-palette-top)"
     >
-      <div className="flex max-h-(--nova-size-palette-max) w-palette max-w-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-overlay">
+      <div className="nova-modal flex max-h-(--nova-size-palette-max) w-palette max-w-full flex-col overflow-hidden">
         {/* 输入区：全宽无边框输入行（Notion 式面板——弹窗即容器，内层不再包胶囊） */}
         <div className="flex flex-none items-center px-3 pb-1 pt-3">
           <div className="flex h-11 min-w-0 flex-1 items-center gap-2.5 pl-3.5 pr-2">
@@ -407,7 +407,7 @@ export function CommandPalette({ root, open, recent, metas, titleOf, tags, comma
                       onMouseDown={e => e.preventDefault()}
                       onClick={() => run(row, false)}
                       className={cls(
-                        'flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 text-left',
+                        'nova-row flex cursor-pointer items-center gap-3 px-2.5 py-1.5 text-left',
                         on ? 'bg-accent-soft' : undefined,
                       )}
                     >

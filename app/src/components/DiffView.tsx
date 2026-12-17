@@ -76,16 +76,16 @@ function NoteEditor({
             onCancel()
           }
         }}
-        className="w-full rounded-sm border border-line bg-paper px-2 py-1 text-small text-ink outline-none focus:border-accent"
+        className="nova-input nova-input-sm w-full"
       />
       <div className="mt-1.5 flex items-center gap-2">
         <p className="min-w-0 flex-1 text-caption text-faint">Enter 保存 · Esc 取消；批注只在本会话内反馈，不落盘</p>
         {!isNew && (
-          <button type="button" onClick={onDelete} className="flex-none rounded-sm px-2 py-0.5 text-caption text-muted hover:text-danger">
+          <button type="button" onClick={onDelete} className="nova-btn nova-btn-text nova-btn-sm flex-none hover:text-danger">
             删除批注
           </button>
         )}
-        <button type="button" onClick={save} className="flex-none rounded-sm bg-accent-solid px-2.5 py-0.5 text-caption font-medium text-inverse hover:bg-accent-hover">
+        <button type="button" onClick={save} className="nova-btn nova-btn-primary nova-btn-sm flex-none">
           保存
         </button>
       </div>
@@ -118,7 +118,7 @@ function ChangeBlock({
           aria-label="接受这一处"
           aria-pressed={accepted}
           onClick={() => onToggle(true)}
-          className="h-5 w-5 text-caption leading-none disabled:opacity-30"
+          className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm h-5 w-5"
         >
           ✓
         </button>
@@ -127,7 +127,7 @@ function ChangeBlock({
           aria-label="拒绝这一处"
           aria-pressed={!accepted}
           onClick={() => onToggle(false)}
-          className="h-5 w-5 text-caption leading-none"
+          className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm h-5 w-5"
         >
           ✕
         </button>
@@ -138,7 +138,7 @@ function ChangeBlock({
           aria-pressed={!!note}
           onClick={() => onAnnotate?.()}
           className={cls(
-            'h-5 w-5 text-caption leading-none',
+            'nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm h-5 w-5',
             note ? 'bg-accent-soft text-accent-ink' : 'text-faint opacity-0 transition-opacity duration-(--nova-duration-fast) group-hover/ch:opacity-100',
           )}
         >
@@ -219,9 +219,9 @@ export function DiffView({ title, before, after, mode, onDone, onPick, busy = fa
       onMouseDown={e => {
         if (e.target === e.currentTarget && !busy) onDone(null)
       }}
-      className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5"
+      className="nova-backdrop fixed inset-0 z-(--nova-z-modal) flex items-center justify-center p-5"
     >
-      <div className="nova-fade-in flex h-[min(80vh,720px)] w-full max-w-220 flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-overlay">
+      <div className="nova-modal flex h-[min(80vh,720px)] w-full max-w-220 flex-col overflow-hidden">
         <header className="flex h-12 flex-none items-center gap-3 border-b border-line-soft px-5">
           <h2 className="text-body-lg font-semibold text-ink">{title}</h2>
           <span className="text-caption text-faint tabular-nums">
@@ -238,7 +238,7 @@ export function DiffView({ title, before, after, mode, onDone, onPick, busy = fa
                   <button
                     type="button"
                     onClick={feedback}
-                    className="rounded-sm bg-accent-solid px-2.5 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+                    className="nova-btn nova-btn-primary nova-btn-sm"
                   >
                     反馈给 Agent
                   </button>
@@ -247,14 +247,14 @@ export function DiffView({ title, before, after, mode, onDone, onPick, busy = fa
               <button
                 type="button"
                 onClick={() => setAccepted(new Set(changes.map(c => c.index)))}
-                className="rounded-sm px-2 py-1 text-small text-muted hover:bg-hover hover:text-ink"
+                className="nova-btn nova-btn-ghost nova-btn-sm"
               >
                 全部接受
               </button>
               <button
                 type="button"
                 onClick={() => setAccepted(new Set())}
-                className="rounded-sm px-2 py-1 text-small text-muted hover:bg-hover hover:text-ink"
+                className="nova-btn nova-btn-ghost nova-btn-sm"
               >
                 全部拒绝
               </button>
@@ -329,12 +329,7 @@ export function DiffView({ title, before, after, mode, onDone, onPick, busy = fa
                   disabled={busy || !onPick}
                   aria-busy={busy}
                   onClick={() => onPick?.(choice)}
-                  className={cls(
-                    'rounded-sm px-3 py-1.5 text-body font-medium transition-colors duration-(--nova-duration-fast) ease-standard disabled:opacity-45',
-                    choice === 'remote'
-                      ? 'bg-accent-solid text-inverse hover:bg-accent-hover'
-                      : 'border border-line bg-paper text-ink hover:border-accent hover:text-accent-ink',
-                  )}
+                  className={cls('nova-btn text-body', choice === 'remote' ? 'nova-btn-primary' : 'nova-btn-secondary')}
                 >
                   {label}
                 </button>
@@ -343,7 +338,7 @@ export function DiffView({ title, before, after, mode, onDone, onPick, busy = fa
                 type="button"
                 disabled={busy}
                 onClick={() => onDone(null)}
-                className="rounded-sm border border-line bg-panel px-3.5 py-1.5 text-body font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45"
+                className="nova-btn nova-btn-secondary text-body"
               >
                 关闭
                 <span className="ml-1 text-caption text-faint">Esc</span>
@@ -354,7 +349,7 @@ export function DiffView({ title, before, after, mode, onDone, onPick, busy = fa
               <button
                 type="button"
                 onClick={() => onDone(null)}
-                className="rounded-sm border border-line bg-panel px-3.5 py-1.5 text-body font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                className="nova-btn nova-btn-secondary text-body"
               >
                 {mode === 'review' ? '取消' : '关闭'}
                 <span className="ml-1 text-caption text-faint">Esc</span>
@@ -364,7 +359,7 @@ export function DiffView({ title, before, after, mode, onDone, onPick, busy = fa
                   <button
                     type="button"
                     onClick={() => onDone(result())}
-                    className="rounded-sm bg-accent-solid px-3.5 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+                    className="nova-btn nova-btn-primary text-body"
                   >
                     应用
                     <span className="ml-1 text-caption text-inverse opacity-70">Ctrl+Enter</span>
@@ -374,7 +369,7 @@ export function DiffView({ title, before, after, mode, onDone, onPick, busy = fa
                 <button
                   type="button"
                   onClick={() => onDone(after)}
-                  className="rounded-sm bg-accent-solid px-3.5 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+                  className="nova-btn nova-btn-primary text-body"
                 >
                   恢复此版本
                 </button>

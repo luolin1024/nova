@@ -12,11 +12,11 @@ const GITHUB_URL = 'https://github.com/luolin1024/nova'
 interface Props {
   /** 宿主行布局微调（PRD §11.1：三键为专属盒内嵌单元，不再是 fixed 浮层） */
   className?: string
-  /** 面板开/收（图标 = 向右收起.svg，PRD §11.7）：四键盒的第一键 = 开/收整个右区（rightSlotOpen，与槽值正交）；仅在右槽存在的宿主传入（知识库模式），其余模式保持三键 */
+  /** 面板开/收（PRD §11.7）：四键盒的第一键 = 开/收整个右区（rightSlotOpen，与槽值正交）；仅在右槽存在的宿主传入（知识库模式），其余模式保持三键 */
   panel?: { on: boolean; onToggle(): void }
 }
 
-function WinButton({ label, danger, pressed, viewBox = '0 0 16 16', filled, disabled, onClick, children }: { label: string; danger?: boolean; pressed?: boolean; viewBox?: string; filled?: boolean; disabled?: boolean; onClick(): void; children: ReactNode }) {
+function WinButton({ label, danger, pressed, viewBox = '0 0 16 16', filled, disabled, chrome, onClick, children }: { label: string; danger?: boolean; pressed?: boolean; viewBox?: string; filled?: boolean; disabled?: boolean; /** 窗口三键（最小化 / 最大化 / 关闭）：专属视觉，不走按钮原语 */ chrome?: boolean; onClick(): void; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -25,10 +25,14 @@ function WinButton({ label, danger, pressed, viewBox = '0 0 16 16', filled, disa
       aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
-      className={cls(
-        'flex h-9 w-11 flex-none items-center justify-center text-muted transition-colors duration-(--nova-duration-fast) ease-standard disabled:opacity-45',
-        danger ? 'hover:bg-danger hover:text-inverse' : 'hover:bg-hover hover:text-ink',
-      )}
+      className={
+        chrome
+          ? cls(
+              'flex h-9 w-11 flex-none items-center justify-center text-muted transition-colors duration-(--nova-duration-fast) ease-standard disabled:opacity-45',
+              danger ? 'hover:bg-danger hover:text-inverse' : 'hover:bg-hover hover:text-ink',
+            )
+          : 'nova-btn nova-btn-ghost h-9 w-11'
+      }
     >
       <svg className="nova-icon" viewBox={viewBox} style={filled ? { fill: 'currentColor', stroke: 'none' } : undefined} aria-hidden="true">
         {children}
@@ -95,9 +99,10 @@ export function WindowChrome({ className, panel }: Props) {
     >
       <div className="pointer-events-auto flex items-stretch">
         {panel && (
-          <WinButton label="面板开/收" pressed={panel.on} onClick={panel.onToggle} viewBox="0 0 1024 1024" filled>
-            {/* 面板开/收图标 = 向右收起.svg（app/public，负责人供图）原样内联；fill 走 currentColor */}
-            <path d="M309.333333 917.333333h405.333334c110.933333 0 202.666667-91.733333 202.666666-202.666666v-405.333334C917.333333 198.4 825.6 106.666667 714.666667 106.666667h-405.333334C198.4 106.666667 106.666667 198.4 106.666667 309.333333v405.333334c0 110.933333 91.733333 202.666667 202.666666 202.666666z m405.333334-746.666666c76.8 0 138.666667 61.866667 138.666666 138.666666v405.333334c0 76.8-61.866667 138.666667-138.666666 138.666666H405.312V170.666667H714.666667zM341.312 170.666667v682.666666H309.333333C232.533333 853.333333 170.666667 791.466667 170.666667 714.666667v-405.333334C170.666667 232.533333 232.533333 170.666667 309.333333 170.666667h31.978667z m200.042667 178.026666a29.184 29.184 0 0 1 38.784 0l158.506666 145.493334 1.450667 1.450666a23.68 23.68 0 0 1-1.472 34.176l-158.464 145.493334-1.578667 1.322666a29.226667 29.226667 0 0 1-37.226666-1.344l-1.450667-1.429333a23.701333 23.701333 0 0 1 1.450667-34.176L680.448 512l-139.093333-127.68-1.450667-1.450667a23.701333 23.701333 0 0 1 1.450667-34.176z" />
+          <WinButton label="面板开/收" pressed={panel.on} onClick={panel.onToggle}>
+            <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+            <path d="M10 3v10" />
+            <path d="M10 3h3.5v10H10z" fill="currentColor" />
           </WinButton>
         )}
         {updateReady && (
@@ -120,10 +125,10 @@ export function WindowChrome({ className, panel }: Props) {
         {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} />}
         {!isMac && (
           <>
-            <WinButton label="最小化" onClick={() => void win.minimize()}>
+            <WinButton label="最小化" chrome onClick={() => void win.minimize()}>
               <path d="M3.5 8h9" />
             </WinButton>
-            <WinButton label={maximized ? '还原' : '最大化'} onClick={() => void win.toggleMaximize()}>
+            <WinButton label={maximized ? '还原' : '最大化'} chrome onClick={() => void win.toggleMaximize()}>
               {maximized ? (
                 <>
                   <rect x="3.5" y="5.5" width="7" height="7" rx="1" />
@@ -136,6 +141,7 @@ export function WindowChrome({ className, panel }: Props) {
             <WinButton
               label="关闭"
               danger
+              chrome
               onClick={() =>
                 // 落盘链自身抛错（close 被拒等）：回报 cancel 让壳复位待命，窗留在原地绝不半关
                 void requestWindowClose({ flush, closeSplit, close: () => win.close() }).catch(err => {

@@ -75,9 +75,9 @@ function ModeButton({
       aria-pressed={on}
       onClick={onClick}
       className={cls(
-        'flex h-9.5 flex-none items-center rounded-lg transition-colors duration-(--nova-duration-fast) ease-standard active:scale-95',
-        wide ? 'w-full justify-start gap-2.5 px-2.5' : 'w-9.5 justify-center',
-        on ? 'bg-accent-soft text-accent-ink' : 'text-muted hover:bg-line-soft hover:text-ink',
+        'nova-btn nova-btn-ghost h-9.5',
+        wide ? 'w-full justify-start gap-2.5 px-2.5' : 'w-9.5 justify-center px-0',
+        on && 'bg-accent-soft text-accent-ink',
       )}
     >
       {children}
@@ -123,8 +123,8 @@ export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSetti
           setWide(v => !v)
         }}
         className={cls(
-          'mb-1 flex h-9.5 flex-none items-center rounded-lg transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-line-soft active:scale-95',
-          wide ? 'w-full justify-start gap-2.5 px-2.5' : 'w-9.5 justify-center',
+          'nova-btn nova-btn-ghost mb-1 h-9.5',
+          wide ? 'w-full justify-start gap-2.5 px-2.5' : 'w-9.5 justify-center px-0',
         )}
       >
         {/* logo 换稿：logo-pc端.png（负责人供图，338×332 非正方 → w-auto 防变形） */}
@@ -146,10 +146,10 @@ export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSetti
         </ModeButton>
       )}
       <ModeButton wide={wide} on={activeTool === null} label="知识库" onClick={onKnowledge}>
-        {/* 知识库图标 = 知识库.svg（app/public，负责人供图）原样内联；fill 走 currentColor 适配深色/高亮态 */}
-        <svg className="nova-icon" viewBox="0 0 1024 1024" style={{ fill: 'currentColor', stroke: 'none' }} aria-hidden="true">
-          <path d="M739 173H607.6c-17 0-30.7 13.8-30.7 30.7v160.2c0 12.6 7.6 23.8 19.3 28.5 3.8 1.5 7.7 2.2 11.5 2.2 8.2 0 16.2-3.3 22.1-9.5l43-44.7c0.1-0.1 0.2-0.2 0.5-0.2s0.5 0.2 0.5 0.2l43 44.7c8.7 9.1 22 11.9 33.7 7.2 11.7-4.7 19.3-15.9 19.3-28.5V203.7c-0.1-16.9-13.9-30.7-30.8-30.7z m0.7 190.9c0 0.3 0 0.5-0.5 0.7-0.5 0.2-0.6 0.1-0.8-0.2l-43-44.7c-5.8-6-13.8-9.4-22.2-9.4-8.3 0-16.4 3.4-22.2 9.4l-43 44.7c-0.2 0.2-0.4 0.4-0.8 0.2-0.5-0.2-0.5-0.4-0.5-0.7V203.7c0-0.4 0.3-0.7 0.7-0.7H739c0.4 0 0.7 0.3 0.7 0.7v160.2z" />
-          <path d="M808.7 100H224.5c-24.8 0-45.1 20.2-45.1 45.1v719.7c0 24.8 20.2 45.1 45.1 45.1h157.2c3.9-0.1 10.6 0.1 17.2 0h409.9c24.8 0 45.1-20.2 45.1-45.1V145.1c-0.1-24.9-20.3-45.1-45.2-45.1zM209.4 864.8V145.1c0-8.3 6.8-15.1 15.1-15.1h150.8v749.8H224.5c-8.3 0-15.1-6.7-15.1-15z m614.4 0c0 8.3-6.8 15.1-15.1 15.1H405.2V130h403.5c8.3 0 15.1 6.8 15.1 15.1v719.7z" />
+        <svg className="nova-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M8 4.5c-.7-.6-1.7-.9-2.8-.9H2.6v8.2h2.6c1.1 0 2.1.3 2.8.9" />
+          <path d="M8 4.5c.7-.6 1.7-.9 2.8-.9h2.6v8.2h-2.6c-1.1 0-2.1.3-2.8.9" />
+          <path d="M8 4.5v8.2" />
         </svg>
       </ModeButton>
       <ModeButton wide={wide} on={activeTool === 'ai'} label="AI助手" onClick={() => onTool('ai')}>
@@ -164,10 +164,12 @@ export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSetti
         </svg>
       </ModeButton>
       <ModeButton wide={wide} on={activeTool === 'todos'} label="任务清单" onClick={() => onTool('todos')}>
-        {/* 任务清单图标 = TODO.svg（app/public）原样内联；fill 走 currentColor 适配深色/高亮态 */}
-        <svg className="nova-icon" viewBox="0 0 1024 1024" style={{ fill: 'currentColor', stroke: 'none' }} aria-hidden="true">
-          <path d="M413.866667 853.333333c-14.933333 0-32-6.4-44.8-17.066666L61.866667 533.333333c-12.8-10.666667-19.2-25.6-19.2-42.666666s6.4-32 19.2-42.666667l110.933333-108.8c23.466667-23.466667 64-23.466667 87.466667 0L567.466667 640c12.8 10.666667 19.2 27.733333 19.2 42.666667 0 17.066667-6.4 32-19.2 42.666666l-110.933334 108.8c-10.666667 12.8-27.733333 19.2-42.666666 19.2z m-198.4-490.666666c-4.266667 0-10.666667 2.133333-14.933334 6.4l-110.933333 108.8c-2.133333 4.266667-4.266667 8.533333-4.266667 12.8s2.133333 8.533333 6.4 12.8l309.333334 300.8c8.533333 8.533333 19.2 8.533333 27.733333 0l110.933333-108.8c4.266667-4.266667 6.4-8.533333 6.4-12.8 0-4.266667-2.133333-8.533333-6.4-12.8L230.4 369.066667c-4.266667-4.266667-8.533333-6.4-14.933333-6.4z" />
-          <path d="M413.866667 853.333333c-14.933333 0-32-6.4-44.8-17.066666l-110.933334-108.8c-12.8-10.666667-19.2-27.733333-19.2-42.666667 0-17.066667 6.4-32 19.2-42.666667L763.733333 145.066667c23.466667-23.466667 64-23.466667 87.466667 0l110.933333 108.8c12.8 10.666667 19.2 27.733333 19.2 42.666666s-6.4 32-19.2 42.666667L456.533333 836.266667c-10.666667 10.666667-27.733333 17.066667-42.666666 17.066666zM808.533333 170.666667c-4.266667 0-10.666667 2.133333-14.933333 6.4L288 669.866667c-4.266667 4.266667-6.4 8.533333-6.4 12.8 0 4.266667 2.133333 8.533333 6.4 12.8l110.933333 108.8c8.533333 8.533333 19.2 8.533333 27.733334 0l505.6-494.933334c4.266667-4.266667 6.4-8.533333 6.4-12.8s-2.133333-8.533333-6.4-12.8l-110.933334-108.8c-4.266667-2.133333-8.533333-4.266667-12.8-4.266666z" />
+        <svg className="nova-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" />
+          <path d="M2.5 11.5l1.3 1.3 2.7-2.7" />
+          <path d="M9 4.75h4.5" />
+          <path d="M9 8h4.5" />
+          <path d="M9 11.25h4.5" />
         </svg>
       </ModeButton>
       {/* 全局图谱（PRD §9.6）：统一标签页架构后 = 全局图谱标签（Ctrl+G 同通道开标签） */}
@@ -203,8 +205,9 @@ export function Ribbon({ activeTool, onTool, onKnowledge, contributions, onSetti
         {/* 📚 切换知识库（PRD §11.6）：⚙ 设置上方，任何模式常驻；点击弹库选择 ≤1s 切库 */}
         <VaultRailMenu wide={wide} open={vaultMenuOpen} onToggle={onVaultMenu} root={root} recent={recent} onOpenVault={onOpenVault} onPickVault={onPickVault} />
         <ModeButton wide={wide} label="设置（Ctrl+,）" text="设置" onClick={onSettings}>
-          <svg className="nova-icon" viewBox="0 0 1024 1024" style={{ fill: 'currentColor', stroke: 'none' }} aria-hidden="true">
-            <path d="M416.4 958h191.2V849.7c0-12.7 6.4-25.5 19.1-31.9 31.9-12.7 63.7-31.9 89.2-51 12.7-6.4 25.5-6.4 38.2 0l95.6 57.3 95.6-165.7-95.6-57.3C837 588.5 830.6 575.7 837 563c0-19.1 6.4-31.9 6.4-51s0-31.9-6.4-51c0-12.7 6.4-25.5 12.7-31.9l95.6-57.3-95.6-165.7-95.6 57.3c-12.7 6.4-25.5 6.4-38.2 0-25.5-19.1-57.3-38.2-89.2-51-12.7-12.7-19.1-25.5-19.1-38.2V66H416.4v108.3c0 12.7-6.4 25.5-19.1 31.9-31.9 12.7-63.7 31.9-89.2 51-12.7 6.4-25.5 6.4-38.2 0l-95.6-51-95.6 165.6 95.6 57.3c12.7 6.4 19.1 19.1 12.7 31.9 0 19.1-6.4 31.9-6.4 51s0 31.9 6.4 51c6.4 12.7 0 25.5-12.7 31.9l-95.6 57.3 95.6 165.7 95.6-57.3c12.7-6.4 25.5-6.4 38.2 0 25.5 19.1 57.3 38.2 89.2 51 12.7 6.4 19.1 19.1 19.1 31.9V958z m223 63.7H384.6c-19.1 0-31.9-12.7-31.9-31.9v-121c-25.5-12.7-51-25.5-70.1-38.2l-101.9 63.7c-12.7 6.4-31.9 6.4-44.6-12.7L8.6 658.6c-12.7-19.1-6.4-38.2 12.7-44.6l101.9-63.7v-76.5L21.4 410.1c-19.1-6.4-25.5-25.5-12.7-44.6l127.4-223c6.4-12.7 25.5-19.1 44.6-6.4l101.9 63.7c19.1-12.7 44.6-31.9 70.1-38.2V34.1c0-19.1 12.7-31.9 31.9-31.9h254.9c19.1 0 31.9 12.7 31.9 31.9v121.1c25.5 12.7 51 25.5 70.1 38.2l101.9-63.7c12.7-6.4 31.9-6.4 44.6 12.7l127.4 223c12.7 19.1 6.4 38.2-12.7 44.6l-101.9 63.7v76.5l101.9 63.7c12.7 6.4 19.1 25.5 12.7 44.6L888 881.5c-6.4 12.7-25.5 19.1-44.6 12.7l-101.9-63.7c-19.1 12.7-44.6 31.9-70.1 38.2v121.1c-0.1 19.2-12.8 31.9-32 31.9zM512 703.2c-108.3 0-191.2-82.8-191.2-191.2S403.7 320.8 512 320.8 703.2 403.7 703.2 512 620.3 703.2 512 703.2z m0-318.6c-70.1 0-127.4 57.3-127.4 127.4S441.9 639.4 512 639.4 639.4 582.1 639.4 512 582.1 384.6 512 384.6z" />
+          <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M6.96 3.11L7.1 1.56h1.8l.14 1.55 1.68.7 1.19-1 1.28 1.28-1 1.19.7 1.68 1.55.14v1.8l-1.55.14-.7 1.68 1 1.19-1.28 1.28-1.19-1-1.68.7-.14 1.55H7.1l-.14-1.55-1.68-.7-1.19 1-1.28-1.28 1-1.19-.7-1.68L1.56 8.9V7.1l1.55-.14.7-1.68-1-1.19 1.28-1.28 1.19 1z" />
+            <circle cx="8" cy="8" r="2" />
           </svg>
         </ModeButton>
       </div>
@@ -236,7 +239,7 @@ function VaultRailMenu({ wide, open, onToggle, root, recent, onOpenVault, onPick
       {open && (
         <>
           <div className="fixed inset-0" onClick={onToggle} />
-          <div role="menu" aria-label="知识库" className="nova-fade-in absolute bottom-0 left-full z-(--nova-z-popover) ml-1.5 max-h-72 w-56 overflow-y-auto rounded-lg border border-line bg-panel p-1.5 shadow-card">
+          <div role="menu" aria-label="知识库" className="nova-fade-in absolute bottom-0 left-full z-(--nova-z-popover) ml-1.5 max-h-72 w-56 overflow-y-auto rounded-lg bg-panel p-1.5 shadow-card">
             {recent.map(v => (
               <button
                 key={v}

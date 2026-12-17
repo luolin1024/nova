@@ -36,7 +36,7 @@ export function PropsBar({ info }: { info: NoteInfo }) {
       {props.map(([key, value]) => (
         <span
           key={key}
-          className="flex items-baseline gap-1.5 rounded-xs px-1 py-0.5 transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-hover"
+          className="nova-row flex items-baseline gap-1.5 px-1 py-0.5"
         >
           <span className="text-caption lowercase text-faint">{key}</span>
           <span className="text-caption text-muted">{humanizePropValue(key, value)}</span>

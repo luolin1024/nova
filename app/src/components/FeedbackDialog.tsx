@@ -43,7 +43,7 @@ export function FeedbackDialog({ onClose }: { onClose(): void }) {
             aria-label="关闭"
             title="关闭"
             onClick={onClose}
-            className="flex h-6 w-6 items-center justify-center rounded-xs text-muted hover:bg-line-soft hover:text-ink"
+            className="nova-btn nova-btn-ghost nova-btn-icon nova-btn-sm"
           >
             <svg className="nova-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />
@@ -59,7 +59,7 @@ export function FeedbackDialog({ onClose }: { onClose(): void }) {
           onChange={e => setDesc(e.target.value)}
           placeholder="遇到了什么问题，或想改进什么（必填）"
           spellCheck={false}
-          className="mt-3 w-full resize-y rounded-sm border border-line bg-panel px-2 py-1.5 text-body text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
+          className="nova-input mt-3 w-full resize-y"
         />
         {desc.length >= 1800 && (
           <p className="mt-1 text-caption text-faint" aria-live="polite">
@@ -76,7 +76,7 @@ export function FeedbackDialog({ onClose }: { onClose(): void }) {
             onChange={e => setName(e.target.value)}
             placeholder="怎么称呼（选填）"
             spellCheck={false}
-            className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2 py-1 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
+            className="nova-input nova-input-sm min-w-0 flex-1"
           />
           <input
             aria-label="联系邮箱（选填）"
@@ -85,7 +85,7 @@ export function FeedbackDialog({ onClose }: { onClose(): void }) {
             onChange={e => setEmail(e.target.value)}
             placeholder="联系邮箱（选填）"
             spellCheck={false}
-            className="min-w-0 flex-1 rounded-sm border border-line bg-panel px-2 py-1 text-small text-ink outline-none transition-colors duration-(--nova-duration-fast) ease-standard hover:border-faint placeholder:text-faint focus:border-accent"
+            className="nova-input nova-input-sm min-w-0 flex-1"
           />
         </div>
         <p className="mt-1 text-caption text-faint">选填——留下称呼和邮箱，我们才能回访你反馈的问题。不会随反馈带任何笔记内容、文件名或搜索词。</p>
@@ -95,7 +95,7 @@ export function FeedbackDialog({ onClose }: { onClose(): void }) {
           type="button"
           disabled={!ready}
           onClick={submit}
-          className="rounded-sm bg-accent-solid px-3 py-1 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-accent-solid"
+          className="nova-btn nova-btn-primary"
         >
           提交
         </button>

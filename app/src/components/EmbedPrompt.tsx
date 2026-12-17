@@ -50,12 +50,12 @@ export function EmbedPrompt() {
   const mb = 24
 
   return (
-    <div className="fixed inset-0 z-(--nova-z-modal) flex items-center justify-center bg-overlay p-5">
+    <div className="nova-backdrop fixed inset-0 z-(--nova-z-modal) flex items-center justify-center p-5">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="nova-embed-title"
-        className="nova-fade-in w-full max-w-90 rounded-lg border border-line bg-panel p-5 shadow-overlay"
+        className="nova-modal w-full max-w-90 p-5"
       >
         <h2 id="nova-embed-title" className="text-title font-semibold text-ink">
           启用语义检索
@@ -85,7 +85,7 @@ export function EmbedPrompt() {
             <button
               type="button"
               onClick={embedPromptDeclined}
-              className="rounded-sm border border-line bg-panel px-3 py-1.5 text-body font-medium text-ink transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+              className="nova-btn nova-btn-secondary"
             >
               {phase === 'error' ? '暂不下载' : '暂不，继续纯对话'}
             </button>
@@ -98,7 +98,7 @@ export function EmbedPrompt() {
                 setError(null)
                 void download()
               }}
-              className="rounded-sm bg-accent-solid px-3.5 py-1.5 text-body font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover"
+              className="nova-btn nova-btn-primary"
             >
               {phase === 'error' ? '重试下载' : `下载（约 ${mb} MB）`}
             </button>

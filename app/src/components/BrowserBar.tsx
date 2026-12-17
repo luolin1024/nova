@@ -130,7 +130,7 @@ export function BrowserBar({ state }: { state: WebTabState }) {
           aria-label="划线入库"
           title="划线入库（引用块+来源+锚点）"
           onClick={() => void importWebAnnotations()}
-          className="flex-none rounded-sm border border-line px-2.5 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-ghost nova-btn-sm flex-none"
         >
           划线入库
         </button>
@@ -148,7 +148,7 @@ export function BrowserBar({ state }: { state: WebTabState }) {
           aria-label="在系统浏览器打开"
           title="在系统浏览器打开"
           onClick={() => void backend.openExternal(state.url)}
-          className="flex-none rounded-sm border border-line px-2.5 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+          className="nova-btn nova-btn-ghost nova-btn-sm flex-none"
         >
           系统浏览器
         </button>
