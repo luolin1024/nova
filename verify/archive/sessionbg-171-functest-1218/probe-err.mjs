@@ -7,9 +7,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../')
 const APP = path.join(ROOT, 'app')
-const RUN = path.resolve(path.dirname(fileURLToPath(import.meta.url)))
+const RUN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../run-functest-t171-1218')
 const PORT = { vite: 14582, cdp: 9472, ai: 18773 }
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 fs.rmSync(`${RUN}/err-stage`, { recursive: true, force: true })
@@ -32,7 +32,12 @@ const ai = http.createServer((req, res) => {
   req.on('end', () => {
     if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ data: [{ id: 'mock-chat' }] })) }
     if (req.url.endsWith('/embeddings')) { const input = JSON.parse(body || '{}').input || ['']; res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ data: input.map((t, i) => ({ index: i, embedding: [1, 0] })) })) }
-    if (body.includes('触发错误')) { res.writeHead(500, { 'content-type': 'text/plain' }); return res.end('upstream connect error while reading response header') }
+    if (body.includes('触发错误')) {
+      // P2 复验场景：截断流（SSE 起了头、无 finish_reason 无 [DONE] 直接断）
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      chunk(res, { choices: [{ index: 0, delta: { content: '答到一半' } }] })
+      return setTimeout(() => res.end(), 400)
+    }
     const answer = body.includes('香蕉') ? LONG : SHORT
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     let i = 0
@@ -45,7 +50,7 @@ const ai = http.createServer((req, res) => {
   })
 })
 await new Promise(r => ai.listen(PORT.ai, '127.0.0.1', r))
-const vite = spawn('node', ['node_modules/vite/bin/vite.js', '--port', String(PORT.vite), '--strictPort'], { cwd: APP, stdio: 'ignore' })
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(PORT.vite), '--strictPort'], { cwd: APP, stdio: 'ignore' })
 let up = false
 for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://localhost:${PORT.vite}/`)).ok } catch {} ; if (!up) await sleep(500) }
 if (!up) process.exit(1)

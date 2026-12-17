@@ -10,9 +10,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../')
 const APP = path.join(ROOT, 'app')
-const RUN = path.resolve(path.dirname(fileURLToPath(import.meta.url)))
+const RUN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../run-functest-t171-1218')
 const SHOTS = `${RUN}/shots`
 const PORT = { vite: 14581, cdp: 9471, ai: 18772 }
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -60,10 +60,11 @@ const ai = http.createServer((req, res) => {
 await new Promise(r => ai.listen(PORT.ai, '127.0.0.1', r))
 console.log(`[mock-ai] :${PORT.ai}`)
 
-const vite = spawn('node', ['node_modules/vite/bin/vite.js', '--port', String(PORT.vite), '--strictPort'], { cwd: APP, stdio: 'ignore' })
+// vite 由外部（bash 后台任务）启动：node 子进程在本会话内 spawn 偶发 ENOENT（nvm4w junction），探针只附着
+const vite = { kill: () => {} }
 let viteUp = false
 for (let i = 0; i < 60 && !viteUp; i++) { try { viteUp = (await fetch(`http://localhost:${PORT.vite}/`)).ok } catch {} ; if (!viteUp) await sleep(500) }
-console.log(`[vite] :${PORT.vite} ${viteUp ? 'up' : 'DOWN'}`)
+console.log(`[vite] :${PORT.vite} ${viteUp ? 'up (external)' : 'DOWN'}`)
 if (!viteUp) process.exit(1)
 
 const require = createRequire(path.join(APP, 'package.json'))
