@@ -1,0 +1,21 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "750bb4ed071d72df9e73e0d4ba99c90729d25b1a",
+  "prompts": {
+    "5238988c068e82aa": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a28454-a21d-77ae-8ef1-c6d591e290a9",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 1,
+      "accepted_lines": 0,
+      "overriden_lines": 0
+    }
+  }
+}
