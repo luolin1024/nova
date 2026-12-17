@@ -1,0 +1,45 @@
+app/src-tauri/src/settings.rs
+  aad6ec39adea9daa 61-62,309
+app/src/App.tsx
+  aad6ec39adea9daa 26,81,525-528,1301,1305,1778
+app/src/components/AIPanel.tsx
+  aad6ec39adea9daa 6,17,88,96-98,1671,1682,1699-1701,1706,1708,1717-1718,1720,1723-1724,1728,1730,1737-1738
+app/src/components/ConversationList.tsx
+  aad6ec39adea9daa 1,3,9-10,16-17,31-48,68,95-96,98,101-102,108-109,111-127
+app/src/index.css
+  aad6ec39adea9daa 28,152-162
+app/src/lib/backend.ts
+  aad6ec39adea9daa 197-198,967
+app/src/lib/piRuntime.ts
+  aad6ec39adea9daa 119-123,153-165
+app/src/lib/store.test.ts
+  aad6ec39adea9daa 34-39,778-827
+app/src/lib/store.ts
+  aad6ec39adea9daa 263,2171-2173,2175-2176,2178-2243,2274
+app/src/styles/tokens.css
+  aad6ec39adea9daa 49,200
+TASKS.md
+  aad6ec39adea9daa 77
+verify/e2e/sessionbg-171.spec.ts
+  aad6ec39adea9daa 1-346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "32fe2ae86efc40eb6862a40c231cd58baa25a900",
+  "prompts": {
+    "aad6ec39adea9daa": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 594,
+      "total_deletions": 0,
+      "accepted_lines": 594,
+      "overriden_lines": 0
+    }
+  }
+}
