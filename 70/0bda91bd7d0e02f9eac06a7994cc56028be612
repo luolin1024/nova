@@ -1,12 +1,10 @@
+app/package.json
+  7c61a609ecdf8ebc 4
 app/src/components/SettingsDialog.tsx
   7c61a609ecdf8ebc 17,103-105,789,841
   2191457ee030e67b 35,46,348,396-397,655-671
   89b6b57176534ac6 74,791,813,816-823,849-856
   1ba47214580227c1 814-815,825
-desktop/package.json
-  7c61a609ecdf8ebc 4
-app/package.json
-  7c61a609ecdf8ebc 4
 app/src/lib/backend.ts
   7c61a609ecdf8ebc 21-22,24-26
   89e7804391c36236 131-133
@@ -17,6 +15,9 @@ app/src/lib/backend.ts
   8b24622e4a02dd4c 466-468
   110e0138ed8beeeb 618,620,644-645,649-650,652-660,668-669,672,1768,1771-1772,1777-1779,1781-1783,1785-1787,1789-1791,1793-1794,1796-1797,1799-1801,1803-1805,1807-1808,1810-1812,1814-1815,1817-1819,1821-1823,1825-1827
   c2336e41ac5aaa56 933-934,937,1475,1494
+  9f2994b17e5341be 23
+desktop/package.json
+  7c61a609ecdf8ebc 4
 desktop/src/main/index.ts
   89b6b57176534ac6 13,394-395,412
   09967b299d9d2402 245-249,300,302-303
@@ -38,6 +39,19 @@ desktop/src/main/index.ts
       "total_additions": 19,
       "total_deletions": 0,
       "accepted_lines": 18,
+      "overriden_lines": 0
+    },
+    "9f2994b17e5341be": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 0,
+      "accepted_lines": 1,
       "overriden_lines": 0
     }
   }
