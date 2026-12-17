@@ -1,0 +1,41 @@
+.github/workflows/release.yml
+  dd50228d41c0f5d8 134-140
+TASKS.md
+  dd50228d41c0f5d8 29
+verify/archive/uiuxt176-probe.spec.ts
+  dd50228d41c0f5d8 1-57
+verify/archive/uiuxt176-walk.spec.ts
+  dd50228d41c0f5d8 1-128
+verify/extract-exe-icon.ps1
+  dd50228d41c0f5d8 1-95
+verify/ico-frame-audit.mjs
+  dd50228d41c0f5d8 1-160
+verify/lnk-target.ps1
+  dd50228d41c0f5d8 1-18
+verify/pe-icon-audit.mjs
+  dd50228d41c0f5d8 1-225
+verify/screenshot-audit.ps1
+  dd50228d41c0f5d8 1-62
+verify/upscale.ps1
+  dd50228d41c0f5d8 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "c7c1401d8ff7c871b3c6cd71acc4d803281237de",
+  "prompts": {
+    "dd50228d41c0f5d8": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 772,
+      "total_deletions": 0,
+      "accepted_lines": 772,
+      "overriden_lines": 0
+    }
+  }
+}
