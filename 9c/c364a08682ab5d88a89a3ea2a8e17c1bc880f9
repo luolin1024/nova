@@ -1,0 +1,27 @@
+desktop/src/main/browser.ts
+  fac80e176cde40ed 231-233
+desktop/src/main/index.ts
+  fac80e176cde40ed 245-249,300,302-303
+TASKS.md
+  fac80e176cde40ed 76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "9cc364a08682ab5d88a89a3ea2a8e17c1bc880f9",
+  "prompts": {
+    "fac80e176cde40ed": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 12,
+      "total_deletions": 0,
+      "accepted_lines": 12,
+      "overriden_lines": 0
+    }
+  }
+}
