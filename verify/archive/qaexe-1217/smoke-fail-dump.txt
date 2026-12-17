@@ -1,0 +1,212 @@
+=== innerText n/a; stderr ===
+
+[32676:1217/101330.585:ERROR:third_party\crashpad\crashpad\util\win\registration_protocol_win.cc:136] TransactNamedPipe: 管道已结束。 (0x6D)
+
+DevTools listening on ws://127.0.0.1:9417/devtools/browser/d7a46e1a-0381-4a4b-a06b-baad2dc0090f
+[nova-core] starting
+Checking for update
+Error: Error: ENOENT: no such file or directory, open 'D:\Projects\2070\nova\desktop\out\main\dev-app-update.yml'
+
+=== vault tree ===
+electron-stderr.log
+home/
+  logs/
+    nova.2026-12-17.log
+  plugins/
+    webdav/
+      entry.js
+      manifest.json
+      style.css
+  settings.json
+  skills/
+    knowledge-link/
+      manifest.json
+      prompts/
+        main.md
+      SKILL.md
+    knowledge-organize/
+      manifest.json
+      prompts/
+        main.md
+      SKILL.md
+    knowledge-research/
+      manifest.json
+      prompts/
+        main.md
+      SKILL.md
+    knowledge-review/
+      manifest.json
+      prompts/
+        main.md
+      SKILL.md
+    knowledge-summary/
+      manifest.json
+      prompts/
+        main.md
+      SKILL.md
+    knowledge-writing/
+      manifest.json
+      prompts/
+        main.md
+      SKILL.md
+  skills-state.json
+userdata/
+  blob_storage/
+    6092dc8a-6a87-4eb4-a429-2de0422a2656/
+  Cache/
+    Cache_Data/
+      data_0
+      data_1
+      data_2
+      data_3
+      f_000001
+      index
+    No_Vary_Search/
+      journal.baj
+      snapshot.baf
+  Code Cache/
+    electron-preload/
+      2A159F4CA91A709ECFD2F2BC677F6BE8B94FD6ECEA6FFFD2307B3D0D1142A1EE-E0D908F9E25111C3FD20F81B848CAD8D0D57414D383E4DE60E12A33BB62EC3A4.cache
+    js/
+      index
+      index-dir/
+        the-real-index
+    wasm/
+      index
+      index-dir/
+        the-real-index
+  DawnGraphiteCache/
+    data_0
+    data_1
+    data_2
+    data_3
+    index
+  DawnWebGPUCache/
+    data_0
+    data_1
+    data_2
+    data_3
+    index
+  declarative_performance_observer.db
+  declarative_performance_observer.db-journal
+  DevToolsActivePort
+  Dictionaries/
+    en-US-10-2.bdic
+  DIPS
+  DIPS-wal
+  en-US-10-2.bdic
+  Extension State/
+    000003.log
+    CURRENT
+    LOCK
+    LOG
+    MANIFEST-000001
+  GPUCache/
+    data_0
+    data_1
+    data_2
+    data_3
+    index
+  GPUPersistentCache/
+    DawnGraphiteCache/
+      6HBNZ5R6YJKJQA6B32EFBXEWTP3CN6KQ/
+        cache.db
+        cache.db-wal
+        cache.journal
+  GrShaderCache/
+    data_0
+    data_1
+    data_2
+    data_3
+    f_000001
+    f_000002
+    f_000003
+    index
+  Local State
+  Local Storage/
+    leveldb/
+      000003.log
+      CURRENT
+      LOCK
+      LOG
+      MANIFEST-000001
+  Network/
+    Network Persistent State
+    NetworkDataMigrated
+    Trust Tokens
+    Trust Tokens-journal
+  Partitions/
+    web/
+      blob_storage/
+        b32d7b76-83ec-4018-b950-63e699dedd58/
+      Cache/
+        Cache_Data/
+          data_0
+          data_1
+          data_2
+          data_3
+          f_000001
+          index
+        No_Vary_Search/
+          journal.baj
+          snapshot.baf
+      Code Cache/
+        js/
+          index
+          index-dir/
+            the-real-index
+        wasm/
+          index
+          index-dir/
+            the-real-index
+      declarative_performance_observer.db
+      declarative_performance_observer.db-journal
+      Extension State/
+        000003.log
+        CURRENT
+        LOCK
+        LOG
+        MANIFEST-000001
+      Local Storage/
+        leveldb/
+          000003.log
+          CURRENT
+          LOCK
+          LOG
+          MANIFEST-000001
+      Network/
+        Network Persistent State
+        NetworkDataMigrated
+        Trust Tokens
+        Trust Tokens-journal
+      Preferences
+      Shared Dictionary/
+        cache/
+          index
+          index-dir/
+            the-real-index
+        db
+        db-journal
+  Preferences
+  ShaderCache/
+    data_0
+    data_1
+    data_2
+    data_3
+    index
+  Shared Dictionary/
+    cache/
+      index
+      index-dir/
+        the-real-index
+    db
+    db-journal
+vault/
+  .nova/
+    index.db
+    index.db.bak
+    scan-snapshot.jsonl
+  pages/
+    主页.md
+  projects/
+    旧项目.md
