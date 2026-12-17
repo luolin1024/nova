@@ -1,0 +1,49 @@
+app/src-tauri/src/settings.rs
+  89b6b57176534ac6 121-123,332,1007-1017
+app/src/App.tsx
+  89b6b57176534ac6 15,29,622-625,627-630,632-643,646-655
+app/src/components/SettingsDialog.tsx
+  89b6b57176534ac6 74,788,810-820,846-853
+app/src/lib/backend.ts
+  89b6b57176534ac6 235-236,1295-1299,2568-2581
+app/src/lib/generated/AppSettings.ts
+  89b6b57176534ac6 27-30,162-166
+app/src/lib/store.ts
+  89b6b57176534ac6 14,220-221,335,1897-1905
+desktop/scripts/vendor.mjs
+  89b6b57176534ac6 6,38-44
+desktop/src/main/index.ts
+  89b6b57176534ac6 13,389-390,407
+desktop/src/main/native.ts
+  89b6b57176534ac6 6,19,65-67
+desktop/src/main/updater.ts
+  89b6b57176534ac6 3,66-72,74,106,114-228
+desktop/src/main/updateSource.test.ts
+  89b6b57176534ac6 9,35-51
+desktop/src/main/updateSource.ts
+  89b6b57176534ac6 54-64
+TASKS.md
+  89b6b57176534ac6 74
+verify/e2e/t169-autoupdate.spec.ts
+  89b6b57176534ac6 1-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "b067c4dd1cddb7595137f8b75c2b633a012438b2",
+  "prompts": {
+    "89b6b57176534ac6": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27df3-47cf-73bb-935e-16021bbe99c4",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 496,
+      "total_deletions": 0,
+      "accepted_lines": 496,
+      "overriden_lines": 0
+    }
+  }
+}
