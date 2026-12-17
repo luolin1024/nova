@@ -456,8 +456,24 @@ pub fn conversation_list(conn: &Connection, vault_root: &str) -> Res<Vec<Convers
     rows.collect::<rusqlite::Result<_>>().map_err(str_err)
 }
 
-/// 会话里的消息，按先后；引用对照现在的切片标出过期的
+/// 会话里的消息，按先后；引用对照现在的切片标出过期的。装载入口两道守卫（T-158）：
+/// ①验收专用故障注入钩子 `NOVA_INJECT_CONV_LOAD_FAIL=<会话id>`——装载该会话即报错，供 e2e 真机
+/// 注入复现装载失败（T-145 错误卡验收）；未设 env 或 id 不匹配都直通，生产路径零变化。
+/// ②会话不存在显式报错——此前删行后静默返回空数组，界面把「会话没了」呈现成空会话（失败不可见）；
+/// 改报错后由 T-145 错误卡承接，可见可重试。存在的会话零消息仍是合法空历史。
 pub fn conversation_history(conn: &Connection, id: i64) -> Res<Vec<ChatRecord>> {
+    if let Some(target) = std::env::var_os("NOVA_INJECT_CONV_LOAD_FAIL") {
+        if target.to_string_lossy().trim() == id.to_string() {
+            return Err("故障注入：会话装载失败（NOVA_INJECT_CONV_LOAD_FAIL）".into());
+        }
+    }
+    let hit = conn
+        .query_row("SELECT 1 FROM ai_conversations WHERE id = ?1", [id], |_| Ok(()))
+        .optional()
+        .map_err(str_err)?;
+    if hit.is_none() {
+        return Err("会话不存在或已被删除".into());
+    }
     let mut stmt = conn
         .prepare("SELECT id, role, content, cites, steps, created_at FROM ai_messages WHERE conversation_id = ?1 ORDER BY id")
         .map_err(str_err)?;
@@ -2100,6 +2116,38 @@ mod tests {
         conversation_remove(&conn, a).unwrap();
         assert!(conversation_list(&conn, "/v").unwrap().iter().all(|c| c.id != a));
         assert_eq!(conn.query_row("SELECT COUNT(*) FROM ai_messages WHERE conversation_id = ?1", [a], |r| r.get::<_, i64>(0)).unwrap(), 0, "消息随会话删除");
+    }
+
+    /// T-158：装载入口两道守卫——注入钩子 env 门控（无 env/非目标 id 直通 = 生产零影响，命中即报错）、
+    /// 会话不存在显式报错（此前静默空数组）。env 指向固定大 id 424242 且目标行显式建，
+    /// 与并行测试的自动 rowid（个位数）永不撞车，env 设置不外溢干扰他人
+    #[test]
+    fn conversation_load_injection_hook_and_missing_conversation_error() {
+        let conn = mem();
+        let a = conversation_new(&conn, "/v", "甲", None).unwrap();
+        conversation_append(&conn, a, "user", "问", "[]", "[]").unwrap();
+
+        // 无 env：路径零变化
+        unsafe { std::env::remove_var("NOVA_INJECT_CONV_LOAD_FAIL") };
+        assert_eq!(conversation_history(&conn, a).unwrap().len(), 1);
+        // env 指向别的会话：不拦截本会话
+        unsafe { std::env::set_var("NOVA_INJECT_CONV_LOAD_FAIL", "424242") };
+        assert_eq!(conversation_history(&conn, a).unwrap().len(), 1);
+        // env 指向的会话：装载即注入失败
+        conn.execute(
+            "INSERT INTO ai_conversations (id, vault_root, title, created_at, updated_at) VALUES (424242, '/v', '注入目标', 1, 1)",
+            [],
+        )
+        .unwrap();
+        let err = conversation_history(&conn, 424242).unwrap_err();
+        assert!(err.contains("NOVA_INJECT_CONV_LOAD_FAIL"), "{err}");
+        unsafe { std::env::remove_var("NOVA_INJECT_CONV_LOAD_FAIL") };
+
+        // ②：不存在的会话显式报错（不落注入钩子：env 已撤）；存在的空会话仍是合法空历史
+        let err = conversation_history(&conn, 99999).unwrap_err();
+        assert!(err.contains("会话不存在"), "{err}");
+        let empty = conversation_new(&conn, "/v", "空会话", None).unwrap();
+        assert!(conversation_history(&conn, empty).unwrap().is_empty());
     }
 
     /// /fork（ChatReview PRD §3）：克隆会话连消息、引用与步骤一起复制，原会话保留；标题带 Fork 标记
