@@ -1,0 +1,27 @@
+TASKS.md
+  a41794ba92acbee7 70
+verify/archive/qaexe-1217/smoke-fail-dump.txt
+  a41794ba92acbee7 1-212
+verify/archive/qaexe-1217/smoke.mjs
+  a41794ba92acbee7 1-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "6a77e08136aaf8bc39983af8d8a9c504bcb147ed",
+  "prompts": {
+    "a41794ba92acbee7": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 356,
+      "total_deletions": 0,
+      "accepted_lines": 356,
+      "overriden_lines": 0
+    }
+  }
+}
