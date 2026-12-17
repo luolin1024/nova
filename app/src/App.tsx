@@ -1026,10 +1026,13 @@ function Shell() {
   )
   /** 最近打开：各标签的历史按时间铺开，新的在前 */
   const recent = useMemo(() => [...new Set(s.tabs.flatMap(t => t.history.slice(0, t.index + 1)).reverse())], [s.tabs])
-  /** 打开命令面板；seed 非空时播种查询（Ctrl+Shift+P 的 `>` = 只看命令） */
+  /** 打开命令面板；seed 非空时播种查询（Ctrl+Shift+P 的 `>` = 只看命令）；nonce 每次 +1，
+   * 面板已开再触发也重播种（T-157：相同 seed 不引发表内重播种，得靠 nonce 表达「再次触发」） */
   const [paletteSeed, setPaletteSeed] = useState('')
+  const [paletteNonce, setPaletteNonce] = useState(0)
   const openPalette = (seed = '') => {
     setPaletteSeed(seed)
+    setPaletteNonce(n => n + 1)
     if (!s.paletteOpen) toggle('paletteOpen')
   }
 
@@ -1955,6 +1958,7 @@ function Shell() {
         root={root}
         open={s.paletteOpen}
         initialQuery={paletteSeed}
+        seedNonce={paletteNonce}
         recent={recent}
         metas={s.metas}
         titleOf={titleOf}

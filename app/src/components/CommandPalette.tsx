@@ -5,6 +5,7 @@ import { loadSearchHistory, pushSearchHistory, saveSearchHistory } from '../lib/
 import { filterByConditions, hasConditions, inMtimeRange, parseQuery, queryTokens, tokenSpans } from '../lib/searchQuery'
 import { createSemanticGate, semanticReady, type SemanticGate } from '../lib/semantic'
 import { cls } from '../lib/store'
+import { seedDue } from './paletteSeed'
 
 /** 面板里可执行的一条命令，由 App 提供 */
 export interface PaletteCommand {
@@ -36,6 +37,8 @@ interface Props {
   onSemantic?: (query: string) => Promise<ChunkHit[]>
   /** 打开时播种的查询（Ctrl+Shift+P 以 `>` 打开，只看命令）；缺省为空 */
   initialQuery?: string
+  /** 播种序号：App 每次触发热键都 +1（T-157 面板已开再触发也要重播种，相同 seed 不引发重渲染差异） */
+  seedNonce?: number
 }
 
 type Row =
@@ -91,7 +94,7 @@ function markTokens(text: string, tokens: string[]): ReactNode {
  * `[[` 只看笔记、`#` 只看标签、`?` 看帮助；`tag:` / `path:` 过滤笔记（C8③），搜索历史置顶可 ↑↓ 选（C8①）。
  * ↑↓ 跨组连续选择，Enter 执行，Ctrl/Cmd+Enter 新标签打开笔记。
  */
-export function CommandPalette({ root, open, recent, metas, titleOf, tags, commands, onClose, onOpen, onTag, onCreate, onSemantic, initialQuery = '' }: Props) {
+export function CommandPalette({ root, open, recent, metas, titleOf, tags, commands, onClose, onOpen, onTag, onCreate, onSemantic, initialQuery = '', seedNonce = 0 }: Props) {
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ text: string; hits: SearchHit[] }>({ text: '', hits: [] })
   const [semantic, setSemantic] = useState<{ text: string; hits: ChunkHit[] }>({ text: '', hits: [] })
@@ -107,10 +110,13 @@ export function CommandPalette({ root, open, recent, metas, titleOf, tags, comma
   gateRef.current ??= createSemanticGate()
 
   // 打开的那一刻换上播种的查询、清掉上次的输入（渲染期调整）：不等 effect，面板一露面就是新查询，
-  // 紧接着的按键不会接在上次的词后面。Ctrl+Shift+P 以 `>` 播种进来，直接只看命令
+  // 紧接着的按键不会接在上次的词后面。Ctrl+Shift+P 以 `>` 播种进来，直接只看命令；
+  // 已开着再触发热键（nonce 变，T-157）同样重播种——输入重置到该模式前缀，面板保持开启
   const [wasOpen, setWasOpen] = useState(false)
-  if (open && !wasOpen) {
+  const [wasNonce, setWasNonce] = useState(0)
+  if (seedDue(open, wasOpen, seedNonce, wasNonce)) {
     setWasOpen(true)
+    setWasNonce(seedNonce)
     setQuery(initialQuery)
     setHits({ text: '', hits: [] })
     setSemantic({ text: '', hits: [] })
