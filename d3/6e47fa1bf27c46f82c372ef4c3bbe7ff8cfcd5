@@ -1,0 +1,27 @@
+TASKS.md
+  f0a21e2d96e5b136 74
+verify/archive/pkg-w8-1218/smoke-pkg.mjs
+  f0a21e2d96e5b136 1-245
+verify/archive/pkg-w8-1218/smoke-qa.mjs
+  f0a21e2d96e5b136 1-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "d36e47fa1bf27c46f82c372ef4c3bbe7ff8cfcd5",
+  "prompts": {
+    "f0a21e2d96e5b136": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a28297-f117-745e-b486-b39c7efcd2e1",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 365,
+      "total_deletions": 0,
+      "accepted_lines": 365,
+      "overriden_lines": 0
+    }
+  }
+}
