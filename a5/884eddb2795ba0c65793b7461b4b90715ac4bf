@@ -1,0 +1,29 @@
+app/src-tauri/src/ai/mod.rs
+  2ff52662acc3c436 459-463,2121-2152
+TASKS.md
+  2ff52662acc3c436 73
+verify/archive/inject-w8-probe-1217.mjs
+  2ff52662acc3c436 1-58
+verify/e2e/w8-inject.spec.ts
+  2ff52662acc3c436 1-201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "a5884eddb2795ba0c65793b7461b4b90715ac4bf",
+  "prompts": {
+    "2ff52662acc3c436": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 297,
+      "total_deletions": 0,
+      "accepted_lines": 297,
+      "overriden_lines": 0
+    }
+  }
+}
