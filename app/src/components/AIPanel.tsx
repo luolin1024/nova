@@ -1283,6 +1283,10 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
   const needsModelSetup = !configured && resolvedRuntime === PI_SDK
   const newChat = () => {
     presentConversation(null)
+    // 新对话即清当前失败卡（T-179 后续）：报错的会话维度保留只服务「切走再切回」重试语义（T-145），
+    // 空白纸不该背着上一场的报错——空句柄去重复用同一记录时 error 会跟着走，这里显式清掉。
+    // 新建了新记录时 setError 对旧键写空无害，新记录本身无错。
+    setError(null)
     focusComposer() // T-145：新对话给可见响应——焦点进输入框（空句柄去重后原地呈现，光标即变化）
   }
   // W1 Research 派生态：同库同时至多 1 条进行中（单实例在 Rust 也校验）；两源 Key 全空 = 入口置灰
