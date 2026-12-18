@@ -1,15 +1,19 @@
+app/package.json
+  2dcd7580d1506d87 4
 app/src/components/SettingsDialog.tsx
   2dcd7580d1506d87 201-202,211
-TASKS.md
-  2dcd7580d1506d87 100
-desktop/src/main/updateSource.ts
-  2dcd7580d1506d87 12-15,19,37-38,40,42-51
+app/src/lib/backend.ts
+  ab7d5562041a8b24 1302-1303
 desktop/package.json
-  2dcd7580d1506d87 4
-app/package.json
   2dcd7580d1506d87 4
 desktop/src/main/updateSource.test.ts
   2dcd7580d1506d87 9-45
+desktop/src/main/updateSource.ts
+  2dcd7580d1506d87 12-15,19,37-38,40,42-51
+docs/release-notes/v0.1.7.md
+  ab7d5562041a8b24 1-15
+TASKS.md
+  2dcd7580d1506d87 100
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -28,6 +32,19 @@ desktop/src/main/updateSource.test.ts
       "total_deletions": 12,
       "accepted_lines": 25773,
       "overriden_lines": 14
+    },
+    "ab7d5562041a8b24": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 17,
+      "total_deletions": 0,
+      "accepted_lines": 17,
+      "overriden_lines": 0
     }
   }
 }
