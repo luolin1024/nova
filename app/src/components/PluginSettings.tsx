@@ -33,7 +33,7 @@ function MarketList() {
           type="button"
           disabled={busy}
           onClick={() => void refresh()}
-          className="rounded-sm border border-line bg-paper px-2.5 py-1 text-label text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45"
+          className="nova-btn nova-btn-secondary"
         >
           {entries === null ? '拉取索引' : '刷新'}
         </button>
@@ -54,7 +54,7 @@ function MarketList() {
             <button
               type="button"
               onClick={() => void backend.pluginOpenRepo(m.repo).catch(e => toast(e instanceof Error ? e.message : String(e)))}
-              className="flex-none rounded-sm border border-line bg-paper px-2 py-1 text-caption text-muted hover:border-accent hover:text-accent-ink"
+              className="nova-btn nova-btn-sm nova-btn-secondary flex-none"
             >
               在 GitHub 查看
             </button>
@@ -185,7 +185,7 @@ export function PluginSettings() {
                 <button
                   type="button"
                   onClick={() => openPluginPanel(p.id)}
-                  className="flex-none rounded-sm border border-line bg-paper px-2 py-0.5 text-caption text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink"
+                  className="nova-btn nova-btn-sm nova-btn-secondary flex-none"
                 >
                   配置
                 </button>
@@ -238,7 +238,7 @@ export function PluginSettings() {
             type="button"
             disabled={busy}
             onClick={() => void install(false)}
-            className="rounded-sm border border-line bg-paper px-2.5 py-1 text-label text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45"
+            className="nova-btn nova-btn-secondary"
           >
             从文件夹安装
           </button>
@@ -246,7 +246,7 @@ export function PluginSettings() {
             type="button"
             disabled={busy}
             onClick={() => void install(true)}
-            className="rounded-sm border border-line bg-paper px-2.5 py-1 text-label text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45"
+            className="nova-btn nova-btn-secondary"
           >
             从 zip 安装
           </button>
@@ -304,7 +304,7 @@ export function PluginSettings() {
                   <button
                     type="button"
                     onClick={() => openPluginPanel(p.id)}
-                    className="flex-none rounded-sm border border-line bg-paper px-2 py-1 text-caption text-muted hover:border-accent hover:text-accent-ink"
+                    className="nova-btn nova-btn-sm nova-btn-secondary flex-none"
                   >
                     打开面板
                   </button>
@@ -314,10 +314,8 @@ export function PluginSettings() {
                     type="button"
                     onClick={() => void remove(p.id)}
                     className={cls(
-                      'flex-none rounded-sm border px-2 py-1 text-caption transition-colors duration-(--nova-duration-fast) ease-standard',
-                      confirmRemove === p.id
-                        ? 'border-danger font-medium text-danger'
-                        : 'border-line bg-paper text-muted hover:border-accent hover:text-accent-ink',
+                      'nova-btn nova-btn-sm nova-btn-secondary flex-none border',
+                      confirmRemove === p.id ? 'border-danger font-medium text-danger' : '',
                     )}
                   >
                     {confirmRemove === p.id ? '再点一次确认卸载（清除数据）' : '卸载'}

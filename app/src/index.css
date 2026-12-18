@@ -149,7 +149,12 @@ select:focus-visible,
 /* ==========================================================================
    组件原语（UIUX 规范 §3–§5）：全应用控件只走这些类，不在组件里散落长 className。
    统一原则：常态无灰边框（靠底色区分），聚焦才给环；所有反馈 150–250ms。
-   【必须包在 @layer components 里】Tailwind v4 层序为 theme / base / components / utilities：
+   【必须包在 /* 原生复选框勾选色接墨色 token（T-177 P2-4）：浏览器默认蓝与体系冲突 */
+input[type='checkbox'] {
+  accent-color: var(--nova-color-accent-default);
+}
+
+@layer components 里】Tailwind v4 层序为 theme / base / components / utilities：
    无层规则优先级高于一切层，会压掉组件上用工具类写的 flex-1 / w-28 / text-accent-ink 等条件类。
    放进 components 层后 utilities 仍可正常覆盖，「原语基类 + 工具类微调」才成立。
    ========================================================================== */

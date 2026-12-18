@@ -1159,8 +1159,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       el?.scrollIntoView({ block: 'center' })
       // 闪烁指示走 Web Animations API：挂在元素上的临时 class 会被 PM 的 DOMObserver 当外来
       // 变更重绘抹掉（class 加了即刻消失，真机实测），动画不碰 DOM 属性，PM 不动它
-      if (el?.animate) {
-        const color = getComputedStyle(document.documentElement).getPropertyValue('--nova-color-editor-selection').trim() || '#4c66c9'
+      const color = getComputedStyle(document.documentElement).getPropertyValue('--nova-color-editor-selection').trim()
+      if (el?.animate && color) {
         const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         el.animate([{ backgroundColor: color }, { backgroundColor: 'transparent' }], { duration: reduce ? 1 : 1200, easing: 'ease-out' })
       }
@@ -1181,8 +1181,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       const el = (dom?.firstElementChild as HTMLElement | null) ?? dom
       if (!el) return
       el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      if (el.animate) {
-        const color = getComputedStyle(document.documentElement).getPropertyValue('--nova-color-editor-selection').trim() || '#4c66c9'
+      const color = getComputedStyle(document.documentElement).getPropertyValue('--nova-color-editor-selection').trim()
+      if (el.animate && color) {
         const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         el.animate([{ backgroundColor: color }, { backgroundColor: 'transparent' }], { duration: reduce ? 1 : 1200, easing: 'ease-out' })
       }
@@ -1207,8 +1207,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       const dom = view.domAtPos(found.from)
       const el = (dom.node instanceof Element ? dom.node : dom.node.parentElement) as HTMLElement | null
       el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      if (el?.animate) {
-        const color = getComputedStyle(document.documentElement).getPropertyValue('--nova-color-editor-selection').trim() || '#4c66c9'
+      const color = getComputedStyle(document.documentElement).getPropertyValue('--nova-color-editor-selection').trim()
+      if (el?.animate && color) {
         const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         el.animate([{ backgroundColor: color }, { backgroundColor: 'transparent' }], { duration: reduce ? 1 : 1200, easing: 'ease-out' })
       }

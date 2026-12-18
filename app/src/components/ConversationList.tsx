@@ -104,7 +104,7 @@ export function ConversationList({ rows, activeConversationId, activeSessionKey,
             // 否则「＋新对话」后列表无任何激活高亮，观感即「点了没反应」
             const on = r.id !== null ? r.id === activeConversationId : r.key === activeSessionKey
             return (
-              <div key={r.id !== null ? `c${r.id}` : `k${r.key}`} className={cls('group flex items-center rounded-md', on ? 'bg-accent-soft' : 'hover:bg-hover')}>
+              <div key={r.id !== null ? `c${r.id}` : `k${r.key}`} className={cls('group flex items-center rounded-md', on ? 'bg-accent-soft-2' : 'hover:bg-hover')}>
                 <button
                   type="button"
                   title={r.title}

@@ -796,9 +796,10 @@ export function AutomationView({ root }: Props) {
         {!root ? null : workflows === null ? (
           <p className="text-small text-faint">加载中…</p>
         ) : cardTasks.length === 0 ? (
-          <p className="text-small text-faint">
-            还没有自动化任务。点「新建任务」，写下要做什么、多久跑一次，智能体会把成果写成 自动化/&lt;任务名&gt;/&lt;日期&gt;.md。
-          </p>
+          <div className="py-10 text-center">
+            <p className="text-body text-muted">当前知识库还没有自动化任务</p>
+            <p className="mt-1.5 text-small text-faint">点「新建任务」，写下要做什么、多久跑一次，智能体会把成果写成 自动化/&lt;任务名&gt;/&lt;日期&gt;.md</p>
+          </div>
         ) : (
           <ul className="flex flex-col gap-1.5">
             {cardTasks.map(w => {

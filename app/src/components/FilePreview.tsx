@@ -52,7 +52,7 @@ export default function FilePreview({
             setInserting(true)
             void Promise.resolve(onInsertLink()).finally(() => setInserting(false))
           }}
-          className="flex-none rounded-sm border border-line bg-panel px-2.5 py-1 text-small text-muted transition-colors duration-(--nova-duration-fast) ease-standard hover:border-accent hover:text-accent-ink disabled:opacity-45"
+          className="nova-btn nova-btn-sm nova-btn-secondary flex-none"
         >
           插入相对路径链接
         </button>

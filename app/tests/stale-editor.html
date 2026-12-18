@@ -51,7 +51,7 @@
         Object.keys(disk).map((path) => ({ path, title: path[0].toUpperCase(), size: disk[path].length, mtime: 1, created_at: 1, updated_at: 1 }))
       const DEFAULTS = {
         recent_vaults: [], last_vault: null, mode: 'vault', theme: 'light', journal_folder: 'journal', pages_folder: 'pages',
-        last_doc: {}, sidebar_width: 272, panel_width: 304,
+        last_doc: {}, sidebar_width: 272, panel_width: 304, favorites: {},
       }
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const saves = []

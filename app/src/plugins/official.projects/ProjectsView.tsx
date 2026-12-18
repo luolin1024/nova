@@ -211,7 +211,10 @@ export function ProjectsView({ root, metas, activeDoc, onOpenDoc }: Props) {
         setOpenPath(path)
       }} />
       {(projects ?? []).length === 0 ? (
-        <p className="mt-6 text-small text-faint">还没有项目。把要推进的事建成一张项目卡，任务就是它正文里的勾选行。</p>
+        <div className="mt-6 text-center">
+          <p className="text-body text-muted">还没有项目</p>
+          <p className="mt-1.5 text-small text-faint">把要推进的事建成一张项目卡，任务就是它正文里的勾选行</p>
+        </div>
       ) : (
         <>
           <ul className="mt-4 space-y-2">
