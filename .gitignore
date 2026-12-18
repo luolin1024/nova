@@ -52,3 +52,4 @@ navo-target-*/
 
 # 飞书反馈凭据（T-117/T-106）：本地真实值不入库，模板见 feishu.local.example.json
 desktop/build/feishu.local.json
+verify/test-results/
