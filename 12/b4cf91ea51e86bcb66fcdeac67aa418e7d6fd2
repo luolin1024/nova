@@ -1,55 +1,56 @@
-TASKS.md
-  c60c64012cb1b001 28,101
-docs/release-notes/v0.1.8.md
-  c60c64012cb1b001 1-15
-app/src/plugins/official.projects/ProjectsView.tsx
-  c60c64012cb1b001 214-217
-app/src/components/PluginSettings.tsx
-  c60c64012cb1b001 36,57,188,241,249,307,317-318
-verify/test-results/.last-run.json
-  c60c64012cb1b001 1-4
-app/src/components/FilePreview.tsx
-  c60c64012cb1b001 55
 app/src/components/ConversationList.tsx
-  c60c64012cb1b001 107
-app/src/components/ResearchCard.tsx
-  c60c64012cb1b001 220,277
-app/src/plugins/official.automation/AutomationView.tsx
-  c60c64012cb1b001 799-802
+  08ac91a2be93a007 107
+app/src/components/FilePreview.tsx
+  08ac91a2be93a007 55
 app/src/components/MarkdownEditor.tsx
-  c60c64012cb1b001 1162-1163,1184-1185,1210-1211
+  08ac91a2be93a007 1162-1163,1184-1185,1210-1211
+app/src/components/PluginSettings.tsx
+  08ac91a2be93a007 36,57,188,241,249,307,317-318
+app/src/components/ResearchCard.tsx
+  08ac91a2be93a007 220,277
+app/src/index.css
+  08ac91a2be93a007 152-157
+app/src/plugins/official.automation/AutomationView.tsx
+  08ac91a2be93a007 799-802
+app/src/plugins/official.projects/ProjectsView.tsx
+  08ac91a2be93a007 214-217
+app/tests/stale-editor.html
+  08ac91a2be93a007 54
+docs/release-notes/v0.1.8.md
+  08ac91a2be93a007 1-15
+TASKS.md
+  08ac91a2be93a007 28,101
+verify/archive/pkgfinal018-1218/exe-icon-match.mjs
+  08ac91a2be93a007 1-17
+verify/archive/pkgfinal018-1218/icon-extract.ps1
+  08ac91a2be93a007 1-29
+verify/archive/pkgfinal018-1218/retrywrite.cjs
+  08ac91a2be93a007 1-16
+verify/archive/pkgt179-1218/exe-icon-match.mjs
+  08ac91a2be93a007 1-17
 verify/archive/pkgt179-1218/icon-extract.ps1
-  982fc0bf175a53d5 1-27
+  08ac91a2be93a007 1-29
+verify/archive/pkgt179-1218/retrywrite.cjs
+  08ac91a2be93a007 1-16
+verify/test-results/.last-run.json
+  08ac91a2be93a007 1-4
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "12b4cf91ea51e86bcb66fcdeac67aa418e7d6fd2",
   "prompts": {
-    "982fc0bf175a53d5": {
-      "agent_id": {
-        "tool": "pi",
-        "id": "01a2885e-1520-7675-a648-d76f9bf53bba",
-        "model": "model-opus"
-      },
-      "human_author": "luolin1024",
-      "messages": [],
-      "total_additions": 0,
-      "total_deletions": 0,
-      "accepted_lines": 21,
-      "overriden_lines": 0
-    },
-    "c60c64012cb1b001": {
+    "08ac91a2be93a007": {
       "agent_id": {
         "tool": "pi",
         "id": "01a28882-9d0e-73e8-afc8-1a4b23947ca0",
-        "model": "model-opus"
+        "model": "unknown"
       },
       "human_author": "luolin1024",
       "messages": [],
-      "total_additions": 377,
-      "total_deletions": 26,
-      "accepted_lines": 377,
+      "total_additions": 178,
+      "total_deletions": 0,
+      "accepted_lines": 178,
       "overriden_lines": 0
     }
   }
