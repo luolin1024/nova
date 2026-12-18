@@ -285,8 +285,14 @@ jobs:
             echo "release 已存在，补传: $TAG"
             gh release upload "$TAG" $ASSETS --clobber --repo luolin1024/nova
           elif [ "$RELEASE_TYPE" = "release" ]; then
-            gh release create "$TAG" $ASSETS \
-              --repo luolin1024/nova --title "Nova $VERSION" --notes-file docs/release-notes/"$VERSION".md --latest
+            # notes 缺失回落 --generate-notes（0.1.8 首跑实证：发布说明没进 CI 树 = create exit 1 = 资产 0 条）
+            if [ -f "docs/release-notes/$VERSION.md" ]; then
+              gh release create "$TAG" $ASSETS \
+                --repo luolin1024/nova --title "Nova $VERSION" --notes-file "docs/release-notes/$VERSION.md" --latest
+            else
+              gh release create "$TAG" $ASSETS \
+                --repo luolin1024/nova --title "Nova $VERSION" --generate-notes --latest
+            fi
           else
             gh release create "$TAG" $ASSETS \
               --repo luolin1024/nova --title "Nova $VERSION" --generate-notes --prerelease
