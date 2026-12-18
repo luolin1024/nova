@@ -1,7 +1,7 @@
 {
   "name": "nova-desktop",
   "private": true,
-  "version": "0.1.7",
+  "version": "0.1.8",
   "license": "Apache-2.0",
   "description": "Nova Electron 壳（阶段 0 切片二）：复用 app/ 前端零拷贝，nova-core sidecar 经 stdio JSON-RPC 桥接",
   "author": "jasper.luo",
