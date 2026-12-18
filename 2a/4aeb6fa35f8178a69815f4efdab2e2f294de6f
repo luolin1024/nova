@@ -1,9 +1,10 @@
+app/src/App.tsx
+  2dcd7580d1506d87 1303
 app/src/components/ConversationList.tsx
   2dcd7580d1506d87 14-15,55,103-105
 verify/e2e/probe-switch-179.spec.ts
   2dcd7580d1506d87 7-128,131-220
-app/src/App.tsx
-  2dcd7580d1506d87 1303
+  827df3a2e70687f3 1-6,129-130,221-235
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -22,6 +23,19 @@ app/src/App.tsx
       "total_deletions": 34,
       "accepted_lines": 40,
       "overriden_lines": 2
+    },
+    "827df3a2e70687f3": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 23,
+      "total_deletions": 0,
+      "accepted_lines": 23,
+      "overriden_lines": 0
     }
   }
 }
