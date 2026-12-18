@@ -11,6 +11,8 @@ interface Props {
   rows: AiConvRow[]
   /** 当前活跃会话的标签对应会话 id（高亮行）；null = 无活跃会话 */
   activeConversationId: number | null
+  /** 当前活跃会话句柄 key（未落库活动行高亮用；T-179：id=null 的活行此前永不高亮） */
+  activeSessionKey: number
   style?: CSSProperties
   className?: string
   onOpen(id: number): void
@@ -50,7 +52,7 @@ export function ConvRowStatus({ status }: { status: AiConvRow['status'] }) {
   return null
 }
 
-export function ConversationList({ rows, activeConversationId, style, className, onOpen, onOpenLive, onNew, onDelete }: Props) {
+export function ConversationList({ rows, activeConversationId, activeSessionKey, style, className, onOpen, onOpenLive, onNew, onDelete }: Props) {
   const now = Math.floor(Date.now() / 1000)
   const aiConvsError = useStore().aiConvsError
   return (
@@ -98,7 +100,9 @@ export function ConversationList({ rows, activeConversationId, style, className,
           )
         ) : (
           rows.map(r => {
-            const on = r.id !== null && r.id === activeConversationId
+            // 活跃匹配双轨（T-179）：持久行按 conversationId，活会话行（未落库 id=null）按句柄 key——
+            // 否则「＋新对话」后列表无任何激活高亮，观感即「点了没反应」
+            const on = r.id !== null ? r.id === activeConversationId : r.key === activeSessionKey
             return (
               <div key={r.id !== null ? `c${r.id}` : `k${r.key}`} className={cls('group flex items-center rounded-md', on ? 'bg-accent-soft' : 'hover:bg-hover')}>
                 <button

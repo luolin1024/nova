@@ -1300,6 +1300,7 @@ function Shell() {
             className={col1Hide}
             rows={aiConvRows(root)}
             activeConversationId={activeSession.conversationId}
+            activeSessionKey={activeSessionKey ?? -1}
             style={{ width: s.settings.sidebar_width }}
             onOpen={id => openConversation(root, id)}
             onOpenLive={presentAiSession}
