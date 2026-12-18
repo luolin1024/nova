@@ -1,0 +1,23 @@
+desktop/scripts/generate-icons.mjs
+  c53915c1172bfe3f 1-6,206-265,291-309,311-313,316-319,321,323-325,327-329,347,354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "9fc6329427bd3786605de07f4076ffabb6110a85",
+  "prompts": {
+    "c53915c1172bfe3f": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a287ec-7cfb-7312-a08c-947e15f72c58",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 101,
+      "total_deletions": 0,
+      "accepted_lines": 101,
+      "overriden_lines": 0
+    }
+  }
+}
