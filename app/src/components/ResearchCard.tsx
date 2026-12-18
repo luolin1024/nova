@@ -217,7 +217,7 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, onClarify, onPr
                       <button
                         type="button"
                         onClick={() => document.getElementById(`research-src-${task.id}-${n}`)?.scrollIntoView({ block: 'nearest' })}
-                        className="nova-btn nova-btn-sm nova-btn-secondary"
+                        className="nova-btn nova-btn-sm nova-btn-text"
                       >
                         [{n}] {task.sources[n - 1]?.domain ?? ''}
                       </button>
@@ -272,6 +272,6 @@ export function ResearchCard({ task, steps, busy, metas, onOpen, onClarify, onPr
 }
 
 const primaryBtn =
-  'rounded-sm bg-accent-solid px-3 py-1.5 text-small font-medium text-inverse transition-colors duration-(--nova-duration-fast) ease-standard hover:bg-accent-hover disabled:opacity-45'
+  'nova-btn nova-btn-primary'
 const ghostBtn =
   'nova-btn nova-btn-secondary'
