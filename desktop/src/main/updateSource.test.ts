@@ -6,7 +6,43 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
-import { feedUrlFor, normalizeSource, readSourceFrom, readUpdateFlags } from './updateSource.ts'
+import { feedUrlFor, latestTag, normalizeSource, readSourceFrom, readUpdateFlags } from './updateSource.ts'
+
+// latestTag 兜底解析：以注入 fetch 替身模拟「API 被拦 → redirect 页 302」与全败两态
+const realFetch = globalThis.fetch
+after(() => { globalThis.fetch = realFetch })
+
+function fakeFetch(routes: (url: string) => { status: number; body?: unknown; finalUrl?: string } | null): void {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    const r = routes(url)
+    if (!r) throw new TypeError('network blocked')
+    const res = new Response(r.body === undefined ? null : JSON.stringify(r.body), { status: r.status })
+    if (r.finalUrl) Object.defineProperty(res, 'url', { value: r.finalUrl })
+    return res
+  }) as typeof fetch
+}
+
+test('latestTag：API 正常返回 tag_name', async () => {
+  fakeFetch(url => (url.includes('api.github.com') ? { status: 200, body: { tag_name: 'v0.1.6' } } : null))
+  assert.equal(await latestTag('github'), 'v0.1.6')
+})
+
+test('latestTag：API 非_ok/被拦 → redirect 302 终点 /tag/<tag> 兜底（T-176 负责人报障场景）', async () => {
+  fakeFetch(url => {
+    if (url.includes('api.github.com')) return { status: 403 }
+    if (url === 'https://github.com/luolin1024/nova/releases/latest')
+      return { status: 200, finalUrl: 'https://github.com/luolin1024/nova/releases/tag/v0.1.6' }
+    return null
+  })
+  assert.equal(await latestTag('github'), 'v0.1.6')
+})
+
+test('latestTag：API 与 redirect 全败 → null（按已是最新静默）；gitee 无 redirect 同样 null', async () => {
+  fakeFetch(() => null)
+  assert.equal(await latestTag('github'), null)
+  assert.equal(await latestTag('gitee'), null)
+})
 
 const dir = mkdtempSync(path.join(tmpdir(), 'nova-updsrc-test-'))
 after(() => rmSync(dir, { recursive: true, force: true }))

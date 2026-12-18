@@ -9,11 +9,14 @@ import path from 'node:path'
 
 export type UpdateSource = 'github' | 'gitee'
 
-/** 更新源 → latest release 查询与下载目录（latest.yml 与安装包同 tag 目录） */
-const SOURCES: Record<UpdateSource, { api: string; base: string }> = {
+/** 更新源 → latest release 查询与下载目录（latest.yml 与安装包同 tag 目录）。
+ *  redirect：API 不可达时的兜底解析页——github 的 releases/latest 302 到 /releases/tag/<tag>
+ *  （下载域未被企业出口拦时的实测可用路径）；gitee 的 latest 页不 302（平铺页），无兜底 */
+const SOURCES: Record<UpdateSource, { api: string; base: string; redirect?: string }> = {
   github: {
     api: 'https://api.github.com/repos/luolin1024/nova/releases/latest',
     base: 'https://github.com/luolin1024/nova/releases/download/',
+    redirect: 'https://github.com/luolin1024/nova/releases/latest',
   },
   gitee: {
     api: 'https://gitee.com/api/v5/repos/mumuzero/nova/releases/latest',
@@ -31,13 +34,21 @@ export function feedUrlFor(source: UpdateSource, tag: string): string {
   return `${SOURCES[source].base}${tag}/`
 }
 
-/** latest release 的 tag（两源 API 同形返回 {tag_name}）；失败 null → 调用方按已是最新静默 */
+/** latest release 的 tag：API 优先（{tag_name}），失败/不可达回落 redirect 页 302 终点解析
+ *  （/tag/<tag>）；两路皆败 null → 调用方按已是最新静默 */
 export async function latestTag(source: UpdateSource): Promise<string | null> {
+  const s = SOURCES[source]
   try {
-    const res = await fetch(SOURCES[source].api)
-    if (!res.ok) return null
-    const tag = (await res.json() as { tag_name?: unknown }).tag_name
-    return typeof tag === 'string' && tag !== '' ? tag : null
+    const res = await fetch(s.api)
+    if (res.ok) {
+      const tag = (await res.json() as { tag_name?: unknown }).tag_name
+      if (typeof tag === 'string' && tag !== '') return tag
+    }
+  } catch { /* 落到 redirect 兜底 */ }
+  if (!s.redirect) return null
+  try {
+    const res = await fetch(s.redirect, { redirect: 'follow' })
+    return /\/tag\/(v[\w.-]+)/.exec(res.url)?.[1] ?? null
   } catch {
     return null
   }

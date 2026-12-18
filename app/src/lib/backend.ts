@@ -1299,7 +1299,8 @@ export const backend = {
   /**
    * 自动更新检查（条 17/18）：Rust 端 check_update 命令（debug 构建可用 NOVA_UPDATE_ENDPOINT 覆盖端点
    * 供 E2E 容错验证；release 走更新源 feed 配置）。返回 null = 已是最新；失败（无发布产物 404 /
-   * 网络不通）向上抛，由调用方按「已是最新」静默容错。下载安装走插件命令（与 rid 共用资源表）。
+   * 网络不通）向上抛，调用方须明示「检查失败」（2026-12-18：静默冒充「已是最新」曾误导报障）。
+   * 下载安装走插件命令（与 rid 共用资源表）。
    */
   async checkUpdate(): Promise<{ rid: number; version: string } | null> {
     if (!isDesktop) return null

@@ -198,7 +198,8 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
     }
   }
 
-  /** 设置「关于」的手动检查更新（条 18）：null/失败都归「已是最新」，不弹错 */
+  /** 设置「关于」的手动检查更新（条 18）：null = 已是最新；失败 = 明确报检查失败（2026-12-18
+   *  负责人报障：api.github.com 被网络拦时曾冒充「已是最新」误导） */
   const checkUpdateNow = async () => {
     setUpdate({ phase: 'checking', found: null, note: null })
     try {
@@ -207,7 +208,7 @@ export function SettingsDialog({ open, settings, onClose, onSave, initialGroup, 
       setUpdate(u ? { phase: 'idle', found: u, note: null } : { phase: 'idle', found: null, note: '已是最新' })
     } catch {
       setUpdateReady(null)
-      setUpdate({ phase: 'idle', found: null, note: '已是最新' })
+      setUpdate({ phase: 'idle', found: null, note: '检查失败：无法连接更新源' })
     }
   }
   /** 有新版：下载安装（与 chrome 下载钮共用 store 在途态）；Windows 静默安装完成后需重启生效 */

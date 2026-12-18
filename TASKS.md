@@ -97,6 +97,7 @@
 |---|---|---|---|---|
 | T-08 | 待办 | 设备超限面板按钮接线免登录解绑端点（客户端小批） | HANDOFF 0q | 端点已上线（迁移 0006），仅剩 UI 接线 |
 | T-177 | 待办 | **UiuxT176 P2/P3 台账**（政策=当批只修 P0/P1，余项登记）：①原生 checkbox 蓝勾→accent-color 接 token ②MarkdownEditor '#4c66c9' 死 fallback×3 清理 ③会话行选中态对比度偏弱 ④各空态样式不统一 ⑤批外存量手搓按钮 ~10 处（PluginSettings 等）入 nova-btn——随下个触面批顺手收 | UiuxT176 2026-12-18 | P2；报告 verify/run-uiux-t176-1218/UIUX-REVIEW.md |
+| T-178 | 已办 | **检查更新受限网络误报「已是最新」（负责人 2026-12-18 报障，0.1.5 装机在 v0.1.6 发布后检查仍报最新）**：根因双层——①updateSource.latestTag 走 api.github.com（本网络被拦，403/连接失败实证），失败 null → 设计上「检查失败静默按已是最新」②SettingsDialog null/throw 都归「已是最新」文案误导。修复：①latestTag 加 redirect 兜底（API 败→releases/latest 302 终点 /tag/<tag> 解析；真实被拦网络实测返回 v0.1.6；gitee latest 页不 302 无兜底，仅 API）②失败文案改「检查失败：无法连接更新源」（null 仍「已是最新」）；updateSource.test 3 新用例（API ok/兜底/全败，7/7）+ 双 tsc 0；随 v0.1.7 发布（升版 desktop/app package.json + docs/release-notes/v0.1.7.md 含升级说明：0.1.5 需手动覆盖安装一次）| SettingsDialog.tsx:201-213 + updateSource.ts:37-55 | 已办：v0.1.7 发布后 0.1.5 用户手动装一次即恢复受限网络下的自动更新 |
 | T-09 | 已办 | approve_run 微秒 TOCTOU 硬化（rows-affected 判定） | HANDOFF 0v/0w | Automation 登记非阻断；随下个 Rust 批顺手收 |
 | T-10 | 已办 | orchestrator patch_run 无事务回写 | HANDOFF 0u | 登记在案；与 T-09 同面 |
 | T-11 | 已办 | RunPanel 挂载即 sweep（沿 research 启动清扫先例） | HANDOFF 0u | 登记在案 |
