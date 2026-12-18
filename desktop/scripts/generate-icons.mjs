@@ -1,6 +1,9 @@
-// T-128 单一源图标管线：改 logo 只需替换 build/icon-source.png 重跑 `pnpm icons`。
-// 源图契约（脚本强校验，违者退出非零）：方形 PNG，四边 8-12% 对称安全边距——旧图
-// 瓷砖全出血贴边，任务栏小尺寸下平边读作黑条（负责人实测根因），边距即修复。
+// T-128 图标管线；T-180 起双源分平台：`pnpm icons` 从 build/ 下两张源图生成全套产物——
+//   Windows 小圆角风格.png → icon.ico（win）+ icons/ 全套 PNG（linux/Store）
+//   macOS Big Sur 大圆角风格.png → icon.icns（mac，此前缺失用默认图标的补口）
+// 源图归一化（GPT 放大图实证需要）：①瓦片定位裁切——边缘带不透明噪点像素（AI 放大伪影）
+// 以「实像素行/列计数 ≥2%」判瓦片边界，裁掉噪点带 ②居中垫边至四边对称 10% 安全边距——
+// 旧图瓷砖全出血贴边，任务栏小尺寸下平边读作黑条（负责人实测根因）。
 // 产物：icon.ico（png2icons 容器：16-256 全尺寸，rcedit 兼容——手搓全 PNG 条目稳定触发
 // electron-builder resEdit UNKNOWN，重打包实证）+ build/icons/ 全套 PNG（沿用既有
 // 集文件名：icon/32/64/128/128@2x/Square*/StoreLogo）。
@@ -13,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import png2icons from 'png2icons'
 
 const BUILD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'build')
-const SOURCE = path.join(BUILD, 'icon-source.png')
+const SOURCES = { win: path.join(BUILD, 'Windows 小圆角风格.png'), mac: path.join(BUILD, 'macOS Big Sur 大圆角风格.png') }
 
 const fail = (msg) => {
   console.error(`[icons] ${msg}`)
@@ -200,6 +203,66 @@ function alphaMargins({ w, h, data }) {
   return { l, r: w - r, t, b: h - b }
 }
 
+// ---------- T-180 源图归一化：实像素行/列计数定位瓦片（稀疏噪点带被计数门槛滤掉）→
+// 裁切 → 居中垫边到四边 10%。GPT 放大图边缘噪点若不裁，缩到 16px 就是边缘脏斑。
+function solidBBox({ w, h, data }, label) {
+  const rowSolid = (y) => {
+    let n = 0
+    for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] >= 200) n++
+    return n
+  }
+  const colSolid = (x) => {
+    let n = 0
+    for (let y = 0; y < h; y++) if (data[(y * w + x) * 4 + 3] >= 200) n++
+    return n
+  }
+  const gate = Math.max(2, Math.round(w * 0.02))
+  let t = 0
+  while (t < h && rowSolid(t) < gate) t++
+  let b = h - 1
+  while (b > t && rowSolid(b) < gate) b--
+  let l = 0
+  while (l < w && colSolid(l) < gate) l++
+  let r = w - 1
+  while (r > l && colSolid(r) < gate) r--
+  if (b - t < w * 0.3 || r - l < w * 0.3) fail(`${label} 瓦片定位失败（bbox ${r - l}x${b - t} 过小）：源图噪点占比过高，手工裁切后再放 build/`)
+  return { l, t, r: r + 1, b: b + 1 }
+}
+
+function crop({ w, h, data }, box) {
+  const cw = box.r - box.l
+  const ch = box.b - box.t
+  const side = Math.min(cw, ch)
+  // 方形化：长边向中心收齐（瓦片本应方形；不对称 = 噪点残留，取中点收）
+  const cx = (box.l + box.r) >> 1
+  const cy = (box.t + box.b) >> 1
+  const l = cx - (side >> 1)
+  const t = cy - (side >> 1)
+  const out = Buffer.alloc(side * side * 4)
+  for (let y = 0; y < side; y++)
+    for (let x = 0; x < side; x++) {
+      const sx = Math.min(w - 1, l + x)
+      const sy = Math.min(h - 1, t + y)
+      data.copy(out, (y * side + x) * 4, (sy * w + sx) * 4, (sy * w + sx) * 4 + 4)
+    }
+  return { w: side, h: side, data: out }
+}
+
+function padCenter({ w, h, data }, label) {
+  let canvas = Math.round(w / 0.8)
+  if ((canvas - w) % 2 !== 0) canvas += 1  // 差值取偶：左右/上下边距严格相等
+  const out = Buffer.alloc(canvas * canvas * 4)
+  const off = (canvas - w) >> 1
+  for (let y = 0; y < h; y++) {
+    const o = ((y + off) * canvas + off) * 4
+    data.copy(out, o, y * w * 4, (y + 1) * w * 4)
+  }
+  const img = { w: canvas, h: canvas, data: out }
+  const m = alphaMargins(img)
+  if (m.l !== m.r || m.t !== m.b) fail(`${label} 垫边后仍不对称（L${m.l} R${m.r} T${m.t} B${m.b}）`)
+  return img
+}
+
 function assertEdgeTransparent({ w, h, data }, label) {
   const mx = w >> 1, my = h >> 1
   for (const [x, y] of [[mx, 0], [mx, h - 1], [0, my], [w - 1, my]])
@@ -225,39 +288,45 @@ const PNG_ASSETS = [
   ['icons/StoreLogo.png', 50],
 ]
 
-// ---------- 主流程：源图校验 → 生成 → 复核（尺寸/边距/ico 目录逐条断言）。
-const src = decodePNG(readFileSync(SOURCE), SOURCE)
-if (src.w !== src.h) fail(`源图必须方形：${SOURCE} 为 ${src.w}x${src.h}`)
-const m = alphaMargins(src)
-if (m.l !== m.r || m.t !== m.b)
-  fail(`源图边距不对称（左 ${m.l} 右 ${m.r} 上 ${m.t} 下 ${m.b} px）：重新导出居中，四边留 8-12%`)
-for (const [axis, px] of [['水平', m.l], ['垂直', m.t]]) {
-  const pct = (100 * px) / src.w
-  if (pct < 8 || pct > 12)
-    fail(`源图${axis}边距 ${pct.toFixed(1)}%（${px}px / ${src.w}px）超出 8-12%：重新导出留边`)
+// ---------- 主流程：双源归一化（裁噪点+居中垫边）→ 生成 → 复核（尺寸/边距/ico 目录逐条断言）。
+function normalizeSource(file, label) {
+  const src = decodePNG(readFileSync(file), label)
+  if (src.w !== src.h) fail(`${label} 必须方形：${src.w}x${src.h}`)
+  const box = solidBBox(src, label)
+  const tile = crop(src, box)
+  const img = padCenter(tile, label)
+  assertEdgeTransparent(img, label)
+  // 背板残影复核：包围盒顶/底界行不得含深色像素（2026-12-17 实证的黑切边根因）。
+  const m2 = alphaMargins(img)
+  const isDarkPx = (x, y) => {
+    const o = (y * img.w + x) * 4
+    return img.data[o + 3] > 0 && (img.data[o] + img.data[o + 1] + img.data[o + 2]) / 3 < 80
+  }
+  for (const [edge, row] of [['顶', m2.t], ['底', img.h - m2.b - 1]])
+    for (let x = 0; x < img.w; x++)
+      if (isDarkPx(x, row))
+        fail(`${label} 瓦片${edge}界行(y=${row})含深色像素(x=${x})：背板/描边残影——源图需重制`)
+  return img
 }
-assertEdgeTransparent(src, SOURCE)
-// 背板残影复核：包围盒顶/底界行不得含深色像素——旧图深色背板/描边条带贴在边距带内缘
-// （边缘中点透明+边距对称都探不到），16-256px 缩放后成上下黑切边（2026-12-17 实证修复）。
-const isDarkPx = (x, y) => {
-  const o = (y * src.w + x) * 4
-  return src.data[o + 3] > 0 && (src.data[o] + src.data[o + 1] + src.data[o + 2]) / 3 < 80
-}
-for (const [edge, row] of [['顶', m.t], ['底', src.h - m.b - 1]])
-  for (let x = 0; x < src.w; x++)
-    if (isDarkPx(x, row))
-      fail(`源图包围盒${edge}界行(y=${row})含深色像素(x=${x})：背板/描边残影——重新导出干净瓦片`)
+
+const win = normalizeSource(SOURCES.win, 'Windows 源图')
+const mac = normalizeSource(SOURCES.mac, 'macOS 源图')
 
 const cache = new Map()
-const pngFor = (size) => {
-  if (!cache.has(size)) cache.set(size, encodePNG(shrink(src, size)))
-  return cache.get(size)
+const pngFor = (img) => {
+  const k = img.w
+  if (!cache.has(k)) cache.set(k, encodePNG(shrink(img, k === img.w ? img.w : k)))
+  return cache.get(k)
 }
+const sizedPng = (img, size) => encodePNG(shrink(img, size))
 
-// ico 生成与复核：png2icons 容器（rcedit 兼容）；目录结构 + 必需尺寸集断言。
-// 小尺寸 BMP / 大尺寸 PNG 混合格是 png2icons 既有形态，不逐条解码。
-const icoRaw = png2icons.createICO(readFileSync(SOURCE), png2icons.BILINEAR, 0, true)
+// ico（win 源）+ icns（mac 源，T-180 补口）：png2icons 容器（rcedit 兼容）；必需尺寸集断言。
+const winPng = encodePNG(win)
+const icoRaw = png2icons.createICO(winPng, png2icons.BILINEAR, 0, true)
 if (!icoRaw) fail('png2icons 生成 icon.ico 失败')
+const icnsRaw = png2icons.createICNS(encodePNG(mac), png2icons.BILINEAR, 0)
+if (!icnsRaw || icnsRaw.toString('ascii', 0, 4) !== 'icns') fail('png2icons 生成 icon.icns 失败')
+writeFileSync(path.join(BUILD, 'icon.icns'), icnsRaw)
 writeFileSync(path.join(BUILD, 'icon.ico'), icoRaw)
 
 if (icoRaw.readUInt16LE(2) !== 1) fail('icon.ico 头异常')
@@ -275,11 +344,11 @@ for (let i = 0; i < n; i++) {
 for (const s of [16, 24, 32, 48, 64, 128, 256]) if (!seen.has(s)) fail(`icon.ico 缺 ${s}px 条目`)
 
 for (const [rel, size] of PNG_ASSETS) {
-  const png = pngFor(size)
+  const png = sizedPng(win, size)
   writeFileSync(path.join(BUILD, rel), png)
   const img = decodePNG(png, rel)
   if (img.w !== size || img.h !== size) fail(`${rel} 尺寸 ${img.w}x${img.h} ≠ ${size}`)
   assertEdgeTransparent(img, rel)
 }
 
-console.log(`[icons] icon-source.png ${src.w}x${src.h}（四边 ${m.l}px = ${((100 * m.l) / src.w).toFixed(0)}%）→ icon.ico（png2icons ${n} 条目 16-256）+ ${PNG_ASSETS.length} 个 PNG`)
+console.log(`[icons] win 源 ${win.w}x${win.w}（四边 ${(100 * alphaMargins(win).l / win.w).toFixed(0)}%）→ icon.ico（${n} 条目 16-256）+ ${PNG_ASSETS.length} 个 PNG；mac 源 ${mac.w}x${mac.w} → icon.icns（${icnsRaw.length}B）`)
