@@ -1,22 +1,36 @@
 TASKS.md
-  99f2bd1c768949c6 99-100
+  38233cc7442dc3ab 100
+  2dcd7580d1506d87 99
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "89913c35ee85be9545c14723101cf39c82b1c898",
   "prompts": {
-    "99f2bd1c768949c6": {
+    "2dcd7580d1506d87": {
       "agent_id": {
         "tool": "pi",
         "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
-        "model": "unknown"
+        "model": "model-opus"
       },
       "human_author": "luolin1024",
       "messages": [],
-      "total_additions": 2,
+      "total_additions": 1,
       "total_deletions": 0,
-      "accepted_lines": 2,
+      "accepted_lines": 25717,
+      "overriden_lines": 0
+    },
+    "38233cc7442dc3ab": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a287ec-7cfb-7312-a08c-947e15f72c58",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 164,
+      "total_deletions": 0,
+      "accepted_lines": 456,
       "overriden_lines": 0
     }
   }
