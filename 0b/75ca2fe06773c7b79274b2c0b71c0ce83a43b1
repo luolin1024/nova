@@ -1,0 +1,25 @@
+TASKS.md
+  2dcd7580d1506d87 101
+app/src/components/ResearchCard.tsx
+  2dcd7580d1506d87 220,275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "0b75ca2fe06773c7b79274b2c0b71c0ce83a43b1",
+  "prompts": {
+    "2dcd7580d1506d87": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 3,
+      "total_deletions": 301,
+      "accepted_lines": 3,
+      "overriden_lines": 0
+    }
+  }
+}
