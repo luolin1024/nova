@@ -1,37 +1,33 @@
-app/package.json
-  ab7d5562041a8b24 4
 app/src/components/SettingsDialog.tsx
-  ab7d5562041a8b24 201-202,211
-app/src/lib/backend.ts
-  ab7d5562041a8b24 1302-1303
-desktop/package.json
-  ab7d5562041a8b24 4
-desktop/src/main/updateSource.test.ts
-  ab7d5562041a8b24 9-45
-desktop/src/main/updateSource.ts
-  ab7d5562041a8b24 12-15,19,37-38,40,42-51
-docs/release-notes/v0.1.7.md
-  ab7d5562041a8b24 1-15
+  2dcd7580d1506d87 201-202,211
 TASKS.md
-  ab7d5562041a8b24 100
+  2dcd7580d1506d87 100
+desktop/src/main/updateSource.ts
+  2dcd7580d1506d87 12-15,19,37-38,40,42-51
+desktop/package.json
+  2dcd7580d1506d87 4
+app/package.json
+  2dcd7580d1506d87 4
+desktop/src/main/updateSource.test.ts
+  2dcd7580d1506d87 9-45
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.3.4",
   "base_commit_sha": "36b8031b36c9c18c17599772953a4ca16929ce59",
   "prompts": {
-    "ab7d5562041a8b24": {
+    "2dcd7580d1506d87": {
       "agent_id": {
         "tool": "pi",
         "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
-        "model": "unknown"
+        "model": "model-opus"
       },
       "human_author": "luolin1024",
       "messages": [],
-      "total_additions": 78,
-      "total_deletions": 0,
-      "accepted_lines": 78,
-      "overriden_lines": 0
+      "total_additions": 62,
+      "total_deletions": 12,
+      "accepted_lines": 25773,
+      "overriden_lines": 14
     }
   }
 }
