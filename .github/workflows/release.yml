@@ -134,10 +134,12 @@ jobs:
           pnpm --dir app install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
 
-      # AppImage 打包件（镜像未预装的仅此两样；libssl-dev/pkg-config 两代镜像均预装）
-      - name: Install Linux deps (patchelf / file)
+      # T-176 终修：rfd 0.15 默认 linux 后端 = GTK3（FileDialog→gtk3-sys 需 libgtk-3-dev + pkg-config）。
+      # v0.1.4 靠 webkit 包 apt 依赖链顺带提供 libgtk-3-dev；T-174 删 webkit 步骤后裸奔 → gtk3-sys
+      # 构建即炸（两代镜像均不预装，24.04 钉版复炸实证）。libssl-dev/pkg-config/patchelf/file 一并保
+      - name: Install Linux deps (gtk3 for rfd / openssl / patchelf)
         if: matrix.os == 'ubuntu-24.04'
-        run: sudo apt-get update && sudo apt-get install -y patchelf file
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libssl-dev pkg-config patchelf file
 
       # nova-core.exe 不入库（gitignored；本地走 QA 常驻缓存），CI 现编后喂给 vendor.mjs。
       # run115 实证匿名读不到日志 → 失败时把真实报错尾注为 ::error:: 注释（run 页匿名可读），
@@ -148,8 +150,8 @@ jobs:
           cargo build --release --bin nova-core 2>&1 | tee sidecar-build.log
           CODE=${PIPESTATUS[0]}
           if [ "$CODE" -ne 0 ]; then
-            echo "exit=$CODE — 尾部报错注入注释:"
-            tail -c 60000 sidecar-build.log | grep -aE 'error(\[|:)|panicked|failed to' | tail -30 | while IFS= read -r l; do echo "::error::${l:0:180}"; done
+            echo "exit=$CODE — 报错尾注入 Summary（匿名可读）:" >> "$GITHUB_STEP_SUMMARY"
+            tail -c 60000 sidecar-build.log | grep -aE 'error(\[|:)|panicked|failed to' | tail -40 | while IFS= read -r l; do echo "${l:0:240}"; echo; done >> "$GITHUB_STEP_SUMMARY"
             exit "$CODE"
           fi
         working-directory: app/core
