@@ -1,5 +1,15 @@
+app/core/src/ai/research.rs
+  1bbec6f4110e6654 347
+desktop/scripts/vendor.mjs
+  1bbec6f4110e6654 14
+scripts/build-core.mjs
+  1bbec6f4110e6654 1-53
 scripts/gates.mjs
   2dcd7580d1506d87 40
+verify/e2e/helpers.ts
+  1bbec6f4110e6654 88,412
+verify/e2e/probe-research-182.spec.ts
+  1bbec6f4110e6654 143-145
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -30,6 +40,19 @@ scripts/gates.mjs
       "total_additions": 22,
       "total_deletions": 0,
       "accepted_lines": 22,
+      "overriden_lines": 0
+    },
+    "1bbec6f4110e6654": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 60,
+      "total_deletions": 0,
+      "accepted_lines": 60,
       "overriden_lines": 0
     }
   }
