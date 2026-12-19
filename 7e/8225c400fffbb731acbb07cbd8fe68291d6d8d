@@ -1,0 +1,36 @@
+scripts/gates.mjs
+  2dcd7580d1506d87 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "7e8225c400fffbb731acbb07cbd8fe68291d6d8d",
+  "prompts": {
+    "2dcd7580d1506d87": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 3,
+      "total_deletions": 2,
+      "accepted_lines": 846,
+      "overriden_lines": 1
+    },
+    "737cb9de78fbbda5": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a28d5f-18df-73bd-8e5d-cfd285db9d30",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 22,
+      "total_deletions": 0,
+      "accepted_lines": 22,
+      "overriden_lines": 0
+    }
+  }
+}
