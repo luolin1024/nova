@@ -1,0 +1,36 @@
+TASKS.md
+  2dcd7580d1506d87 31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "9fd5b75376c6bdc5c90138fb7ff1e1b7df66eef7",
+  "prompts": {
+    "2dcd7580d1506d87": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 846,
+      "overriden_lines": 0
+    },
+    "737cb9de78fbbda5": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a28d5f-18df-73bd-8e5d-cfd285db9d30",
+        "model": "model-opus"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 13,
+      "total_deletions": 17,
+      "accepted_lines": 18,
+      "overriden_lines": 0
+    }
+  }
+}
