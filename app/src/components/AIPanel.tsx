@@ -3,7 +3,7 @@ import { backend, onAgentTask, onMcpConfirm, onSkillsChanged, onVaultEvent, type
 import { aiProviderOf, telemetry } from '../lib/telemetry'
 import { openLink } from '../lib/openLink'
 import { needsRemoteIndexAsk, remoteIndexAllowed, setRemoteIndexConsent } from '../lib/embedConsent'
-import { addCitation, aiConvRows, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, focusComposer, getState, loadConversationMessages, presentAiSession, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, useStore, type AiChatMsg, type AiSession } from '../lib/store'
+import { addCitation, aiConvRows, aiScrollOf, aiScrollSave, aiUpdate, cls, deleteAiConversation, ensureEmbedReady, focusComposer, getState, loadConversationMessages, presentAiSession, refreshAiConversations, setActiveBot, setAiOverride, sync, toast, titleOf, useStore, type AiChatMsg, type AiSession, loadSessionResearch } from '../lib/store'
 import { takeAiSend } from '../lib/annotations'
 import { agentTitleOf, beginAgentTurn, endAgentTurn, gatewayIdOf, PI_SDK, reduceAgentEvent, resolveRuntime, runtimeBadge, takeAgentFocus } from '../lib/agentTasks'
 import { buildCitationContext, errorAction, splitCiteMarkers, stepRows, withCiteMarkers } from '../lib/aiPanel'
@@ -92,7 +92,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
   // 会话流的可变状态（消息 / 会话 id / 流式 / 命令反馈 / 报错 / 提示）全在 aiSessions[sessionKey]：
   // 同一会话在坞与窗格双挂载时读数一致（同源不分叉）。setter 保持 useState 同名，调用点零改动；
   // 会话还不存在（坞无活跃会话的常驻挂载）时写入直接跳过——会话由 openConversation 创建，表面不凭空造
-  const { messages, conversationId, streaming, cmd: aiCmd, error, notice } = session
+  const { messages, conversationId, streaming, cmd: aiCmd, error, notice, research: researchTasks } = session
   const aiConvsError = getState().aiConvsError
   // 会话列表行（T-171 两模式通用）：落库镜像 + 未落库活动会话合并，带运行/未读状态。
   // store 直读：本组件随 App 的 store 订阅逐次重渲染，读数恒新
@@ -134,7 +134,6 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
   const [btw, setBtw] = useState<{ question: string; answer: string; state: 'open' | 'asking' | 'answered' } | null>(null)
   // ---------- W1 Research（PRD docs/prd/2026-12-04-AI-Research-MVP-PRD.md） ----------
   /** 研究任务（含历史：卡片给重新执行 / 再次研究；最近更新在前） */
-  const [researchTasks, setResearchTasks] = useState<ResearchTask[]>([])
   /** 本次会话的编排步骤（卡片内联展示；按任务 id 分组） */
   const [researchSteps, setResearchSteps] = useState<Record<string, ResearchStep[]>>({})
   /** 输入区「研究」开关：激活后发送即建研究任务（拆解 → 检索 → 报告 → 确认落盘） */
@@ -321,22 +320,17 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
   // 卡片由此给出「重新执行」。坞随库挂载（关闭 = 只切显隐），清扫只在真正换进程/换库时发生；
   // 换库卸载时打断在途编排流（已确认的数据都已在库里，重开可续跑）
   useEffect(() => {
-    if (!root) {
-      setResearchTasks([])
-      return
-    }
-    let cancelled = false
-    void (async () => {
-      await backend.researchSweep(root).catch(() => {})
-      const tasks = await backend.researchList(root).catch(() => [])
-      if (!cancelled) setResearchTasks(tasks)
-    })()
+    if (!root) return
+    // 启动清扫只在换进程/换库时发生（PRD「中断」；幂等，多跑无害）
+    void backend.researchSweep(root).catch(() => {})
     return () => {
-      cancelled = true
       researchAbort.current?.abort()
       researchAbort.current = null
     }
   }, [root])
+
+
+
 
   // 设置里改过研究配置（保存/测试）后刷新状态：入口置灰与 provider 跟随最新值
   useEffect(() => {
@@ -388,8 +382,20 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
   }, [root, reloadSkills])
 
   const updateTask = useCallback((task: ResearchTask) => {
-    setResearchTasks(prev => [task, ...prev.filter(t => t.id !== task.id)])
-  }, [])
+    aiUpdate(sessionKey, s => ({ ...s, research: [task, ...s.research.filter(t => t.id !== task.id)] }))
+  }, [sessionKey])
+
+  /** 会话落库收编（T-182）：句柄任务改绑新会话 id，并按新归属刷新清单（竞态面=落库与收编同链） */
+  const adoptResearch = useCallback(
+    (newConversationId: number) => {
+      if (!root) return
+      void backend
+        .researchRebind(root, sessionKey, newConversationId)
+        .catch(() => {})
+        .then(() => loadSessionResearch(sessionKey, root, newConversationId))
+    },
+    [root, sessionKey],
+  )
 
   const pushStep = useCallback((taskId: string, step: ResearchStep) => {
     setResearchSteps(prev => ({ ...prev, [taskId]: [...(prev[taskId] ?? []), step] }))
@@ -463,7 +469,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
     setError(null)
     const engines = status?.research.engines ?? ['duckduckgo']
     void backend
-      .researchCreate(root, question, engines.join('>'))
+      .researchCreate(root, question, engines.join('>'), conversationId, sessionKey)
       .then(task => {
         updateTask(task)
         setMessages(prev => [...prev, { role: 'user', content: question, cites: [] }])
@@ -591,6 +597,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
         savedAt = id ?? conversationId
         if (id !== null && id !== conversationId) {
           setConversationId(id)
+          adoptResearch(id)
           return refreshAiConversations(root)
         }
         return undefined
@@ -671,10 +678,10 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
       .then(path => {
         toast(`报告已保存：${path}`)
         void sync()
-        return backend.researchList(root!)
+        return backend.researchListFor(root!, conversationId, sessionKey)
       })
       .then(tasks => {
-        if (alive.current) setResearchTasks(tasks)
+        aiUpdate(sessionKey, s => ({ ...s, research: tasks }))
       })
       .catch(e => setError(e instanceof Error ? e.message : String(e)))
   }
@@ -951,6 +958,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
               .then(id => {
                 if (id && id !== convAtStart) {
                   setConversationId(id)
+                  adoptResearch(id)
                   void refreshAiConversations(root)
                   // T-119：首轮新建会话在落库后才拿到 id（spawn 时无从预读锚），这里补写本轮恢复锚
                   if (e.agent_session_id) void backend.aiConversationAgentSession(root, id, e.agent_session_id).catch(() => {})
@@ -1057,6 +1065,7 @@ export function AIPanel({ root, surface, sessionKey, session, onOpen, citations,
       )
       if (id !== null && id !== conversationId) {
         setConversationId(id)
+        adoptResearch(id)
         await refreshAiConversations(root)
         // Bot 首轮建了常驻会话：会话 id 绑回登记表（下次选中直达这条会话）
         if (botName) void backend.botConfig(root, botName, { conversation_id: id }).catch(() => {})

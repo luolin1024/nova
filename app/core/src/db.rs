@@ -562,6 +562,13 @@ const MIGRATION_V36: &str = r#"
 ALTER TABLE research_tasks ADD COLUMN clarify_question TEXT NOT NULL DEFAULT '';
 ALTER TABLE research_tasks ADD COLUMN clarify_answer TEXT NOT NULL DEFAULT '';
 "#;
+// T-182 研究任务会话归属：conversation_id = 已落库会话（跨会话隔离渲染的锚），
+// session_key = 未落库句柄（首条消息落库后由 research_rebind 收编为 conversation_id）。
+// 两列皆空的存量行 = 归属未知（会话流不再渲染；可重新发起研究替代）
+const MIGRATION_V37: &str = r#"
+ALTER TABLE research_tasks ADD COLUMN conversation_id INTEGER;
+ALTER TABLE research_tasks ADD COLUMN session_key TEXT NOT NULL DEFAULT '';
+"#;
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_V1),
     (2, MIGRATION_V2),
@@ -603,8 +610,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (35, MIGRATION_V35),
     // T-156 槽位 36：与其他批次并行落地，合并时主 Agent 统一重编号（沿 V_NEXT 占位口径）
     (36, MIGRATION_V36),
+    // T-182 槽位 37：研究任务会话归属（负责人报障「研究失败卡跨会话泄漏」）
+    (37, MIGRATION_V37),
 ];
-const LATEST: i64 = 36;
+const LATEST: i64 = 37;
 
 struct DbHandle {
     root: String,
@@ -1256,7 +1265,7 @@ mod tests {
                 )
             })
             .unwrap();
-        assert_eq!(cols, 16, "research_tasks 全字段就位（含 T-156 澄清两列）：{cols}");
+        assert_eq!(cols, 18, "research_tasks 全字段就位（含 T-156 澄清两列 + T-182 会话归属两列）：{cols}");
         assert_eq!(notes, 1, "既有数据不动");
         // 状态列只存六态：插入非法状态由应用层挡，表层只管字段齐
         db.with(&root, |c| {

@@ -2436,7 +2436,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("pages")).unwrap();
         let app = App::new();
         app.grant(&root);
-        let task = app.db().with(&root, |c| crate::ai::research::create(c, &root, "问题", "tavily")).unwrap();
+        let task = app.db().with(&root, |c| crate::ai::research::create(c, &root, "问题", "tavily", None, "")).unwrap();
         app.db()
             .with(&root, |c| {
                 crate::ai::research::patch(c, &task.id, crate::ai::research::TaskPatch { state: Some("running".into()), ..Default::default() })

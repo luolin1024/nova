@@ -1063,13 +1063,45 @@ fn research_list(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> 
     to_value(app.db().with_read(&root, |c| ai::research::list(c, &root)))
 }
 
-/// research_create → research::create
+/// research_create → research::create（T-182：携带发起时归属——已落库会话 id 或未落库句柄键）
 fn research_create(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
     let root = param_str(p, "root")?;
     authorize(app, &root)?;
     let (question, provider) = (param_str(p, "question")?, param_str(p, "provider")?);
+    let conversation_id = p.get("conversation_id").and_then(Value::as_i64);
+    let session_key = p
+        .get("session_key")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     to_value(app.db().with(&root, |c| {
-        ai::research::create(c, &root, &question, &provider)
+        ai::research::create(c, &root, &question, &provider, conversation_id, &session_key)
+    }))
+}
+
+/// research_list_for → research::list_for（T-182 会话视图清单：只还当前会话的任务）
+fn research_list_for(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let conversation_id = p.get("conversation_id").and_then(Value::as_i64);
+    let session_key = p
+        .get("session_key")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    to_value(app.db().with_read(&root, |c| {
+        ai::research::list_for(c, &root, conversation_id, &session_key)
+    }))
+}
+
+/// research_rebind → research::rebind（T-182 句柄收编：未落库会话落库后任务改绑新会话）
+fn research_rebind(app: &App, _home: &Path, p: &Value) -> Result<Value, RpcError> {
+    let root = param_str(p, "root")?;
+    authorize(app, &root)?;
+    let session_key = param_str(p, "session_key")?;
+    let conversation_id = param_i64(p, "conversation_id")?;
+    to_value(app.db().with(&root, |c| {
+        ai::research::rebind(c, &root, &session_key, conversation_id)
     }))
 }
 
@@ -2986,7 +3018,9 @@ fn build_table() -> HashMap<&'static str, Handler> {
     put("telemetry_send", telemetry_send);
     // AI Research
     put("research_list", research_list);
+    put("research_list_for", research_list_for);
     put("research_create", research_create);
+    put("research_rebind", research_rebind);
     put("research_patch", research_patch);
     put("research_cancel", research_cancel);
     put("research_sweep", research_sweep);
@@ -4244,7 +4278,7 @@ mod tests {
             );
             guarded += 1;
         }
-        assert_eq!(guarded, 141, "带 root 参数的 handler 数变了（新增先加校验，再更新口径）");
+        assert_eq!(guarded, 143, "带 root 参数的 handler 数变了（新增先加校验，再更新口径）——T-182 +2：research_list_for / research_rebind（均已 authorize）");
     }
 
     #[test]

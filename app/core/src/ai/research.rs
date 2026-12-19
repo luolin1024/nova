@@ -201,6 +201,12 @@ pub struct TaskView {
     pub interrupted: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// 会话归属（T-182）：已落库会话 id；NULL = 未归属（存量未知行，会话流不渲染）
+    #[serde(default)]
+    pub conversation_id: Option<i64>,
+    /// 未落库句柄归属（T-182）：发起时的会话句柄键，落库后由 research_rebind 收编
+    #[serde(default)]
+    pub session_key: String,
 }
 
 /// 库里的一行（sources json 含正文）
@@ -221,9 +227,11 @@ struct TaskRow {
     interrupted: bool,
     created_at: i64,
     updated_at: i64,
+    conversation_id: Option<i64>,
+    session_key: String,
 }
 
-const ROW_SQL: &str = "SELECT id, question, state, stage, provider, sub_questions, sources, report_draft, saved_path, error, interrupted, created_at, updated_at, clarify_question, clarify_answer FROM research_tasks";
+const ROW_SQL: &str = "SELECT id, question, state, stage, provider, sub_questions, sources, report_draft, saved_path, error, interrupted, created_at, updated_at, clarify_question, clarify_answer, conversation_id, session_key FROM research_tasks";
 
 fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
     Ok(TaskRow {
@@ -242,6 +250,8 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
         updated_at: r.get(12)?,
         clarify_question: r.get(13)?,
         clarify_answer: r.get(14)?,
+        conversation_id: r.get(15)?,
+        session_key: r.get(16)?,
     })
 }
 
@@ -264,6 +274,8 @@ impl TaskRow {
             error: self.error.clone(),
             clarify_question: self.clarify_question.clone(),
             clarify_answer: self.clarify_answer.clone(),
+            conversation_id: self.conversation_id,
+            session_key: self.session_key.clone(),
             interrupted: self.interrupted,
             created_at: self.created_at,
             updated_at: self.updated_at,
@@ -304,6 +316,40 @@ pub fn list(conn: &Connection, root: &str) -> Res<Vec<TaskView>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>().map_err(str_err)?.iter().map(TaskRow::view).collect())
 }
 
+/// 会话视图的清单（T-182 会话归属）：只还当前会话自己的任务——
+/// 已落库会话按 conversation_id；未落库句柄按 session_key（归属 NULL 的存量行两边都不还，
+/// 只能经重新发起替代——归属无从考证，宁缺勿串）
+pub fn list_for(
+    conn: &Connection,
+    root: &str,
+    conversation_id: Option<i64>,
+    session_key: &str,
+) -> Res<Vec<TaskView>> {
+    let sql = format!(
+        "{ROW_SQL} WHERE vault_root = ?1 AND (CASE WHEN ?2 IS NULL THEN conversation_id IS NULL AND session_key = ?3 ELSE conversation_id = ?2 END) ORDER BY updated_at DESC, rowid DESC"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(str_err)?;
+    let rows = stmt
+        .query_map(rusqlite::params![root, conversation_id, session_key], row_of)
+        .map_err(str_err)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>().map_err(str_err)?.iter().map(TaskRow::view).collect())
+}
+
+/// 句柄收编（T-182）：未落库会话发出首条消息落库后，把挂在该句柄上的任务改绑到新会话。
+/// 只动 conversation_id IS NULL 的行——已绑会话的任务不因重放而漂移
+pub fn rebind(
+    conn: &Connection,
+    root: &str,
+    session_key: &str,
+    conversation_id: i64,
+) -> Res<usize> {
+    conn.execute(
+        "UPDATE research_tasks SET conversation_id = ?3, updated_at = updated_at WHERE vault_root = ?1 AND session_key = ?2 AND conversation_id IS NULL",
+        rusqlite::params![root, session_key, conversation_id],
+    )
+    .map_err(str_err)
+}
+
 fn get_row(conn: &Connection, id: &str) -> Res<Option<TaskRow>> {
     let mut stmt = conn.prepare(&format!("{ROW_SQL} WHERE id = ?1")).map_err(str_err)?;
     stmt.query_row([id], row_of).optional().map_err(str_err)
@@ -315,7 +361,14 @@ fn str_err(e: rusqlite::Error) -> String {
 
 /// 新建任务（pending / breakdown）。同一时刻至多 1 个进行中的研究（PRD 裁定「并行」），
 /// 已有 running / waiting_confirmation 时按报错文案表拒绝
-pub fn create(conn: &Connection, root: &str, question: &str, provider: &str) -> Res<TaskView> {
+pub fn create(
+    conn: &Connection,
+    root: &str,
+    question: &str,
+    provider: &str,
+    conversation_id: Option<i64>,
+    session_key: &str,
+) -> Res<TaskView> {
     // provider 存引擎链（六项打磨：`>` 连接的启用序）；每段都必须在枚举内
     let chain: Vec<&str> = provider.split('>').map(str::trim).filter(|s| !s.is_empty()).collect();
     if chain.is_empty() || chain.iter().any(|e| !ENGINES.contains(e)) {
@@ -339,8 +392,8 @@ pub fn create(conn: &Connection, root: &str, question: &str, provider: &str) -> 
     let id = new_id();
     let chain = chain.join(">");
     conn.execute(
-        "INSERT INTO research_tasks (id, vault_root, question, state, stage, provider, created_at, updated_at) VALUES (?1, ?2, ?3, 'pending', 'breakdown', ?4, ?5, ?5)",
-        params![id, root, question, chain, now],
+        "INSERT INTO research_tasks (id, vault_root, question, state, stage, provider, conversation_id, session_key, created_at, updated_at) VALUES (?1, ?2, ?3, 'pending', 'breakdown', ?4, ?5, ?6, ?7, ?7)",
+        params![id, root, question, chain, conversation_id, session_key, now],
     )
     .map_err(str_err)?;
     Ok(get_row(conn, &id)?.unwrap_or_else(|| unreachable!("刚插入的行必须能读回来")).view())
@@ -889,18 +942,77 @@ mod tests {
     use crate::ai::vector::tests::mem;
 
     fn task(conn: &Connection, root: &str, question: &str) -> TaskView {
-        create(conn, root, question, "tavily").unwrap()
+        create(conn, root, question, "tavily", None, "").unwrap()
     }
 
     /// 直插一行任意状态的任务（单实例校验只挡同库新建，清扫要覆盖上次进程留下的多行）
     fn raw_task(conn: &Connection, root: &str, question: &str, state: &str) -> String {
+        raw_task_at(conn, root, question, state, None, "")
+    }
+
+    fn raw_task_at(
+        conn: &Connection,
+        root: &str,
+        question: &str,
+        state: &str,
+        conversation_id: Option<i64>,
+        session_key: &str,
+    ) -> String {
         let id = new_id();
         conn.execute(
-            "INSERT INTO research_tasks (id, vault_root, question, state, provider, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'tavily', 1, 1)",
-            rusqlite::params![id, root, question, state],
+            "INSERT INTO research_tasks (id, vault_root, question, state, provider, conversation_id, session_key, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'tavily', ?5, ?6, 1, 1)",
+            rusqlite::params![id, root, question, state, conversation_id, session_key],
         )
         .unwrap();
         id
+    }
+
+    // ---------- 会话归属（T-182）：跨会话泄漏修复的状态语义 ----------
+
+    #[test]
+    fn create_stores_binding_and_list_for_scopes() {
+        let conn = mem();
+        let bound = create(&conn, "/v", "已落库会话的任务", "tavily", Some(7), "ignored").unwrap();
+        assert_eq!(bound.conversation_id, Some(7));
+        let handle = create(&conn, "/v", "未落库句柄的任务", "tavily", None, "k1").unwrap_or_else(|_| {
+            // 单飞行挡同库新建：直插等价行（绕守卫，归属语义一致）
+            let id = raw_task_at(&conn, "/v", "未落库句柄的任务", "pending", None, "k1");
+            get_row(&conn, &id).unwrap().unwrap().view()
+        });
+        assert_eq!(handle.conversation_id, None);
+        assert_eq!(handle.session_key, "k1");
+        // legacy 直插（迁移前的存量行：两归属皆空）
+        let legacy_id = raw_task(&conn, "/v", "存量未知归属", "failed");
+
+        let conv7 = list_for(&conn, "/v", Some(7), "whatever").unwrap();
+        assert_eq!(conv7.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec![bound.id.as_str()], "已落库视图只还自己的任务");
+        let handle_view = list_for(&conn, "/v", None, "k1").unwrap();
+        assert_eq!(handle_view.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec![handle.id.as_str()], "句柄视图只还自己的任务");
+        assert!(list_for(&conn, "/v", Some(8), "other").unwrap().is_empty(), "别的会话视图为空");
+        assert!(list_for(&conn, "/v", None, "unknown").unwrap().is_empty(), "未知句柄视图为空");
+        let all = list(&conn, "/v").unwrap();
+        assert_eq!(all.len(), 3, "库级清单（坞面口径）仍见全部，含 legacy");
+        assert!(all.iter().any(|t| t.id == legacy_id));
+    }
+
+    #[test]
+    fn rebind_adopts_handle_tasks_exactly_once() {
+        let conn = mem();
+        raw_task_at(&conn, "/v", "句柄任务A", "pending", None, "k1");
+        raw_task_at(&conn, "/v", "句柄任务B", "pending", None, "k1");
+        raw_task_at(&conn, "/v", "别人会话的任务", "pending", Some(9), "k2");
+        let moved = rebind(&conn, "/v", "k1", 7).unwrap();
+        assert_eq!(moved, 2, "只收编本句柄的未归属任务");
+        let conv7 = list_for(&conn, "/v", Some(7), "").unwrap();
+        assert_eq!(conv7.len(), 2);
+        assert!(conv7.iter().all(|t| t.conversation_id == Some(7)));
+        assert!(list_for(&conn, "/v", None, "k1").unwrap().is_empty(), "收编后句柄视图清空");
+        assert_eq!(list_for(&conn, "/v", Some(9), "").unwrap().len(), 1, "其他会话任务不被波及");
+        // 重放收编：已绑会话的任务不因再次 rebind 漂移
+        let again = rebind(&conn, "/v", "k1", 99).unwrap();
+        assert_eq!(again, 0);
+        assert_eq!(list_for(&conn, "/v", Some(7), "").unwrap().len(), 2);
+        assert!(list_for(&conn, "/v", Some(99), "").unwrap().is_empty());
     }
 
     // ---------- 状态机 ----------
@@ -986,7 +1098,7 @@ mod tests {
     fn create_enforces_single_instance_and_caps() {
         let conn = mem();
         let a = task(&conn, "/v", "第一个问题");
-        let e = create(&conn, "/v", "第二个", "tavily").unwrap_err();
+        let e = create(&conn, "/v", "第二个", "tavily", None, "").unwrap_err();
         assert_eq!(e, "已有研究任务进行中，完成后可发起新任务。");
         // 取消走 running（PRD 状态表：pending 没有取消态）
         patch(&conn, &a.id, TaskPatch { state: Some("running".into()), ..Default::default() }).unwrap();
@@ -995,10 +1107,10 @@ mod tests {
         let b = task(&conn, "/v", "第二个问题");
         assert_ne!(a.id, b.id);
         // 空问题与未知 provider 拒绝
-        assert!(create(&conn, "/v", "  ", "tavily").is_err());
-        assert!(create(&conn, "/v", "x", "serper").is_err());
+        assert!(create(&conn, "/v", "  ", "tavily", None, "").is_err());
+        assert!(create(&conn, "/v", "x", "serper", None, "").is_err());
         // 换库互不影响
-        assert_eq!(create(&conn, "/别的库", "别的库的问题", "brave").unwrap().provider, "brave");
+        assert_eq!(create(&conn, "/别的库", "别的库的问题", "brave", None, "").unwrap().provider, "brave");
     }
 
     /// PRD「中断」：启动清扫把上次进程留下的 running / waiting_confirmation 标 failed(interrupted)，
@@ -1297,11 +1409,11 @@ mod tests {
     #[test]
     fn create_validates_engine_chain() {
         let conn = mem();
-        let ok = create(&conn, "/v", "问题", "duckduckgo>tavily").unwrap();
+        let ok = create(&conn, "/v", "问题", "duckduckgo>tavily", None, "").unwrap();
         assert_eq!(ok.provider, "duckduckgo>tavily", "链归一化后落库");
-        assert!(create(&conn, "/v", "问题", "serper").is_err());
-        assert!(create(&conn, "/v", "问题", "").is_err());
-        assert!(create(&conn, "/v", "问题", "tavily>serper").is_err(), "任一段非法整链拒绝");
+        assert!(create(&conn, "/v", "问题", "serper", None, "").is_err());
+        assert!(create(&conn, "/v", "问题", "", None, "").is_err());
+        assert!(create(&conn, "/v", "问题", "tavily>serper", None, "").is_err(), "任一段非法整链拒绝");
     }
 
     #[test]
@@ -1327,7 +1439,7 @@ mod tests {
         app.grant(&root);
         crate::index::index_paths(&app, &root, &["pages/索引原理.md".to_string()]).unwrap();
 
-        let task = app.db().with(&root, |c| create(c, &root, "索引是怎么增量更新的？", "tavily")).unwrap();
+        let task = app.db().with(&root, |c| create(c, &root, "索引是怎么增量更新的？", "tavily", None, "")).unwrap();
         app.db().with(&root, |c| patch(c, &task.id, TaskPatch { state: Some("running".into()), ..Default::default() })).unwrap();
 
         // 未到确认闸门不能落盘
@@ -1357,7 +1469,7 @@ mod tests {
         assert!(save_report(&app, &root, &task.id, "pages", "再来一次").is_err());
 
         // 重名追加序号（再建一个同问题任务落盘）
-        let again = app.db().with(&root, |c| create(c, &root, "索引是怎么增量更新的？", "tavily")).unwrap();
+        let again = app.db().with(&root, |c| create(c, &root, "索引是怎么增量更新的？", "tavily", None, "")).unwrap();
         app.db()
             .with(&root, |c| {
                 patch(c, &again.id, TaskPatch { state: Some("running".into()), ..Default::default() })
@@ -1382,7 +1494,7 @@ mod tests {
         let root = dir.to_string_lossy().into_owned();
         let app = App::new();
         app.grant(&root);
-        let t = app.db().with(&root, |c| create(c, &root, "问", "tavily")).unwrap();
+        let t = app.db().with(&root, |c| create(c, &root, "问", "tavily", None, "")).unwrap();
         app.db()
             .with(&root, |c| {
                 patch(c, &t.id, TaskPatch { state: Some("running".into()), ..Default::default() })

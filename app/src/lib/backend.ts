@@ -473,6 +473,10 @@ export interface ResearchTask {
   interrupted: boolean
   created_at: number
   updated_at: number
+  /** 会话归属（T-182）：已落库会话 id；null = 未归属（存量未知行，会话流不渲染，仅坞面可见） */
+  conversation_id: number | null
+  /** 未落库句柄归属（T-182）：发起时的会话句柄键，落库后由 researchRebind 收编 */
+  session_key: string
 }
 
 /** 一次搜索的结果（编排器收集成来源卡；抓取后补 body/fetched） */
@@ -1727,15 +1731,25 @@ export const backend = {
 
   // ---------- W1 AI Research：任务表在 Rust（六态状态机），Key 与 SSRF 闸门都在 Rust ----------
 
-  /** 某库的全部研究任务（最近更新在前）。挂载时先 researchSweep 再拉清单 */
+  /** 某库的全部研究任务（最近更新在前）。挂载时先 researchSweep 再拉清单。坞面/全局口径用 */
   researchList(root: string): Promise<ResearchTask[]> {
     if (!isDesktop) return Promise.resolve([])
     return invoke<ResearchTask[]>('research_list', { root })
   },
-  /** 发起研究（单实例校验在 Rust：进行中再发起报 PRD 冲突文案） */
-  researchCreate(root: string, question: string, provider: string): Promise<ResearchTask> {
+  /** 会话视图清单（T-182）：只还归属当前会话/句柄的任务——跨会话泄漏修复的取数面 */
+  researchListFor(root: string, conversationId: number | null, sessionKey: number): Promise<ResearchTask[]> {
+    if (!isDesktop) return Promise.resolve([])
+    return invoke<ResearchTask[]>('research_list_for', { root, conversationId, sessionKey: String(sessionKey) })
+  },
+  /** 句柄收编（T-182）：未落库会话落库后，把挂在句柄上的任务改绑新会话 id */
+  researchRebind(root: string, sessionKey: number, conversationId: number): Promise<number> {
+    if (!isDesktop) return Promise.resolve(0)
+    return invoke<number>('research_rebind', { root, sessionKey: String(sessionKey), conversationId })
+  },
+  /** 发起研究（单实例校验在 Rust：进行中再发起报 PRD 冲突文案；归属随发起落库——T-182） */
+  researchCreate(root: string, question: string, provider: string, conversationId: number | null, sessionKey: number): Promise<ResearchTask> {
     if (!isDesktop) return Promise.reject(new Error('研究功能需要桌面版'))
-    return invoke<ResearchTask>('research_create', { root, question, provider })
+    return invoke<ResearchTask>('research_create', { root, question, provider, conversationId, sessionKey: String(sessionKey) })
   },
   /** 状态推进 / 数据落库（六态状态机校验在 Rust；命令参数名 task_patch → taskPatch） */
   researchPatch(root: string, id: string, patch: Record<string, unknown>): Promise<ResearchTask> {

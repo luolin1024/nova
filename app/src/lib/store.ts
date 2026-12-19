@@ -13,6 +13,7 @@ import {
   type SyncResult,
   type UpdateAutoEvent,
   type VaultEventPayload,
+  type ResearchTask,
 } from './backend'
 import type { AiStep } from './aiPanel'
 import { resolveRuntime } from './agentTasks'
@@ -102,6 +103,8 @@ export interface AiSession {
   cmd: { name: string; state: 'run' | 'ok' | 'err'; text: string } | null
   /** 本轮失败 / 命令拦截的报错（会话维度：切走再切回仍在） */
   error: string | null
+  /** 本会话的研究任务（T-182 会话归属）：随会话切换/落库收编在 store 层换血，面板只渲染 */
+  research: ResearchTask[]
   /** 非致命提示（检索降级、未知技能按普通对话发送等） */
   notice: string | null
   /** 会话级模型档案覆盖（条 15 快速切换器）：档案 id，null = 跟随设置里的活跃档案；不写回设置 */
@@ -126,7 +129,7 @@ export interface AiConversationInfo {
   runtime: string | null
 }
 
-const EMPTY_SESSION: AiSession = { messages: [], conversationId: null, streaming: false, cmd: null, error: null, notice: null, modelOverride: null, thinkingOverride: 'default', bot: null, runtimeOverride: null }
+const EMPTY_SESSION: AiSession = { messages: [], conversationId: null, streaming: false, cmd: null, error: null, notice: null, research: [], modelOverride: null, thinkingOverride: 'default', bot: null, runtimeOverride: null }
 
 export interface State {
   booted: boolean
@@ -2288,15 +2291,18 @@ export function openConversation(root: string | null, convId: number | null): vo
         loadConversationMessages(id, root, convId)
       }
       set({ aiActiveId: id })
+      void loadSessionResearch(id, root, convId) // T-182：会话视图清单随切换换血
       return
     }
   } else {
-    // T-145：新对话不堆叠空句柄——干净空句柄（未发言/未运行/无报错）直接呈现，不再另造
+    // T-145：新对话不堆叠空句柄——干净空句柄（未发言/未运行/无报错/无研究卡）直接呈现，不再另造
     const blank = Object.entries(state.aiSessions).find(
-      ([, s]) => s.conversationId === null && s.messages.length === 0 && !s.streaming && s.error === null,
+      ([, s]) => s.conversationId === null && s.messages.length === 0 && !s.streaming && s.error === null && s.research.length === 0,
     )
     if (blank) {
-      set({ aiActiveId: Number(blank[0]) })
+      const id = Number(blank[0])
+      set({ aiActiveId: id })
+      void loadSessionResearch(id, root, null) // T-182：句柄视图清单刷新（任务可能在其他表面被清理/新增）
       return
     }
   }
@@ -2316,6 +2322,15 @@ export function openConversation(root: string | null, convId: number | null): vo
       })
       .catch(() => {})
   } else void refreshAiConversations(root)
+  void loadSessionResearch(id, root, convId) // T-182：新句柄的研究清单（未落库=句柄归属）
+}
+
+/** 会话视图研究清单装载（T-182）：只取归属当前会话/句柄的任务写进会话记录；失败不拦会话打开 */
+export function loadSessionResearch(id: number, root: string, convId: number | null): void {
+  void backend
+    .researchListFor(root, convId, id)
+    .then(tasks => aiUpdate(id, s => ({ ...s, research: tasks })))
+    .catch(() => {})
 }
 
 /** 会话清单镜像刷新（打开会话 / 落库建会话 / fork / 改名 / 删除后调用；列表与坞历史下拉随之更新） */

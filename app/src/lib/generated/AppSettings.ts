@@ -59,6 +59,10 @@ version_stars: { [key in string]: Array<number> },
  */
 favorites: { [key in string]: Array<string> }, 
 /**
+ * 会话已读时刻（T-171）：`${root}|${会话id}` → 最近打开的 epoch 秒；前端会话列表「完成未读」绿点判定
+ */
+ai_read_at: { [key in string]: number }, 
+/**
  * 账号域（W3a / ADR-049）：官方云 API 地址
  */
 account: AccountSettings, 
@@ -150,7 +154,7 @@ editor_font_size: number, editor_line_height: number, editor_font_family: string
  */
 editor_dialog_preview: boolean, 
 /**
- * 自动更新（条 17/18）：启动静默检查 + 设置「关于」手动检查；下载安装走壳内更新器。
+ * 自动更新（条 17/18）：启动静默检查 + 设置「关于」手动检查；下载安装由桌面壳执行。
  * 默认开；检查失败（无发布产物 404 / 网络不通）按「已是最新」静默，零弹错
  */
 auto_update: boolean, 
