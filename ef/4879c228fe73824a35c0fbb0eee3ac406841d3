@@ -1,17 +1,29 @@
 app/core/src/ai/research.rs
   2dcd7580d1506d87 319-352,364-371,395-396
+  541d8212fd077123 204-209,230-231,234,253-254,277-278,945,950-960,963-964,970-1017,1101,1110-1111,1113,1412,1414-1416,1442,1472,1497
+app/core/src/automation.rs
+  541d8212fd077123 2439
+app/core/src/db.rs
+  541d8212fd077123 565-571,613-614,616,1268
+app/core/src/nova-core/dispatch.rs
+  541d8212fd077123 1066,1071-1102,1104,3021,3023,4281
+app/src/components/AIPanel.tsx
+  2dcd7580d1506d87 6,95,323-325,332-334,385-398,472,600,681,684,961,1068
+app/src/lib/backend.ts
+  541d8212fd077123 476-479,1734,1739-1750,1752
+app/src/lib/generated/AppSettings.ts
+  2dcd7580d1506d87 62-64,157
+  541d8212fd077123 61
+app/src/lib/store.ts
+  2dcd7580d1506d87 16,106-107,132,2294,2298,2300,2303-2305,2325-2328,2330-2333
 dev.cmd
   3979d34c599491b1 3-4
+  541d8212fd077123 1-2,5-10
 TASKS.md
   2dcd7580d1506d87 27,31
 verify/e2e/probe-research-182.spec.ts
   2dcd7580d1506d87 1-116,118,127-129,133-138,141-147
-app/src/components/AIPanel.tsx
-  2dcd7580d1506d87 6,95,323-325,332-334,385-398,472,600,681,684,961,1068
-app/src/lib/generated/AppSettings.ts
-  2dcd7580d1506d87 62-64,157
-app/src/lib/store.ts
-  2dcd7580d1506d87 16,106-107,132,2294,2298,2300,2303-2305,2325-2328,2330-2333
+  541d8212fd077123 117,119-126,130-132,139-140,148-163
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -42,6 +54,19 @@ app/src/lib/store.ts
       "total_additions": 2,
       "total_deletions": 2,
       "accepted_lines": 2,
+      "overriden_lines": 0
+    },
+    "541d8212fd077123": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a284f7-af88-73f5-a882-8cd88bb18b37",
+        "model": "unknown"
+      },
+      "human_author": "luolin1024",
+      "messages": [],
+      "total_additions": 192,
+      "total_deletions": 0,
+      "accepted_lines": 192,
       "overriden_lines": 0
     }
   }
