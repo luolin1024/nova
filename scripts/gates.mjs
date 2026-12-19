@@ -37,7 +37,7 @@ if (tier === 'tier0') {
   steps.push(['app 单测', 'node --test "src/**/*.test.ts"', 'app'])
   steps.push(['desktop 单测', 'node --test "src/**/*.test.ts"', 'desktop'])
   steps.push(['cargo 全量', 'cargo test --quiet', 'app/core'])
-  if (probe) steps.push([`回归探针 (${probe} dev+打包)`, `pnpm exec playwright test ${probe} --reporter=list`, 'verify/e2e'])
+  if (probe) steps.push([`回归探针 (${probe} dev+打包)`, `node node_modules/@playwright/test/cli.js test ${probe} --reporter=list`, 'verify/e2e'])
 } else {
   console.error('未知层级：tier0 | tier1 | tier2 [--filter <模块>] [--probe <spec>]')
   process.exit(2)
