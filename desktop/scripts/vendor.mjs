@@ -11,7 +11,7 @@ const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repo = path.resolve(desktop, '..')
 
 // QA 常驻缓存（CLAUDE.md 产物落位纪律：navo-target-qa 铁律保留），最新 nova-core 构建在此
-const NOVA_CORE_SRC = process.env.NOVA_CORE_EXE ?? 'D:/navo-target-qa/debug/nova-core.exe'
+const NOVA_CORE_SRC = process.env.NOVA_CORE_EXE ?? path.join(repo, 'desktop/build/native/nova-core.exe') // build-core.mjs 权威构建产物（T-182：禁再指陈旧外部副本）
 
 const FILES = [
   // readability / turndown（pnpm symlink 布局，copyFileSync 沿链接取实体文件）

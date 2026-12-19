@@ -344,7 +344,7 @@ pub fn rebind(
     conversation_id: i64,
 ) -> Res<usize> {
     conn.execute(
-        "UPDATE research_tasks SET conversation_id = ?3, updated_at = updated_at WHERE vault_root = ?1 AND session_key = ?2 AND conversation_id IS NULL",
+        "UPDATE research_tasks SET conversation_id = ?3, session_key = '' WHERE vault_root = ?1 AND session_key = ?2 AND conversation_id IS NULL",
         rusqlite::params![root, session_key, conversation_id],
     )
     .map_err(str_err)

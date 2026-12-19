@@ -85,7 +85,7 @@ export async function launchApp(port: number, home: string, userdata: string, ex
     cwd: path.join(ROOT, 'desktop'),
     detached: true,
     stdio: ['ignore', stderrLog, stderrLog],
-    env: { ...process.env, NOVA_HOME: home, NOVA_CORE_CMD: process.env.NOVA_E2E_CORE ?? 'D:/navo-target-qa/debug/nova-core.exe', ...extraEnv },
+    env: { ...process.env, NOVA_HOME: home, NOVA_CORE_CMD: process.env.NOVA_E2E_CORE ?? path.join(ROOT, 'desktop/build/native/nova-core.exe'), ...extraEnv },
   })
   recordPid(child.pid)
   for (let i = 0; i < 90; i++) {
@@ -409,7 +409,7 @@ export async function launchDesktop(home: string, extraEnv: Record<string, strin
     env: {
       ...process.env,
       NOVA_HOME: home,
-      NOVA_CORE_CMD: process.env.NOVA_E2E_CORE ?? 'D:/navo-target-qa/debug/nova-core.exe',
+      NOVA_CORE_CMD: process.env.NOVA_E2E_CORE ?? path.join(ROOT, 'desktop/build/native/nova-core.exe'),
       ...extraEnv,
     },
     executablePath: path.join(ROOT, 'desktop', 'node_modules', 'electron', 'dist', 'electron.exe'),
